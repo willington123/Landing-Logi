@@ -124,13 +124,16 @@ function landingText(l: LandingPageConfig, base: string, media?: ProductMedia): 
   return lines.join('\n');
 }
 
-export async function storeKnowledge(): Promise<{ storeName: string; products: string; landings: LandingPageConfig[]; media: Record<string, ProductMedia> }> {
-  // Published landings and the products sold only by WhatsApp.
-  const [landings, settings, media] = await Promise.all([
-    (await import('@/lib/server/products')).sellables(20),
+export async function storeKnowledge(only?: string[] | null): Promise<{ storeName: string; products: string; landings: LandingPageConfig[]; media: Record<string, ProductMedia> }> {
+  // Published landings and the products sold only by WhatsApp — just the ones the store chose for the assistant
+  // (Automatizaciones → Asistente → "Productos que vende"), so it doesn't mix in products it shouldn't offer.
+  const chosen = only === undefined ? (await getBotSettings()).productIds : only;
+  const [all, settings, media] = await Promise.all([
+    (await import('@/lib/server/products')).sellables(chosen ? 50 : 20),
     getSettings<{ storeName?: string }>().catch(() => null),
     (await import('@/lib/server/product-media')).getAllMedia().catch(() => ({}) as Record<string, ProductMedia>),
   ]);
+  const landings = chosen ? all.filter((l) => chosen.includes(l.id)) : all;
   const base = publicBaseUrl();
   return {
     storeName: settings?.storeName?.trim() || 'nuestra tienda',
@@ -178,6 +181,7 @@ También puedes:
 - Consultar los pedidos de este cliente con consultar_pedidos (solo los hechos con su número de WhatsApp) y decirle en qué estado van y el número de guía si ya fue despachado.
 
 Reglas importantes:
+- Solo vendes los productos de la sección Productos de abajo. Si la información del negocio o el cliente mencionan otro producto, no lo ofrezcas ni des su precio: di con amabilidad que por ahora no lo manejas y vuelve a lo que sí vendes.
 - Nunca inventes precios, ofertas, tiempos, políticas ni datos de pedidos. Los precios son solo los de la sección Productos de abajo, que es la información de este momento: si antes en esta conversación se mencionó otro precio u oferta, ya cambió; usa el de ahora sin comentar el cambio. Si la información del negocio menciona un precio distinto al de la sección Productos, usa el de Productos (es el que se cobra en el pedido). Si algo no está en la información de abajo o en lo que devuelven las herramientas, dile que lo vas a consultar con el equipo y usa pasar_a_humano.
 - Usa pasar_a_humano cuando: el cliente pida hablar con una persona; tenga un reclamo, esté molesto o el producto llegó mal; quiera cancelar, cambiar la dirección o modificar un pedido ya hecho; pida algo que no puedes resolver; o hable de pagos por adelantado, devoluciones de dinero o temas legales. Después de usarla, despídete diciendo que una persona del equipo le escribirá pronto por este mismo chat.${handoffRulesText(s)}
 - No pidas datos sensibles (cédula, tarjetas, contraseñas). No compartas datos de otros clientes.
@@ -602,7 +606,7 @@ export async function runBot(opts: {
   history: { direction: 'in' | 'out'; text: string }[];
   dryRun?: boolean; // simulator: never creates orders
 }): Promise<BotRun> {
-  const [knowledge, agenda] = await Promise.all([storeKnowledge(), getAgenda().catch(() => null)]);
+  const [knowledge, agenda] = await Promise.all([storeKnowledge(opts.settings.productIds ?? null), getAgenda().catch(() => null)]);
   // "Negocio con citas": the assistant books appointments instead of taking orders.
   const appointments = agenda?.businessType === 'appointments' ? agenda : null;
   const messages = toMessages(opts.history);
@@ -753,7 +757,7 @@ export async function writeFollowUp(opts: {
   history: { direction: 'in' | 'out'; text: string }[];
   hours: number;
 }): Promise<string | null> {
-  const [knowledge, agenda] = await Promise.all([storeKnowledge(), getAgenda().catch(() => null)]);
+  const [knowledge, agenda] = await Promise.all([storeKnowledge(opts.settings.productIds ?? null), getAgenda().catch(() => null)]);
   const appointments = agenda?.businessType === 'appointments' ? agenda : null;
   const lines = opts.history
     .filter((h) => h.text.trim())

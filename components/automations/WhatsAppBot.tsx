@@ -320,7 +320,7 @@ export default function WhatsAppBot() {
               <textarea value={cfg.businessInfo} onChange={(e) => set({ businessInfo: e.target.value })} rows={14} maxLength={MAX_BUSINESS_INFO} className="mt-1.5 w-full text-[13px] border border-slate-200 rounded-xl px-3 py-2 resize-y min-h-[220px]" />
               <InfoSize text={cfg.businessInfo} model={cfg.model} />
             </label>
-            <PricesBox prices={prices} text={cfg.businessInfo} />
+            <PricesBox prices={prices} text={cfg.businessInfo} chosen={cfg.productIds ?? null} onChoose={(productIds) => set({ productIds })} />
             <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3 space-y-2.5">
               <p className="text-[13px] font-semibold text-slate-900">🙋 Cuándo pasa el chat a un asesor</p>
               <p className="text-[11px] text-slate-600">
@@ -459,8 +459,14 @@ const cop = (n: number) => `$${n.toLocaleString('es-CO')}`;
 
 // The prices the assistant quotes and charges come from the products (landing offers / WhatsApp products), not from
 // this text. Lists them, and warns about amounts in the text that no product has (an old price left in the text).
-function PricesBox({ prices, text }: { prices: PriceRow[]; text: string }) {
-  const known = new Set(prices.flatMap((p) => p.offers.flatMap((o) => [o.price, o.regular || 0])));
+function PricesBox({ prices, text, chosen, onChoose }: { prices: PriceRow[]; text: string; chosen: string[] | null; onChoose: (ids: string[] | null) => void }) {
+  const sells = (id: string) => !chosen || chosen.includes(id);
+  const toggle = (id: string) => {
+    const now = prices.map((p) => p.id).filter((x) => (x === id ? !sells(x) : sells(x)));
+    onChoose(now.length === prices.length ? null : now); // all of them = null (new products are offered too)
+  };
+  const offered = prices.filter((p) => sells(p.id));
+  const known = new Set(offered.flatMap((p) => p.offers.flatMap((o) => [o.price, o.regular || 0])));
   const found = Array.from(text.matchAll(/\$\s*\d{1,3}(?:[.,]\d{3})+|\$\s*\d{4,}|\b\d{1,3}(?:\.\d{3})+\b/g))
     .map((m) => Number(m[0].replace(/[^\d]/g, '')))
     .filter((n) => n >= 1000);
@@ -468,9 +474,10 @@ function PricesBox({ prices, text }: { prices: PriceRow[]; text: string }) {
   if (!prices.length && !unknown.length) return null;
   return (
     <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-2">
-      <p className="text-[13px] font-semibold text-slate-900">💲 Precios que usa el asistente</p>
+      <p className="text-[13px] font-semibold text-slate-900">🛍️ Productos que vende el asistente</p>
       <p className="text-[11px] text-slate-500">
-        Salen de tus productos, no de este texto: son los que dice y los que cobra al tomar el pedido. Para cambiarlos, edita la oferta en{' '}
+        Marca solo los que quieres que ofrezca: de los demás no habla, no da precios y no toma pedidos. Los precios salen de cada producto, no del texto de arriba: son los que dice y
+        los que cobra. Para cambiarlos, edita la oferta en{' '}
         <a href="/landings" className="underline">
           Landing pages
         </a>{' '}
@@ -481,10 +488,17 @@ function PricesBox({ prices, text }: { prices: PriceRow[]; text: string }) {
         . El cambio aplica al instante, también en chats donde ya había dado el precio anterior.
       </p>
       {prices.map((p) => (
-        <p key={p.id} className="text-[12px] text-slate-700">
-          <strong>{p.name}</strong>: {p.offers.map((o) => `${o.name} ${cop(o.price)}`).join(' · ')}
-        </p>
+        <label key={p.id} className={`flex items-start gap-2 rounded-lg px-2 py-1.5 cursor-pointer ${sells(p.id) ? 'bg-white border border-slate-200' : 'opacity-60'}`}>
+          <input type="checkbox" checked={sells(p.id)} onChange={() => toggle(p.id)} aria-label={`Vende ${p.name}`} className="mt-0.5 w-4 h-4" />
+          <span className="text-[12px] text-slate-700">
+            <strong>{p.name}</strong>
+            <span className="ml-1 text-[10px] uppercase tracking-wide text-slate-400">{p.kind === 'product' ? 'WhatsApp' : 'Landing'}</span>
+            <span className="block">{p.offers.map((o) => `${o.name} ${cop(o.price)}`).join(' · ')}</span>
+          </span>
+        </label>
       ))}
+      {chosen && !offered.length && <p className="text-[12px] text-red-600">No marcaste ningún producto: el asistente no podrá vender ni dar precios.</p>}
+      {chosen && offered.length > 0 && <p className="text-[11px] text-slate-500">Los productos que crees después no los ofrece hasta que los marques aquí.</p>}
       {unknown.length > 0 && (
         <p className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
           Tu información menciona {unknown.map(cop).join(', ')}, que no {unknown.length === 1 ? 'es el precio' : 'son precios'} de ningún producto. Si es un precio viejo, cámbialo en el producto: el asistente usará el del producto. Si es otra
