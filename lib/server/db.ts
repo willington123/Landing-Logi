@@ -238,6 +238,7 @@ export async function createOrder(order: OrderItem) {
   // Born confirmed (the assistant, a manual order): the "changes to Confirmado" automations run too.
   if (order.status === 'confirmed_by_voice') await flows.emitFlowEvent({ type: 'order_status', order, from: 'new' });
   await (await import('@/lib/server/dropi-orders')).autoSendToDropi(order);
+  await (await import('@/lib/server/hoko-orders')).autoSendToHoko(order);
   return order;
 }
 
@@ -266,6 +267,7 @@ export async function updateOrderStatus(id: string, status: OrderItem['status'])
   await (await import('@/lib/server/conversions')).reportSale(data).catch((e) => console.error('Conversions API', e));
   await (await import('@/lib/server/flows')).emitFlowEvent({ type: 'order_status', order: data, from });
   await (await import('@/lib/server/dropi-orders')).autoSendToDropi(data, from);
+  await (await import('@/lib/server/hoko-orders')).autoSendToHoko(data, from);
 }
 
 // Corrects the delivery address. The first address is kept as previousAddress.
