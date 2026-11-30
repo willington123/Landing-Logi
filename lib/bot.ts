@@ -13,6 +13,7 @@ export interface BotSettings {
   social: boolean; // also answer Messenger and Instagram chats
   handoffRules: string; // extra cases, written by the store, when the assistant passes the chat to a person (one per line)
   resumeAfterHours: number; // a chat a person took over goes back to the assistant after this many hours without a person writing (0 = never)
+  productIds: string[] | null; // the products (landing / WhatsApp product ids) the assistant sells; null = all of them
 }
 
 // The store's own instructions and information (about 20 pages). The assistant reads them on every reply (cached).
@@ -53,6 +54,7 @@ export const DEFAULT_BOT: BotSettings = {
   social: true,
   handoffRules: '',
   resumeAfterHours: 12,
+  productIds: null,
 };
 
 export function cleanFollowUp(f: any): FollowUpSettings {
@@ -88,6 +90,9 @@ export function cleanBot(input: any): BotSettings | string {
       .slice(0, 15)
       .join('\n'),
     resumeAfterHours: RESUME_HOURS.includes(Number(input?.resumeAfterHours)) ? Number(input.resumeAfterHours) : DEFAULT_BOT.resumeAfterHours,
+    productIds: Array.isArray(input?.productIds)
+      ? Array.from(new Set(input.productIds.map((x: unknown) => String(x)).filter((x: string) => /^[\w-]{1,80}$/.test(x)))).slice(0, 100) as string[]
+      : null,
   };
 }
 
