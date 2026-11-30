@@ -21,6 +21,7 @@ const PUBLIC_PREFIXES = [
   '/registro',
   '/invitacion/',
   '/privacidad',
+  '/eliminar-datos',
   '/terminos',
   '/recuperar',
   '/restablecer',
