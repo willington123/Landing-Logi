@@ -8,6 +8,7 @@ import Header from '@/components/layout/Header';
 import LandingWizardModal from '@/components/landings/LandingWizardModal';
 import { CallButton } from '@/components/voice/CallButton';
 import DropiOrderStatus from '@/components/orders/DropiOrderStatus';
+import HokoOrderStatus from '@/components/orders/HokoOrderStatus';
 import ShippingBox, { ShipBadges } from '@/components/orders/ShippingBox';
 import NoveltyBox from '@/components/orders/NoveltyBox';
 import CopyForDropi from '@/components/orders/CopyForDropi';
@@ -632,6 +633,7 @@ export default function OrdersPage() {
               <WhatsAppOrderStatus order={selectedOrder} onSent={reloadAll} />
               <CopyForDropi order={selectedOrder} defaultOpen={!selectedOrder.inDropi && !selectedOrder.dropi?.orderId} />
               <DropiOrderStatus order={selectedOrder} onSent={reloadAll} />
+              <HokoOrderStatus order={selectedOrder} onSent={reloadAll} />
               <ShippingBox order={selectedOrder} onChanged={reloadAll} />
               <NoveltyBox order={selectedOrder} onChanged={reloadAll} />
 
