@@ -29,78 +29,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 
-interface IntegrationItem {
-  id: string;
-  name: string;
-  category: 'voice' | 'crm' | 'tracking' | 'logistics';
-  description: string;
-  iconBg: string;
-  status: 'connected' | 'configured_simulator' | 'requires_keys' | 'coming_soon';
-  requiresKeysText: string;
-  keyFields: { name: string; label: string; placeholder: string; isSecret?: boolean }[];
-  docUrl: string;
-}
 
-const INTEGRATIONS: IntegrationItem[] = [
-  {
-    id: 'whatsapp_cloud',
-    name: 'WhatsApp Business Cloud API (Oficial)',
-    category: 'crm',
-    description: 'Envía una plantilla de confirmación a cada pedido nuevo, recibe las respuestas en Mensajes y actualiza el estado del pedido cuando el cliente toca "Confirmar pedido" o "Cancelar".',
-    iconBg: 'bg-emerald-500',
-    status: 'coming_soon',
-    requiresKeysText: 'Token permanente y WABA ID configurables.',
-    keyFields: [
-      { name: 'waba_id', label: 'WhatsApp Business Account ID', placeholder: '1098234718293' },
-      { name: 'phone_id', label: 'Phone Number ID', placeholder: '1029384756102' },
-      { name: 'access_token', label: 'Meta System User Access Token', placeholder: 'EAABw...', isSecret: true },
-    ],
-    docUrl: 'https://developers.facebook.com/docs/whatsapp/cloud-api',
-  },
-  {
-    id: 'vapi_ai',
-    name: 'Vapi AI (Voice Agents Ultra-Rápidos)',
-    category: 'voice',
-    description: 'Motor de voz en tiempo real con latencia inferior a 500ms para llamadas de confirmación ultra-humanas.',
-    iconBg: 'bg-brand-navy',
-    status: 'coming_soon',
-    requiresKeysText: 'Actualmente activo en modo simulador local. Ingresa tu API Key de Vapi para marcar teléfonos reales.',
-    keyFields: [
-      { name: 'vapi_key', label: 'Vapi Private API Key', placeholder: 'vapi_sec_...', isSecret: true },
-      { name: 'vapi_assistant_id', label: 'Assistant ID preconfigurado', placeholder: 'asst_...' },
-    ],
-    docUrl: 'https://vapi.ai',
-  },
-  {
-    id: 'retell_ai',
-    name: 'Retell AI (Telefonía Inteligente)',
-    category: 'voice',
-    description: 'Llamadas conversacionales en español neutro y latinoamericano con detección avanzada de buzón de voz.',
-    iconBg: 'bg-indigo-600',
-    status: 'coming_soon',
-    requiresKeysText: 'Requiere credenciales de Retell AI para llamadas salientes.',
-    keyFields: [
-      { name: 'retell_key', label: 'Retell API Key', placeholder: 'retell_key_...', isSecret: true },
-    ],
-    docUrl: 'https://retellai.com',
-  },
-  {
-    id: 'twilio_voice',
-    name: 'Twilio Voice + Troncal SIP',
-    category: 'voice',
-    description: 'Telefonía tradicional para Colombia (+57), México (+52) y España (+34) con Caller ID de empresa verificado.',
-    iconBg: 'bg-red-600',
-    status: 'coming_soon',
-    requiresKeysText: 'Account SID y Auth Token de Twilio.',
-    keyFields: [
-      { name: 'twilio_sid', label: 'Account SID', placeholder: 'AC...' },
-      { name: 'twilio_token', label: 'Auth Token', placeholder: '••••••••', isSecret: true },
-      { name: 'twilio_phone', label: 'Número Telefónico Saliente', placeholder: '+576017948800' },
-    ],
-    docUrl: 'https://twilio.com',
-  },
-
-];
 
 interface WaStatus {
   sending: boolean;
@@ -604,6 +533,16 @@ function VapiCard({ status, integ, onChanged }: { status: VapiStatus | null | un
   );
 }
 
+const CATEGORIES: [string, string][] = [
+  ['all', 'Todas'],
+  ['whatsapp', 'WhatsApp'],
+  ['ia', 'IA (Claude)'],
+  ['meta', 'Meta: anuncios y conversiones'],
+  ['envios', 'Envíos: Dropi y Hoko'],
+  ['tiendas', 'Shopify'],
+  ['voz', 'Llamadas IA'],
+];
+
 export default function IntegrationsPage() {
   const [vapiStatus, setVapiStatus] = useState<VapiStatus | null | undefined>(undefined);
   const [waStatus, setWaStatus] = useState<WaStatus | null | undefined>(undefined);
@@ -627,19 +566,8 @@ export default function IntegrationsPage() {
   const [isNew, setIsNew] = useState(false);
   useEffect(() => setIsNew(new URLSearchParams(window.location.search).has('nueva')), []);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [showSecrets, setShowSecrets] = useState<Record<string, boolean>>({});
-  const [savedFeedback, setSavedFeedback] = useState<string | null>(null);
 
-  const filtered = INTEGRATIONS.filter((item) => selectedCategory === 'all' || item.category === selectedCategory);
-
-  const toggleShowSecret = (fieldKey: string) => {
-    setShowSecrets((prev) => ({ ...prev, [fieldKey]: !prev[fieldKey] }));
-  };
-
-  const handleSaveIntegration = (id: string) => {
-    setSavedFeedback(id);
-    setTimeout(() => setSavedFeedback(null), 2500);
-  };
+  const show = (cat: string) => selectedCategory === 'all' || selectedCategory === cat;
 
   return (
     <div className="flex min-h-screen bg-slate-50">
@@ -653,44 +581,22 @@ export default function IntegrationsPage() {
           <div className="flex flex-col gap-3">
             <div>
               <p className="text-sm text-slate-500 max-w-3xl">
-                Conecta las cuentas de tu tienda: WhatsApp, llamadas con IA, Claude y la API de conversiones de Meta. Las claves se guardan cifradas. El píxel de Meta se configura en cada landing o en Configuración.
+                Conecta las cuentas de tu tienda: WhatsApp, Claude, Meta, Dropi, Hoko, Shopify y llamadas con IA. Las claves se guardan cifradas. El píxel de Meta se configura en cada landing o en Configuración.
               </p>
             </div>
 
-            {/* Filter Tabs */}
+            {/* Filter tabs: every card belongs to one group */}
             <div className="flex flex-wrap items-center gap-1 bg-slate-200/60 p-1 rounded-xl text-[13px] font-medium text-slate-600 self-start max-w-full">
-              <button
-                onClick={() => setSelectedCategory('all')}
-                className={`px-3 py-1.5 rounded-lg transition ${
-                  selectedCategory === 'all' ? 'bg-white text-slate-900 shadow-sm' : 'hover:text-slate-900'
-                }`}
-              >
-                Todas
-              </button>
-              <button
-                onClick={() => setSelectedCategory('voice')}
-                className={`px-3 py-1.5 rounded-lg transition ${
-                  selectedCategory === 'voice' ? 'bg-white text-slate-900 shadow-sm' : 'hover:text-slate-900'
-                }`}
-              >
-                Voz IA & Telefonía
-              </button>
-              <button
-                onClick={() => setSelectedCategory('crm')}
-                className={`px-3 py-1.5 rounded-lg transition ${
-                  selectedCategory === 'crm' ? 'bg-white text-slate-900 shadow-sm' : 'hover:text-slate-900'
-                }`}
-              >
-                WhatsApp Oficial
-              </button>
-              <button
-                onClick={() => setSelectedCategory('tracking')}
-                className={`px-3 py-1.5 rounded-lg transition ${
-                  selectedCategory === 'tracking' ? 'bg-white text-slate-900 shadow-sm' : 'hover:text-slate-900'
-                }`}
-              >
-                Meta CAPI & Píxeles
-              </button>
+              {CATEGORIES.map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setSelectedCategory(id)}
+                  className={`px-3 py-1.5 rounded-lg transition ${selectedCategory === id ? 'bg-white text-slate-900 shadow-sm' : 'hover:text-slate-900'}`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
 
@@ -713,162 +619,42 @@ export default function IntegrationsPage() {
 
           {integ && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <KeyConnection
-                kind="anthropic"
-                title="Claude (Anthropic)"
-                description="La IA del asistente de WhatsApp que responde y vende por ti. Se cobra por uso en tu cuenta de Anthropic."
-                placeholder="sk-ant-…"
-                docs={{ label: 'Crear clave en console.anthropic.com', href: 'https://console.anthropic.com/settings/keys' }}
-                state={integ.anthropic}
-                canManage={integ.canManage}
-                onChanged={reload}
-              />
-              <KeyConnection
-                kind="capi"
-                title="Meta: API de conversiones"
-                description="Envía cada compra a Meta desde el servidor para que tus anuncios optimicen mejor (el píxel va en cada landing o en Configuración)."
-                placeholder="Token de acceso de la API de conversiones"
-                docs={{ label: 'Events Manager → tu píxel → Configuración', href: 'https://business.facebook.com/events_manager2' }}
-                state={integ.capi}
-                canManage={integ.canManage}
-                onChanged={reload}
-                extra={{ placeholder: 'Código de prueba (opcional)', field: 'testCode' }}
-              />
-              <MetaAdsConnection info={integ} onChanged={reload} />
-              <ConversionsCard info={integ} />
-              <DropiConnection />
-              <HokoConnection />
-              <ShopifyCarts />
+              {show('whatsapp') && <WhatsAppCard status={waStatus} integ={integ} onChanged={reload} />}
+              {show('ia') && (
+                <KeyConnection
+                  kind="anthropic"
+                  title="Claude (Anthropic)"
+                  description="La IA del asistente de WhatsApp que responde y vende por ti. Se cobra por uso en tu cuenta de Anthropic."
+                  placeholder="sk-ant-…"
+                  docs={{ label: 'Crear clave en console.anthropic.com', href: 'https://console.anthropic.com/settings/keys' }}
+                  state={integ.anthropic}
+                  canManage={integ.canManage}
+                  onChanged={reload}
+                />
+              )}
+              {show('meta') && (
+                <KeyConnection
+                  kind="capi"
+                  title="Meta: API de conversiones"
+                  description="Envía cada compra a Meta desde el servidor para que tus anuncios optimicen mejor (el píxel va en cada landing o en Configuración)."
+                  placeholder="Token de acceso de la API de conversiones"
+                  docs={{ label: 'Events Manager → tu píxel → Configuración', href: 'https://business.facebook.com/events_manager2' }}
+                  state={integ.capi}
+                  canManage={integ.canManage}
+                  onChanged={reload}
+                  extra={{ placeholder: 'Código de prueba (opcional)', field: 'testCode' }}
+                />
+              )}
+              {show('meta') && <MetaAdsConnection info={integ} onChanged={reload} />}
+              {show('meta') && <ConversionsCard info={integ} />}
+              {show('envios') && <DropiConnection />}
+              {show('envios') && <HokoConnection />}
+              {show('tiendas') && <ShopifyCarts />}
+              {show('voz') && <VapiCard status={vapiStatus} integ={integ} onChanged={reload} />}
             </div>
           )}
 
-          {/* Integrations Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {filtered.map((item) => item.id === 'whatsapp_cloud' ? (
-              <WhatsAppCard key={item.id} status={waStatus} integ={integ} onChanged={reload} />
-            ) : item.id === 'vapi_ai' ? (
-              <VapiCard key={item.id} status={vapiStatus} integ={integ} onChanged={reload} />
-            ) : (
-              <div
-                key={item.id}
-                className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm hover:shadow-md transition flex flex-col justify-between space-y-5"
-              >
-                <div className="space-y-4">
-                  {/* Top Row: Icon + Title + Status */}
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <div className={`w-11 h-11 rounded-xl ${item.iconBg} text-white flex items-center justify-center font-bold shadow-md`}>
-                        {item.category === 'voice' && <PhoneCall className="w-5 h-5" />}
-                        {item.category === 'crm' && <MessageSquare className="w-5 h-5" />}
-                        {item.category === 'tracking' && <BarChart3 className="w-5 h-5" />}
-                        {item.category === 'logistics' && <Truck className="w-5 h-5" />}
-                      </div>
-                      <div>
-                        <h3 className="text-[15px] font-semibold text-slate-900">{item.name}</h3>
-                        <span className="text-[11px] text-slate-400 capitalize">{item.category}</span>
-                      </div>
-                    </div>
 
-                    <div>
-                      {item.status === 'connected' && (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                          <span>Conectado</span>
-                        </span>
-                      )}
-                      {item.status === 'configured_simulator' && (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-brand-navy border border-blue-200">
-                          <Sparkles className="w-3 h-3 text-brand-navy" />
-                          <span>Simulador Activo</span>
-                        </span>
-                      )}
-                      {item.status === 'coming_soon' && (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-500/15">
-                          Próximamente
-                        </span>
-                      )}
-                      {item.status === 'requires_keys' && (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
-                          <Key className="w-3 h-3 text-amber-600" />
-                          <span>Faltan Credenciales</span>
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    {item.description}
-                  </p>
-
-                  {/* Key inputs */}
-                  <div className="space-y-2.5 pt-2 border-t border-slate-100">
-                    {item.keyFields.map((field) => {
-                      const fieldKey = `${item.id}_${field.name}`;
-                      const isRevealed = showSecrets[fieldKey];
-
-                      return (
-                        <div key={field.name}>
-                          <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                            {field.label}:
-                          </label>
-                          <div className="relative">
-                            <input
-                              type={field.isSecret && !isRevealed ? 'password' : 'text'}
-                              placeholder={field.placeholder}
-                              disabled={item.status === 'coming_soon'}
-                              defaultValue={item.status === 'connected' ? '••••••••••••••••' : ''}
-                              className="w-full text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-800 font-mono focus:ring-1 focus:ring-brand-blue focus:bg-white"
-                            />
-                            {field.isSecret && (
-                              <button
-                                type="button"
-                                onClick={() => toggleShowSecret(fieldKey)}
-                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                              >
-                                {isRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Footer Buttons */}
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                  <a
-                    href={item.docUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs font-semibold text-brand-navy hover:underline flex items-center gap-1"
-                  >
-                    <span>Ver documentación</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-
-                  <button
-                    onClick={() => handleSaveIntegration(item.id)}
-                    disabled={item.status === 'coming_soon'}
-                    title={item.status === 'coming_soon' ? 'Esta integración todavía no está disponible' : undefined}
-                    className="px-4 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    {savedFeedback === item.id ? (
-                      <>
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
-                        <span>¡Guardado!</span>
-                      </>
-                    ) : (
-                      <>
-                        <Key className="w-3.5 h-3.5" />
-                        <span>Guardar Credenciales</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
         </main>
       </div>
 
