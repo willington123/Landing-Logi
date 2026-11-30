@@ -264,7 +264,7 @@ export default function SocialComments() {
             <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
               {data.pages.map((p) => (
                 <li key={p.id} className="p-3 flex items-center gap-3">
-                  {p.picture ? <img src={p.picture} alt="" className="w-8 h-8 rounded-full object-cover" /> : <span className="w-8 h-8 rounded-full bg-slate-100" />}
+                  <PageAvatar id={p.id} name={p.name} />
                   <div className="flex-1 min-w-0">
                     <p className="text-[13px] font-semibold text-slate-900 truncate">{p.name}</p>
                     <p className="text-[11px] text-slate-500 flex items-center gap-1">
@@ -496,4 +496,14 @@ export default function SocialComments() {
       </div>
     </section>
   );
+}
+
+// The page's photo. The link Meta gave when the page was connected expires after a few days, so it's asked again
+// by page id (public for pages); if it still doesn't load, the page's initial.
+function PageAvatar({ id, name }: { id: string; name: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed || !/^\d+$/.test(id))
+    return <span className="w-8 h-8 shrink-0 rounded-full bg-blue-50 text-blue-700 text-[13px] font-semibold inline-flex items-center justify-center">{(name || '?').trim().charAt(0).toUpperCase()}</span>;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={`https://graph.facebook.com/${id}/picture?type=square&width=64&height=64`} alt="" onError={() => setFailed(true)} className="w-8 h-8 shrink-0 rounded-full object-cover bg-slate-100" />;
 }
