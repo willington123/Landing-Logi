@@ -131,7 +131,11 @@ export default function PrivacyPage() {
         </ul>
         <p className={`${p} mt-2`}>
           Confirmaremos la solicitud y eliminaremos los datos (incluidas las conversaciones de WhatsApp asociadas) en un plazo máximo de 15 días hábiles, salvo los que
-          debamos conservar por obligación legal.
+          debamos conservar por obligación legal. Paso a paso en{' '}
+          <Link href="/eliminar-datos" className="underline">
+            konnexa.lat/eliminar-datos
+          </Link>
+          .
         </p>
 
         <h2 className={h2}>10. Contacto</h2>
