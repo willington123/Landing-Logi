@@ -243,6 +243,8 @@ export interface LandingPageConfig {
   seoTitle: string;
   seoDescription: string;
   metaPixelId?: string;
+  // Sales video from vturb at the top of the page (lib/vsl.ts).
+  vsl?: import('./vsl').VslConfig;
   tiktokPixelId?: string;
   ga4Id?: string;
   isPublished: boolean;
