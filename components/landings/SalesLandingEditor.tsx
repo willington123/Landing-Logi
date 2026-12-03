@@ -34,7 +34,7 @@ import { logiStore } from '@/lib/store';
 import { LandingPageConfig, LandingDesign, SalesPageContent, ReviewItem, FAQItem, BenefitItem, ImageSection, ImpactContent } from '@/lib/types';
 import { buildCombos, ICON_NAMES } from '@/lib/landing-ai';
 import { DROPS_STYLES, IMPACT_STYLES, heroAspect } from '@/lib/landing-styles';
-import { fmtSeconds, parseSeconds, parseVturb } from '@/lib/vsl';
+import { fmtSeconds, parseSeconds, parseVturb, type VslStats } from '@/lib/vsl';
 import { DEFAULT_THANK_YOU } from '@/lib/whatsapp-link';
 import { DEFAULT_COUNTDOWN } from '@/lib/offer-countdown';
 import { compressImage, fileToDataUrl, isGif, uploadGif } from '@/lib/image-utils';
@@ -512,7 +512,7 @@ export default function SalesLandingEditor({ initial }: { initial: LandingPageCo
                         <p className="text-[11px] text-red-600">No reconocimos el código. Debe ser el código JS de vturb, con «vturb-smartplayer» (o «vid_») y el enlace a «player.js».</p>
                       ))}
                     <Text label="Título sobre el video (opcional)" value={config.vsl.title} onChange={(v) => update({ vsl: { ...config.vsl!, title: v } })} placeholder="Mira este video antes de que lo quiten" />
-                    <Field label="Abrir la landing en el minuto del video" hint="Pon el mismo minuto en que vturb muestra su botón de comprar (ej. 2:30). Cuenta el tiempo que la persona VE el video, no el tiempo en la página. Vacío = la página se ve completa desde el inicio.">
+                    <Field label="Minuto en que aparece el botón de comprar" hint="Ej. 2:30. Cuenta el tiempo que la persona VE el video, no el tiempo en la página. En ese minuto aparece el botón de Konnexa encima del video y se abre el resto de la landing. Vacío = todo se ve desde el inicio.">
                       <input
                         className={inputCls}
                         defaultValue={fmtSeconds(config.vsl.revealSeconds)}
@@ -520,7 +520,21 @@ export default function SalesLandingEditor({ initial }: { initial: LandingPageCo
                         onBlur={(e) => update({ vsl: { ...config.vsl!, revealSeconds: parseSeconds(e.target.value) } })}
                       />
                     </Field>
-                    <p className="text-[11px] text-slate-500">Mientras tanto solo se ve el video: si la persona no le da play o lo pausa, la landing no se abre. Quien ya llegó a ese minuto la ve completa cuando vuelve. Si el video no puede cargar (por ejemplo, un bloqueador), la landing se abre a los 25 segundos para no perder la venta. Funciona con el player nuevo de vturb. En esta vista previa siempre se ve todo.</p>
+                    <Field label="Dónde sale el botón sobre el video">
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {([['top', 'Arriba'], ['center', 'Centro'], ['bottom', 'Abajo']] as const).map(([id, label]) => {
+                          const on = (config.vsl!.buttonPosition || 'center') === id;
+                          return (
+                            <button key={id} type="button" onClick={() => update({ vsl: { ...config.vsl!, buttonPosition: id } })} className={`h-8 rounded-lg text-xs font-semibold border ${on ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'}`}>
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </Field>
+                    <Text label="Texto del botón" value={config.vsl.buttonText} onChange={(v) => update({ vsl: { ...config.vsl!, buttonText: v } })} placeholder="¡Quiero el mío!" />
+                    <p className="text-[11px] text-slate-500">Quita el botón de compra en vturb: el de Konnexa abre el formulario de pedido y cuenta los clics. Mientras tanto solo se ve el video: si la persona no le da play o lo pausa, no aparece. Quien ya llegó a ese minuto lo ve de una cuando vuelve. Si el video no puede cargar (por ejemplo, un bloqueador), todo se abre a los 25 segundos para no perder la venta. Funciona con el player nuevo de vturb. En esta vista previa siempre se ve todo.</p>
+                    <VslStatsBox stats={config.vslStats} />
                   </>
                 )}
               </Group>
@@ -1197,3 +1211,30 @@ export default function SalesLandingEditor({ initial }: { initial: LandingPageCo
   );
 }
 
+// Sales video stats, counted on the public page (once per browser session each).
+function VslStatsBox({ stats }: { stats?: VslStats }) {
+  const views = stats?.views || 0;
+  const shown = stats?.shown || 0;
+  const clicks = stats?.clicks || 0;
+  const pct = (a: number, b: number) => (b > 0 ? `${((a / b) * 100).toFixed(1)}%` : '—');
+  const rows: [string, number, string][] = [
+    ['Entraron al video', views, ''],
+    ['Vieron el botón', shown, pct(shown, views)],
+    ['Clic en el botón', clicks, pct(clicks, shown)],
+  ];
+  return (
+    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+      <p className="text-xs font-semibold text-slate-700 mb-2">Estadísticas del video</p>
+      <dl className="grid grid-cols-3 gap-2">
+        {rows.map(([k, v, p]) => (
+          <div key={k} className="rounded-lg bg-white px-2 py-1.5">
+            <dt className="text-[10px] leading-tight text-slate-500">{k}</dt>
+            <dd className="text-sm font-semibold text-slate-900 tabular-nums">{v.toLocaleString('es-CO')}</dd>
+            {p && <dd className="text-[10px] text-slate-500 tabular-nums">{p}</dd>}
+          </div>
+        ))}
+      </dl>
+      <p className="mt-2 text-[10px] text-slate-500">Cada persona cuenta una vez por visita. «Vieron el botón» es el % de los que entraron; «Clic» es el % de los que vieron el botón. Se actualiza al volver a abrir el editor.</p>
+    </div>
+  );
+}

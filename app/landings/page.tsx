@@ -144,6 +144,12 @@ export default function LandingsPage() {
                           </div>
                         ))}
                       </dl>
+                      {landing.vsl?.enabled && (
+                        <p className="-mt-2 mb-4 text-xs text-slate-500 tabular-nums">
+                          Video: {(landing.vslStats?.views || 0).toLocaleString('es-CO')} entraron · {(landing.vslStats?.shown || 0).toLocaleString('es-CO')} vieron el botón ·{' '}
+                          <span className="font-semibold text-slate-700">{(landing.vslStats?.clicks || 0).toLocaleString('es-CO')} clics</span>
+                        </p>
+                      )}
 
                       <div className="mt-auto flex items-center gap-1.5">
                         <Link

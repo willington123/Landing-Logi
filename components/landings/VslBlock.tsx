@@ -4,12 +4,23 @@
 // at the second of the VIDEO the seller chose (when vturb shows its buy button): vturb's own "displayHiddenElements"
 // shows everything with the VSL_HIDE class once the person has watched up to there. Only if the video can't play
 // at all (script blocked or failed, old player that never reports ready) the page opens after 25 s.
+// At that same second Konnexa shows its own buy button under the video, and counts (once per browser session):
+// people who opened the page with the video, people who saw the button and people who clicked it.
 import React, { useEffect, useState } from 'react';
-import { PlayCircle, ShieldCheck, Truck, Wallet, type LucideIcon } from 'lucide-react';
+import { PlayCircle, ShieldCheck, ShoppingCart, Truck, Wallet, type LucideIcon } from 'lucide-react';
 import type { LandingPageConfig } from '@/lib/types';
-import { fmtSeconds, parseVturb, type VturbPlayer } from '@/lib/vsl';
+import { fmtSeconds, parseVturb, type VslEvent, type VturbPlayer } from '@/lib/vsl';
 
 export const VSL_HIDE = 'kx-vsl-hide';
+
+function trackVsl(landingId: string, event: VslEvent) {
+  const key = `kx-vsl-ev-${landingId}-${event}`;
+  try {
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, '1');
+  } catch {}
+  fetch('/api/public/view', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ landingId, vsl: event }), keepalive: true }).catch(() => {});
+}
 
 export function useVsl(config: LandingPageConfig, previewMode: boolean) {
   const vsl = config.vsl;
@@ -119,13 +130,21 @@ const Seal = ({ icon: I, title, text, t }: { icon: LucideIcon; title: string; te
   </div>
 );
 
-export default function VslBlock({ config, player, hidden, seconds, previewMode, theme: t }: { config: LandingPageConfig; player: VturbPlayer | null; hidden: boolean; seconds: number; previewMode: boolean; theme: VslTheme }) {
+export default function VslBlock({ config, player, hidden, seconds, previewMode, theme: t, onBuy }: { config: LandingPageConfig; player: VturbPlayer | null; hidden: boolean; seconds: number; previewMode: boolean; theme: VslTheme; onBuy: () => void }) {
+  const track = Boolean(player) && !previewMode;
+  useEffect(() => {
+    if (track) trackVsl(config.id, 'view');
+  }, [track, config.id]);
+  useEffect(() => {
+    if (track && !hidden) trackVsl(config.id, 'shown');
+  }, [track, hidden, config.id]);
   if (!player) {
     if (previewMode && config.vsl?.enabled && config.vsl.embed?.trim())
       return <div className="px-4 py-3 text-center text-[13px] bg-amber-50 text-amber-800 border-b border-amber-200">No reconocimos el código de vturb. Pega el código completo del player (el que tiene «vturb-smartplayer» y «player.js»).</div>;
     return null;
   }
   const title = config.vsl?.title?.trim();
+  const pos = config.vsl?.buttonPosition || 'center';
   const photos = productPhotos(config);
   const top = photos.slice(0, 3);
   const bottom = photos.length > 3 ? photos.slice(3, 9) : photos;
@@ -161,10 +180,34 @@ export default function VslBlock({ config, player, hidden, seconds, previewMode,
 
           {/* The video, framed */}
           <div className="rounded-2xl p-[3px]" style={{ background: `linear-gradient(135deg, ${t.primary}, ${t.primary}55, ${t.primary})`, boxShadow: `0 24px 60px -24px ${t.primary}` }}>
-            <div className="rounded-[14px] overflow-hidden" style={{ background: '#000' }}>
+            <div className="relative rounded-[14px] overflow-hidden" style={{ background: '#000' }}>
               {player.modern
                 ? React.createElement('vturb-smartplayer', { id: player.id, style: { display: 'block', margin: '0 auto', width: '100%' } })
                 : <div id={player.id} style={{ position: 'relative', width: '100%' }} />}
+              {/* Konnexa's buy button, on top of the video (center by default; top or bottom keep vturb's controls free):
+                  appears at the chosen second of the video, together with the rest of the page. Only the button takes clicks. */}
+              {!hidden && (
+                <div className={`absolute inset-x-0 flex justify-center px-3 pointer-events-none z-10 ${pos === 'top' ? 'top-3 sm:top-4' : pos === 'bottom' ? 'bottom-[52px] sm:bottom-[60px]' : 'top-1/2 -translate-y-1/2'}`}>
+                  <style>{`@keyframes kxVslIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}@keyframes kxVslPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.04)}}`}</style>
+                  <div style={{ animation: 'kxVslIn .45s ease-out both' }} className="w-full max-w-[420px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (track) trackVsl(config.id, 'click');
+                        onBuy();
+                      }}
+                      className="pointer-events-auto w-full min-h-[56px] px-4 py-2.5 rounded-2xl flex flex-col items-center justify-center leading-tight"
+                      style={{ background: t.primary, color: t.onPrimary, boxShadow: `0 12px 30px -8px rgba(0,0,0,.7), 0 0 0 3px ${t.onPrimary}33`, animation: 'kxVslPulse 1.8s ease-in-out infinite' }}
+                    >
+                      <span className="flex items-center gap-2 text-[17px] sm:text-[19px] font-black uppercase tracking-wide">
+                        <ShoppingCart className="w-5 h-5 shrink-0" />
+                        {config.vsl?.buttonText?.trim() || '¡Quiero el mío!'}
+                      </span>
+                      <span className="text-[11px] sm:text-[12px] font-semibold opacity-85">Pagas al recibir · {config.shippingCostText || 'Envío a todo el país'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -190,7 +233,7 @@ export default function VslBlock({ config, player, hidden, seconds, previewMode,
               )}
               {previewMode && seconds > 0 && (
                 <p className="mt-4 text-center text-[12px]" style={{ color: t.muted }}>
-                  Vista previa: en la página publicada lo de abajo aparece en el minuto {fmtSeconds(seconds)} del video. Los sellos y las fotos de debajo del video se ven solo mientras la landing está cerrada.
+                  Vista previa: en la página publicada el botón y lo de abajo aparecen en el minuto {fmtSeconds(seconds)} del video. Los sellos y las fotos de debajo del video se ven solo mientras la landing está cerrada.
                 </p>
               )}
             </>
