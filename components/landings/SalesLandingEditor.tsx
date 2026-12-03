@@ -512,13 +512,25 @@ export default function SalesLandingEditor({ initial }: { initial: LandingPageCo
                         <p className="text-[11px] text-red-600">No reconocimos el código. Debe ser el código JS de vturb, con «vturb-smartplayer» (o «vid_») y el enlace a «player.js».</p>
                       ))}
                     <Text label="Título sobre el video (opcional)" value={config.vsl.title} onChange={(v) => update({ vsl: { ...config.vsl!, title: v } })} placeholder="Mira este video antes de que lo quiten" />
-                    <Field label="Minuto en que aparece el botón de comprar" hint="Ej. 2:30. Cuenta el tiempo que la persona VE el video, no el tiempo en la página. En ese minuto aparece el botón de Konnexa debajo del video y se abre el resto de la landing. Vacío = todo se ve desde el inicio.">
+                    <Field label="Minuto en que aparece el botón de comprar" hint="Ej. 2:30. Cuenta el tiempo que la persona VE el video, no el tiempo en la página. En ese minuto aparece el botón de Konnexa encima del video y se abre el resto de la landing. Vacío = todo se ve desde el inicio.">
                       <input
                         className={inputCls}
                         defaultValue={fmtSeconds(config.vsl.revealSeconds)}
                         placeholder="2:30"
                         onBlur={(e) => update({ vsl: { ...config.vsl!, revealSeconds: parseSeconds(e.target.value) } })}
                       />
+                    </Field>
+                    <Field label="Dónde sale el botón sobre el video">
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {([['top', 'Arriba'], ['center', 'Centro'], ['bottom', 'Abajo']] as const).map(([id, label]) => {
+                          const on = (config.vsl!.buttonPosition || 'center') === id;
+                          return (
+                            <button key={id} type="button" onClick={() => update({ vsl: { ...config.vsl!, buttonPosition: id } })} className={`h-8 rounded-lg text-xs font-semibold border ${on ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'}`}>
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </Field>
                     <Text label="Texto del botón" value={config.vsl.buttonText} onChange={(v) => update({ vsl: { ...config.vsl!, buttonText: v } })} placeholder="¡Quiero el mío!" />
                     <p className="text-[11px] text-slate-500">Quita el botón de compra en vturb: el de Konnexa abre el formulario de pedido y cuenta los clics. Mientras tanto solo se ve el video: si la persona no le da play o lo pausa, no aparece. Quien ya llegó a ese minuto lo ve de una cuando vuelve. Si el video no puede cargar (por ejemplo, un bloqueador), todo se abre a los 25 segundos para no perder la venta. Funciona con el player nuevo de vturb. En esta vista previa siempre se ve todo.</p>

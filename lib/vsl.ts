@@ -7,7 +7,8 @@ export interface VslConfig {
   embed: string; // vturb's code, as pasted
   title?: string; // short line above the video
   revealSeconds?: number; // 0 = right away; else Konnexa's buy button and the rest of the page appear at this second of the video
-  buttonText?: string; // Konnexa's buy button under the video
+  buttonText?: string; // Konnexa's buy button on the video
+  buttonPosition?: 'center' | 'top' | 'bottom'; // where on the video (default center)
 }
 
 // Counted on the server (once per browser session each): page opened with the video, buy button shown, button clicked.

@@ -144,6 +144,7 @@ export default function VslBlock({ config, player, hidden, seconds, previewMode,
     return null;
   }
   const title = config.vsl?.title?.trim();
+  const pos = config.vsl?.buttonPosition || 'center';
   const photos = productPhotos(config);
   const top = photos.slice(0, 3);
   const bottom = photos.length > 3 ? photos.slice(3, 9) : photos;
@@ -183,10 +184,10 @@ export default function VslBlock({ config, player, hidden, seconds, previewMode,
               {player.modern
                 ? React.createElement('vturb-smartplayer', { id: player.id, style: { display: 'block', margin: '0 auto', width: '100%' } })
                 : <div id={player.id} style={{ position: 'relative', width: '100%' }} />}
-              {/* Konnexa's buy button, over the lower part of the video (above vturb's controls): appears at the chosen
-                  second of the video, together with the rest of the page. Only the button takes clicks. */}
+              {/* Konnexa's buy button, on top of the video (center by default; top or bottom keep vturb's controls free):
+                  appears at the chosen second of the video, together with the rest of the page. Only the button takes clicks. */}
               {!hidden && (
-                <div className="absolute inset-x-0 bottom-[52px] sm:bottom-[60px] flex justify-center px-3 pointer-events-none z-10">
+                <div className={`absolute inset-x-0 flex justify-center px-3 pointer-events-none z-10 ${pos === 'top' ? 'top-3 sm:top-4' : pos === 'bottom' ? 'bottom-[52px] sm:bottom-[60px]' : 'top-1/2 -translate-y-1/2'}`}>
                   <style>{`@keyframes kxVslIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}@keyframes kxVslPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.04)}}`}</style>
                   <div style={{ animation: 'kxVslIn .45s ease-out both' }} className="w-full max-w-[420px]">
                     <button
