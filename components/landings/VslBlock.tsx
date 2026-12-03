@@ -5,6 +5,7 @@
 // shows everything with the VSL_HIDE class once the person has watched up to there. Only if the video can't play
 // at all (script blocked or failed, old player that never reports ready) the page opens after 25 s.
 import React, { useEffect, useState } from 'react';
+import { PlayCircle, ShieldCheck, Truck, Wallet, type LucideIcon } from 'lucide-react';
 import type { LandingPageConfig } from '@/lib/types';
 import { fmtSeconds, parseVturb, type VturbPlayer } from '@/lib/vsl';
 
@@ -85,27 +86,116 @@ export function useVsl(config: LandingPageConfig, previewMode: boolean) {
   return { player, gated, hidden: gated && !revealed, seconds, hideClass: gated ? VSL_HIDE : undefined };
 }
 
-export default function VslBlock({ config, player, hidden, seconds, previewMode, dark }: { config: LandingPageConfig; player: VturbPlayer | null; hidden: boolean; seconds: number; previewMode: boolean; dark: boolean }) {
+export interface VslTheme {
+  bg: string;
+  surface: string;
+  text: string;
+  muted: string;
+  primary: string;
+  onPrimary: string;
+}
+
+// Product pictures of the page, without repeats: main photo, packs, scene, gallery, ingredients.
+function productPhotos(config: LandingPageConfig): string[] {
+  const im = config.impact;
+  const list = [
+    config.mainImage,
+    ...Object.values(im?.packImages || {}),
+    im?.heroImage,
+    config.sales?.heroImage,
+    ...(config.galleryImages || []),
+    ...(im?.ingredients || []).map((x) => x.image),
+  ].filter((x): x is string => typeof x === 'string' && x.length > 0);
+  return Array.from(new Set(list));
+}
+
+const Seal = ({ icon: I, title, text, t }: { icon: LucideIcon; title: string; text: string; t: VslTheme }) => (
+  <div className="flex flex-col items-center text-center gap-1 px-1">
+    <span className="w-10 h-10 rounded-full flex items-center justify-center" style={{ background: `${t.primary}22`, color: t.primary }}>
+      <I className="w-5 h-5" />
+    </span>
+    <p className="text-[12px] sm:text-[13px] font-extrabold uppercase leading-tight" style={{ color: t.text }}>{title}</p>
+    <p className="text-[11px] sm:text-[12px] leading-tight" style={{ color: t.muted }}>{text}</p>
+  </div>
+);
+
+export default function VslBlock({ config, player, hidden, seconds, previewMode, theme: t }: { config: LandingPageConfig; player: VturbPlayer | null; hidden: boolean; seconds: number; previewMode: boolean; theme: VslTheme }) {
   if (!player) {
     if (previewMode && config.vsl?.enabled && config.vsl.embed?.trim())
       return <div className="px-4 py-3 text-center text-[13px] bg-amber-50 text-amber-800 border-b border-amber-200">No reconocimos el código de vturb. Pega el código completo del player (el que tiene «vturb-smartplayer» y «player.js»).</div>;
     return null;
   }
   const title = config.vsl?.title?.trim();
+  const photos = productPhotos(config);
+  const top = photos.slice(0, 3);
+  const bottom = photos.length > 3 ? photos.slice(3, 9) : photos;
+  const bar = (config.impact?.topBar || config.urgencyText || '').replace(/\*\*/g, '').trim() || 'Oferta especial · Pago contra entrega';
+  // While the page is closed (and always in the editor) the video gets the seals and more photos under it.
+  const extras = hidden || previewMode;
   return (
-    <section className="px-3 sm:px-4 pt-5 pb-6" style={{ background: dark ? '#000' : '#fff' }}>
+    <section style={{ background: t.bg, color: t.text }}>
       {/* Hidden until the chosen second of the video (vturb removes it). */}
       {hidden && <style>{`.${VSL_HIDE}{display:none}`}</style>}
-      <div className="max-w-[720px] mx-auto">
-        {title && <h1 className={`mb-4 text-center text-[22px] sm:text-[30px] font-extrabold leading-tight ${dark ? 'text-white' : 'text-slate-900'}`}>{title}</h1>}
-        {player.modern
-          ? React.createElement('vturb-smartplayer', { id: player.id, style: { display: 'block', margin: '0 auto', width: '100%' } })
-          : <div id={player.id} style={{ position: 'relative', width: '100%' }} />}
-        {previewMode && seconds > 0 && (
-          <p className="mt-3 text-center text-[12px] text-slate-400">
-            Vista previa: en la página publicada lo de abajo aparece en el segundo {fmtSeconds(seconds)} del video.
-          </p>
-        )}
+      <div className="px-3 py-2 text-center text-[12px] sm:text-[13px] font-extrabold uppercase tracking-wide" style={{ background: t.primary, color: t.onPrimary }}>
+        {bar}
+      </div>
+      <div className="relative overflow-hidden">
+        <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-[520px] h-[520px] rounded-full blur-3xl opacity-25 pointer-events-none" style={{ background: t.primary }} />
+        <div className="relative max-w-[720px] mx-auto px-3 sm:px-4 pt-5 pb-7">
+          {/* Product photos above */}
+          {top.length > 0 && (
+            <div className="flex justify-center gap-2 sm:gap-3 mb-4">
+              {top.map((src, i) => (
+                <img
+                  key={i}
+                  src={src}
+                  alt={config.productName}
+                  className={`object-cover rounded-2xl ${top.length === 1 ? 'w-40 h-40' : i === 1 ? 'w-[34%] aspect-square -translate-y-1 scale-105' : 'w-[30%] aspect-square opacity-95'}`}
+                  style={{ boxShadow: `0 14px 30px -14px ${t.primary}`, border: `2px solid ${t.primary}55` }}
+                  loading="eager"
+                />
+              ))}
+            </div>
+          )}
+          {title && <h1 className="mb-4 text-center text-[24px] sm:text-[32px] font-black leading-tight tracking-tight">{title}</h1>}
+
+          {/* The video, framed */}
+          <div className="rounded-2xl p-[3px]" style={{ background: `linear-gradient(135deg, ${t.primary}, ${t.primary}55, ${t.primary})`, boxShadow: `0 24px 60px -24px ${t.primary}` }}>
+            <div className="rounded-[14px] overflow-hidden" style={{ background: '#000' }}>
+              {player.modern
+                ? React.createElement('vturb-smartplayer', { id: player.id, style: { display: 'block', margin: '0 auto', width: '100%' } })
+                : <div id={player.id} style={{ position: 'relative', width: '100%' }} />}
+            </div>
+          </div>
+
+          {extras && (
+            <>
+              {seconds > 0 && (
+                <p className="mt-4 mx-auto w-fit flex items-center gap-2 rounded-full px-4 py-2 text-[13px] font-bold" style={{ background: t.surface, color: t.text, border: `1px solid ${t.primary}55` }}>
+                  <PlayCircle className="w-4 h-4 shrink-0" style={{ color: t.primary }} /> Dale play: la oferta aparece en el video
+                </p>
+              )}
+              <div className="mt-6 grid grid-cols-3 gap-2 rounded-2xl py-4 px-2" style={{ background: t.surface }}>
+                <Seal icon={Wallet} title="Pagas al recibir" text="Contra entrega" t={t} />
+                <Seal icon={Truck} title="Envío" text={config.shippingCostText || 'A todo el país'} t={t} />
+                <Seal icon={ShieldCheck} title="Garantía" text={config.guaranteeDays > 0 ? `${config.guaranteeDays} días` : 'Compra segura'} t={t} />
+              </div>
+              {/* Product photos below */}
+              {bottom.length > 0 && (
+                <div className="mt-5 -mx-3 sm:mx-0 px-3 sm:px-0 flex gap-2.5 overflow-x-auto snap-x [scrollbar-width:none]">
+                  {bottom.map((src, i) => (
+                    <img key={i} src={src} alt={config.productName} className="snap-start shrink-0 w-[42%] sm:w-[30%] aspect-square object-cover rounded-2xl" style={{ border: `1px solid ${t.primary}33` }} loading="lazy" decoding="async" />
+                  ))}
+                </div>
+              )}
+              {previewMode && seconds > 0 && (
+                <p className="mt-4 text-center text-[12px]" style={{ color: t.muted }}>
+                  Vista previa: en la página publicada lo de abajo aparece en el minuto {fmtSeconds(seconds)} del video. Los sellos y las fotos de debajo del video se ven solo mientras la landing está cerrada.
+                </p>
+              )}
+            </>
+          )}
+        </div>
       </div>
     </section>
   );
