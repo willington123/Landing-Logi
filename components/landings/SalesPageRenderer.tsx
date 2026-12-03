@@ -358,7 +358,14 @@ export default function SalesPageRenderer({ config, previewMode = false, onOrder
 
   return (
     <div className={`${inter.className} ${isImpact ? '' : 'bg-white'} text-slate-700 antialiased pb-24 sm:pb-0`} style={isImpact ? { background: it.bg } : undefined}>
-      <VslBlock config={config} player={vsl.player} hidden={vsl.hidden} seconds={vsl.seconds} previewMode={previewMode} dark={isImpact ? it.dark : false} />
+      <VslBlock
+        config={config}
+        player={vsl.player}
+        hidden={vsl.hidden}
+        seconds={vsl.seconds}
+        previewMode={previewMode}
+        theme={isImpact ? it : { bg: d.dark, surface: 'rgba(255,255,255,.08)', text: '#FFFFFF', muted: 'rgba(255,255,255,.75)', primary: d.primary, onPrimary }}
+      />
       <div className={vsl.hideClass}>
       {isImpact ? (
         <ImpactSections
