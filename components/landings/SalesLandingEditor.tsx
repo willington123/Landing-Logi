@@ -34,6 +34,7 @@ import { logiStore } from '@/lib/store';
 import { LandingPageConfig, LandingDesign, SalesPageContent, ReviewItem, FAQItem, BenefitItem, ImageSection, ImpactContent } from '@/lib/types';
 import { buildCombos, ICON_NAMES } from '@/lib/landing-ai';
 import { DROPS_STYLES, IMPACT_STYLES, heroAspect } from '@/lib/landing-styles';
+import { fmtSeconds, parseSeconds, parseVturb } from '@/lib/vsl';
 import { DEFAULT_THANK_YOU } from '@/lib/whatsapp-link';
 import { DEFAULT_COUNTDOWN } from '@/lib/offer-countdown';
 import { compressImage, fileToDataUrl, isGif, uploadGif } from '@/lib/image-utils';
@@ -489,6 +490,42 @@ export default function SalesLandingEditor({ initial }: { initial: LandingPageCo
           </nav>
 
           <div className="flex-1 overflow-y-auto p-3 space-y-3">
+            {tab === 'content' && (
+              <Group title="Video de ventas (VSL con vturb)" defaultOpen={Boolean(config.vsl?.enabled)}>
+                <label className="text-sm text-slate-700 flex items-center gap-2">
+                  <input type="checkbox" checked={Boolean(config.vsl?.enabled)} onChange={(e) => update({ vsl: { embed: '', ...(config.vsl || {}), enabled: e.target.checked } })} /> Mostrar un video arriba del todo
+                </label>
+                {config.vsl?.enabled && (
+                  <>
+                    <Field label="Código del video de vturb" hint="En vturb: tu video → Exportar / Insertar → copia el código JS completo y pégalo aquí.">
+                      <textarea
+                        className={`${inputCls} min-h-[96px] font-mono text-[11px]`}
+                        value={config.vsl.embed}
+                        onChange={(e) => update({ vsl: { ...config.vsl!, embed: e.target.value } })}
+                        placeholder='<vturb-smartplayer id="vid-…"></vturb-smartplayer> <script …player.js…></script>'
+                      />
+                    </Field>
+                    {config.vsl.embed.trim() &&
+                      (parseVturb(config.vsl.embed) ? (
+                        <p className="text-[11px] text-emerald-700">✓ Video de vturb reconocido.</p>
+                      ) : (
+                        <p className="text-[11px] text-red-600">No reconocimos el código. Debe ser el código JS de vturb, con «vturb-smartplayer» (o «vid_») y el enlace a «player.js».</p>
+                      ))}
+                    <Text label="Título sobre el video (opcional)" value={config.vsl.title} onChange={(v) => update({ vsl: { ...config.vsl!, title: v } })} placeholder="Mira este video antes de que lo quiten" />
+                    <Field label="Mostrar el resto de la página en el minuto" hint="Ej. 2:30 si en ese momento el video dice el precio. Vacío = la página se ve completa desde el inicio.">
+                      <input
+                        className={inputCls}
+                        defaultValue={fmtSeconds(config.vsl.revealSeconds)}
+                        placeholder="2:30"
+                        onBlur={(e) => update({ vsl: { ...config.vsl!, revealSeconds: parseSeconds(e.target.value) } })}
+                      />
+                    </Field>
+                    <p className="text-[11px] text-slate-500">Mientras tanto solo se ve el video. Quien ya llegó a ese minuto ve la página completa cuando vuelve. En esta vista previa siempre se ve todo.</p>
+                  </>
+                )}
+              </Group>
+            )}
+
             {tab === 'content' && config.impact && (
               <Group title="Estilo de la página" defaultOpen>
                 <div className="grid grid-cols-2 gap-2">

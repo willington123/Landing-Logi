@@ -7,6 +7,7 @@ import { Inter, Playfair_Display, Fraunces } from 'next/font/google';
 import { orderWhatsAppUrl, DEFAULT_THANK_YOU, fillThankYou, storeWhatsAppUrl } from '@/lib/whatsapp-link';
 import WhatsAppConfirmStep from '@/components/landings/WhatsAppConfirmStep';
 import OfferCountdownBox from '@/components/landings/OfferCountdownBox';
+import VslBlock, { useVsl } from './VslBlock';
 import ImpactSections from '@/components/landings/ImpactSections';
 import { impactTheme } from '@/lib/landing-styles';
 import { defaultCombo } from '@/lib/offer-countdown';
@@ -142,6 +143,7 @@ export default function SalesPageRenderer({ config, previewMode = false, onOrder
   const brand = s.brandName || config.productName.split(' ')[0];
   const isImpact = config.template === 'impact' && Boolean(config.impact);
   const it = impactTheme(config.impact?.style, d);
+  const vsl = useVsl(config, previewMode);
 
   const money = (v: number) => `$${(v || 0).toLocaleString('es-CO')} ${config.currency || 'COP'}`;
   const discount = Math.max(0, Math.round(((config.regularPrice - config.promoPrice) / (config.regularPrice || 1)) * 100));
@@ -356,6 +358,8 @@ export default function SalesPageRenderer({ config, previewMode = false, onOrder
 
   return (
     <div className={`${inter.className} ${isImpact ? '' : 'bg-white'} text-slate-700 antialiased pb-24 sm:pb-0`} style={isImpact ? { background: it.bg } : undefined}>
+      <VslBlock config={config} player={vsl.player} hidden={vsl.hidden} seconds={vsl.seconds} previewMode={previewMode} dark={isImpact ? it.dark : false} />
+      <div className={vsl.hideClass}>
       {isImpact ? (
         <ImpactSections
           config={config}
@@ -902,6 +906,7 @@ export default function SalesPageRenderer({ config, previewMode = false, onOrder
 
         </>
       )}
+      </div>
 
       {/* WhatsApp */}
       {whatsappHref && (
@@ -911,7 +916,8 @@ export default function SalesPageRenderer({ config, previewMode = false, onOrder
       )}
 
       {/* Sticky mobile bar */}
-      {config.enableStickyBar !== false && (
+      {/* Waits for the video like the rest of the page (vturb would set display:block on it and break the row). */}
+      {config.enableStickyBar !== false && !vsl.hidden && (
         <div className={`sm:hidden fixed bottom-0 inset-x-0 z-40 backdrop-blur border-t p-3 flex items-center gap-3 ${isImpact ? '' : 'bg-white/95 border-slate-200'}`} style={isImpact ? { background: `${it.bg}F2`, borderColor: it.line } : undefined}>
           <img src={config.mainImage} alt="" className="w-11 h-11 rounded-lg object-cover" />
           <div className="flex-1 min-w-0">
