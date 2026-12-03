@@ -20,6 +20,8 @@ const PAL: Record<ImpactStyle, Pal> = {
   noir: { bg: '#2A2216', bg2: '#070605', body: '#0E0D0C', label: '#050505', labelText: '#D8B56E', cap: '#1A1714', glow: '#C9A25C', floor: '#1C1813' },
   clinic: { bg: '#FFFFFF', bg2: '#E3EAF2', body: '#1C2633', label: '#FFFFFF', labelText: '#2F4A66', cap: '#26313F', glow: '#9FB6CC', floor: '#D9E1EA' },
   neon: { bg: '#1B1F4A', bg2: '#04070F', body: '#0B1020', label: '#0B1020', labelText: '#22D3EE', cap: '#141A33', glow: '#22D3EE', floor: '#0D1631' },
+  botanic: { bg: '#1E3A1A', bg2: '#050806', body: '#3A2412', label: '#F3EBD3', labelText: '#2F5E22', cap: '#111111', glow: '#A3E461', floor: '#0E1711' },
+  sunny: { bg: '#FFD84D', bg2: '#F5A800', body: '#4A2A10', label: '#FFC20E', labelText: '#1A1206', cap: '#111111', glow: '#FFFFFF', floor: '#E0A000' },
 };
 
 const url = (svg: string) => `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
@@ -189,6 +191,30 @@ const COPY: Record<ImpactStyle, { topBar: string; kicker: string; title: string;
     packagesTitle: 'Elige tu **plan**',
     design: { primary: '#22D3EE', accent: '#A855F7', dark: '#060B1A', light: '#0D1631', vibe: 'tech' },
   },
+  botanic: {
+    topBar: 'Oferta válida en Colombia',
+    kicker: 'Bienestar botánico',
+    title: 'Tu ritual | **botánico.**',
+    text: 'Cinco ingredientes botánicos en cápsulas. Un gesto simple para empezar tu mañana.',
+    bullets: ['Más energía cada mañana', 'Ingredientes de origen natural', 'Una cápsula al día'],
+    final: 'Pack de 3 frascos',
+    badge: 'Pago contra entrega',
+    benefitsTitle: '¿Por qué usar **Vítara**?',
+    packagesTitle: 'Elige tu **paquete**',
+    design: { primary: '#A3E461', accent: '#A3E461', dark: '#060907', light: '#0E1711', vibe: 'bold' },
+  },
+  sunny: {
+    topBar: 'Oferta válida en Colombia',
+    kicker: 'Energía multi-herbal',
+    title: 'Energía | **todo el día.**',
+    text: 'Vítara te acompaña de la mañana a la noche, en un gesto simple con una cápsula.',
+    bullets: ['Más ánimo en tu rutina', 'Apoya tu energía diaria', 'Nutrición desde adentro'],
+    final: 'Pack de 3 frascos',
+    badge: 'Pago contra entrega',
+    benefitsTitle: '¿Por qué usar **Vítara**?',
+    packagesTitle: 'Elige tu **paquete**',
+    design: { primary: '#FFC20E', accent: '#1F160C', dark: '#120D07', light: '#1F160C', vibe: 'bold' },
+  },
 };
 
 export function demoLanding(style: ImpactStyle): LandingPageConfig {
@@ -269,6 +295,27 @@ export function demoLanding(style: ImpactStyle): LandingPageConfig {
       finalBadge: c.badge,
       heroImagePrompt: '',
       packImagePrompt: '',
+      spotlightTitle: 'Tu energía, de forma **natural**',
+      routine: {
+        title: 'Tu rutina, de la mañana a la noche',
+        text: 'Integra Vítara a tu día siguiendo las indicaciones de la etiqueta.',
+        weeksTitle: 'Qué observar semana a semana',
+        weeks: [
+          { label: 'Semana 1', text: 'Cómo te sientes al levantarte.' },
+          { label: 'Semana 2', text: 'Tu ánimo a media tarde.' },
+          { label: 'Semana 3', text: 'Cómo terminas el día.' },
+        ],
+        imagePrompt: '',
+      },
+      howTo: {
+        title: 'Cómo integrarlo a tu rutina',
+        steps: [
+          { title: 'Con el desayuno', text: 'Toma una cápsula con agua.' },
+          { title: 'Todos los días', text: 'La constancia es la clave.' },
+          { title: 'Sigue la etiqueta', text: 'Respeta la porción indicada.' },
+        ],
+        imagePrompt: '',
+      },
     },
   };
   const hero = heroSvg(style);
@@ -296,6 +343,7 @@ export function demoLanding(style: ImpactStyle): LandingPageConfig {
       impactHero: hero,
       packs: { '1': packSvg(style, 1), '2': packSvg(style, 2), '3': packSvg(style, 3) },
       ingredients: [0, 1, 2, 3].map((i) => ingredientSvg(style, i)),
+      ...(style === 'botanic' || style === 'sunny' ? { routine: heroSvg(style), howTo: packSvg(style, 1) } : {}),
     },
   );
   landing.id = `demo-${style}`;

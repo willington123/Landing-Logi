@@ -82,6 +82,8 @@ export interface GeneratedImages {
   impactHero?: string;
   packs?: Record<string, string>; // units → picture
   ingredients?: (string | undefined)[];
+  routine?: string; // drops styles: routine and how-to pictures
+  howTo?: string;
 }
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -198,6 +200,8 @@ export function buildSalesLanding(
         packBullets: (copy.impact.packBullets || []).map((p) => ({ units: Number(p.units) || 0, bullets: (p.bullets || []).slice(0, 3) })).filter((p) => p.units > 0),
         heroImage: images.impactHero,
         packImages: images.packs && Object.keys(images.packs).length ? images.packs : undefined,
+        routine: copy.impact.routine ? { ...copy.impact.routine, weeks: (copy.impact.routine.weeks || []).slice(0, 4), image: images.routine } : undefined,
+        howTo: copy.impact.howTo ? { ...copy.impact.howTo, steps: (copy.impact.howTo.steps || []).slice(0, 4), image: images.howTo } : undefined,
       }
     : undefined;
 

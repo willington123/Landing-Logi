@@ -33,7 +33,7 @@ import {
 import { logiStore } from '@/lib/store';
 import { LandingPageConfig, LandingDesign, SalesPageContent, ReviewItem, FAQItem, BenefitItem, ImageSection, ImpactContent } from '@/lib/types';
 import { buildCombos, ICON_NAMES } from '@/lib/landing-ai';
-import { IMPACT_STYLES, heroAspect } from '@/lib/landing-styles';
+import { DROPS_STYLES, IMPACT_STYLES, heroAspect } from '@/lib/landing-styles';
 import { DEFAULT_THANK_YOU } from '@/lib/whatsapp-link';
 import { DEFAULT_COUNTDOWN } from '@/lib/offer-countdown';
 import { compressImage, fileToDataUrl, isGif, uploadGif } from '@/lib/image-utils';
@@ -296,6 +296,12 @@ export default function SalesLandingEditor({ initial }: { initial: LandingPageCo
   // "Impacto Premium" texts.
   const updateImpact = (patch: Partial<ImpactContent>) => setConfig((c) => ({ ...c, impact: { ...c.impact!, ...patch } }));
   const isImpact = config.template === 'impact' && Boolean(config.impact);
+  // Botánico / Pop: extra sections (product spotlight, routine week by week, how to use it).
+  const isDrops = isImpact && DROPS_STYLES.includes(config.impact!.style || 'impact');
+  const routine = config.impact?.routine || { title: 'Tu rutina, de la mañana a la noche', text: '', weeksTitle: 'Qué observar semana a semana', weeks: [] };
+  const howTo = config.impact?.howTo || { title: 'Cómo integrarlo a tu rutina', steps: [] };
+  const setRoutine = (patch: Partial<NonNullable<ImpactContent['routine']>>) => updateImpact({ routine: { ...routine, ...patch } });
+  const setHowTo = (patch: Partial<NonNullable<ImpactContent['howTo']>>) => updateImpact({ howTo: { ...howTo, ...patch } });
 
   // ----- live preview -----
   const postPreview = useCallback(() => {
@@ -527,7 +533,11 @@ export default function SalesLandingEditor({ initial }: { initial: LandingPageCo
                   <Text label="Etiqueta sobre el título" value={config.impact!.heroKicker} onChange={(v) => updateImpact({ heroKicker: v })} />
                   <Text label="Título grande" value={config.impact!.heroTitle} onChange={(v) => updateImpact({ heroTitle: v })} placeholder="Recupera tu **energía** | y tu confianza" />
                   <Text label="Texto bajo el título" value={config.impact!.heroText} onChange={(v) => updateImpact({ heroText: v })} multiline />
-                  <Text label="Beneficios con ✓ (uno por línea, máx. 4)" value={config.impact!.heroBullets.join('\n')} onChange={(v) => updateImpact({ heroBullets: v.split('\n').slice(0, 4) })} multiline />
+                  {isDrops ? (
+                    <p className="text-[11px] text-slate-500">En este estilo la portada muestra la oferta marcada como «Más vendido» (cantidad, precio y % de ahorro). Se cambia en Ofertas.</p>
+                  ) : (
+                    <Text label="Beneficios con ✓ (uno por línea, máx. 4)" value={config.impact!.heroBullets.join('\n')} onChange={(v) => updateImpact({ heroBullets: v.split('\n').slice(0, 4) })} multiline />
+                  )}
                   <Text label="WhatsApp" value={config.whatsappNumber} onChange={(v) => update({ whatsappNumber: v })} placeholder="+57 300 000 0000" />
                 </Group>
 
@@ -571,6 +581,43 @@ export default function SalesLandingEditor({ initial }: { initial: LandingPageCo
                   ))}
                   <p className="text-[11px] text-slate-500">Si borras todos, la sección no aparece.</p>
                 </Group>
+
+                {isDrops && (
+                  <>
+                    <Group title="Bloque del producto">
+                      <Text label="Título" value={config.impact!.spotlightTitle} onChange={(v) => updateImpact({ spotlightTitle: v })} placeholder="Realza tu figura de forma **natural**" />
+                      <Text label="3 beneficios cortos (uno por línea)" value={config.impact!.heroBullets.join('\n')} onChange={(v) => updateImpact({ heroBullets: v.split('\n').slice(0, 3) })} multiline />
+                      <p className="text-[11px] text-slate-500">Va con la foto principal del producto, debajo de la portada. Déjalo vacío para no mostrarlo.</p>
+                    </Group>
+                    <Group title="Rutina semana a semana">
+                      <Text label="Título" value={routine.title} onChange={(v) => setRoutine({ title: v })} />
+                      <Text label="Texto" value={routine.text} onChange={(v) => setRoutine({ text: v })} multiline />
+                      <Text label="Título de la tabla" value={routine.weeksTitle} onChange={(v) => setRoutine({ weeksTitle: v })} />
+                      {routine.weeks.map((w, i, arr) => (
+                        <div key={i} className="flex items-start gap-1.5">
+                          <input className={`${inputCls} w-28`} value={w.label} onChange={(e) => setRoutine({ weeks: arr.map((y, j) => (j === i ? { ...y, label: e.target.value } : y)) })} placeholder="Semana 1" />
+                          <input className={inputCls} value={w.text} onChange={(e) => setRoutine({ weeks: arr.map((y, j) => (j === i ? { ...y, text: e.target.value } : y)) })} placeholder="Qué observar" />
+                          <RowTools onRemove={() => setRoutine({ weeks: arr.filter((_, j) => j !== i) })} />
+                        </div>
+                      ))}
+                      <button type="button" onClick={() => setRoutine({ weeks: [...routine.weeks, { label: `Semana ${routine.weeks.length + 1}`, text: '' }] })} className="text-xs font-semibold text-slate-700 inline-flex items-center gap-1"><Plus className="w-3.5 h-3.5" /> Añadir fila</button>
+                      <p className="text-[11px] text-slate-500">La foto se cambia en Imágenes. Sin filas ni título, la sección no se muestra.</p>
+                    </Group>
+                    <Group title="Cómo usarlo">
+                      <Text label="Título" value={howTo.title} onChange={(v) => setHowTo({ title: v })} />
+                      {howTo.steps.map((x, i, arr) => (
+                        <div key={i} className="rounded-lg border border-slate-200 p-2 space-y-1.5 bg-slate-50/60">
+                          <div className="flex items-center gap-1.5">
+                            <input className={inputCls} value={x.title} onChange={(e) => setHowTo({ steps: arr.map((y, j) => (j === i ? { ...y, title: e.target.value } : y)) })} placeholder={`Paso ${i + 1}`} />
+                            <RowTools onUp={i ? () => setHowTo({ steps: move(arr, i, -1) }) : undefined} onDown={i < arr.length - 1 ? () => setHowTo({ steps: move(arr, i, 1) }) : undefined} onRemove={() => setHowTo({ steps: arr.filter((_, j) => j !== i) })} />
+                          </div>
+                          <input className={inputCls} value={x.text} onChange={(e) => setHowTo({ steps: arr.map((y, j) => (j === i ? { ...y, text: e.target.value } : y)) })} placeholder="Explicación corta" />
+                        </div>
+                      ))}
+                      <button type="button" onClick={() => setHowTo({ steps: [...howTo.steps, { title: '', text: '' }] })} className="text-xs font-semibold text-slate-700 inline-flex items-center gap-1"><Plus className="w-3.5 h-3.5" /> Añadir paso</button>
+                    </Group>
+                  </>
+                )}
 
                 <Group title="Paquetes">
                   <Text label="Título" value={config.impact!.packagesTitle} onChange={(v) => updateImpact({ packagesTitle: v })} />
@@ -882,6 +929,26 @@ export default function SalesLandingEditor({ initial }: { initial: LandingPageCo
                         aspect="1:1"
                       />
                     ))}
+                    {isDrops && (
+                      <>
+                        <ImageSlot
+                          label="Rutina semana a semana"
+                          src={routine.image}
+                          onChange={(v) => setRoutine({ image: v })}
+                          aspect="3:4"
+                          aiPrompt={routine.imagePrompt || 'a real person of the target audience in her daily routine, natural light, confident, vertical photo'}
+                          generate={generateImage}
+                        />
+                        <ImageSlot
+                          label="Cómo usarlo"
+                          src={howTo.image}
+                          onChange={(v) => setHowTo({ image: v })}
+                          aspect="3:4"
+                          aiPrompt={howTo.imagePrompt || 'close-up of the product being used, a drop falling from the dropper, dark background, no text'}
+                          generate={generateImage}
+                        />
+                      </>
+                    )}
                   </Group>
                 )}
                 <Group title="Foto principal y galería" defaultOpen>
