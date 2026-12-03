@@ -28,6 +28,7 @@ import {
   HelpCircle,
   Palette,
   Search as SearchIcon,
+  X,
 } from 'lucide-react';
 import { logiStore } from '@/lib/store';
 import { LandingPageConfig, LandingDesign, SalesPageContent, ReviewItem, FAQItem, BenefitItem, ImageSection, ImpactContent } from '@/lib/types';
@@ -127,6 +128,60 @@ const TABS: { id: Tab; label: string; icon: React.ComponentType<{ className?: st
   { id: 'design', label: 'Diseño', icon: Palette },
   { id: 'seo', label: 'Píxel y SEO', icon: SearchIcon },
 ];
+
+// ---------- review photo: a round picture, cropped square and small ----------
+function AvatarPicker({ src, name, onChange }: { src?: string; name?: string; onChange: (v: string | undefined) => void }) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const pick = async (file?: File) => {
+    if (!file) return;
+    setBusy(true);
+    try {
+      onChange(await squareThumb(await fileToDataUrl(file), 240));
+    } catch {
+      /* unreadable image: keep the current one */
+    } finally {
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  };
+  return (
+    <div className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => fileRef.current?.click()}
+        title={src ? 'Cambiar foto' : 'Subir foto del cliente'}
+        className="w-10 h-10 rounded-full overflow-hidden border border-slate-300 bg-white flex items-center justify-center text-slate-400 hover:border-slate-400"
+      >
+        {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : src ? <img src={src} alt="" className="w-full h-full object-cover" /> : name?.trim() ? <span className="text-sm font-bold text-slate-500">{name.trim().charAt(0).toUpperCase()}</span> : <Upload className="w-4 h-4" />}
+      </button>
+      {src && (
+        <button type="button" onClick={() => onChange(undefined)} title="Quitar foto" className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-white border border-slate-300 text-slate-500 hover:text-red-600 flex items-center justify-center">
+          <X className="w-2.5 h-2.5" />
+        </button>
+      )}
+      <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
+    </div>
+  );
+}
+
+// Center-crops a picture to a square JPEG of `size` px.
+function squareThumb(dataUrl: string, size: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const side = Math.min(img.width, img.height);
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return reject(new Error('canvas'));
+      ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
+      resolve(canvas.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => reject(new Error('image'));
+    img.src = dataUrl;
+  });
+}
 
 // ---------- image slot (upload / remove / regenerate with AI) ----------
 function ImageSlot({
@@ -884,12 +939,13 @@ export default function SalesLandingEditor({ initial }: { initial: LandingPageCo
 
             {tab === 'reviews' && (
               <Group title="Reseñas de clientes" defaultOpen>
-                <p className="text-[11px] text-slate-500">Añade solo reseñas reales. Las estrellas de arriba se calculan con estas reseñas; si no hay ninguna, no se muestran.</p>
+                <p className="text-[11px] text-slate-500">Añade solo reseñas reales. Toca el círculo para subir la foto del cliente (si no hay foto, sale la inicial). Las estrellas de arriba se calculan con estas reseñas; si no hay ninguna, no se muestran.</p>
                 {config.reviews.map((r, i, arr) => {
                   const set = (patch: Partial<ReviewItem>) => update({ reviews: arr.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
                   return (
                     <div key={r.id} className="rounded-lg border border-slate-200 p-3 space-y-2 bg-slate-50/60">
                       <div className="flex items-center gap-1.5">
+                        <AvatarPicker src={r.avatar} name={r.author} onChange={(v) => set({ avatar: v })} />
                         <input className={inputCls} value={r.author} onChange={(e) => set({ author: e.target.value })} placeholder="Nombre" />
                         <RowTools onRemove={() => update({ reviews: arr.filter((_, j) => j !== i) })} />
                       </div>
@@ -937,7 +993,7 @@ export default function SalesLandingEditor({ initial }: { initial: LandingPageCo
                 <Group title="Paletas rápidas" defaultOpen>
                   <div className="grid grid-cols-5 gap-2">
                     {PALETTES.map((p) => (
-                      <button key={p.name} type="button" onClick={() => updateDesign(p.d)} className="rounded-lg border border-slate-200 p-1.5 hover:border-slate-400 text-[10.5px] font-medium text-slate-600">
+                      <button key={p.name} type="button" onClick={() => updateDesign({ ...p.d, custom: true })} className="rounded-lg border border-slate-200 p-1.5 hover:border-slate-400 text-[10.5px] font-medium text-slate-600">
                         <span className="flex h-6 rounded overflow-hidden mb-1">
                           {[p.d.primary, p.d.accent, p.d.dark, p.d.light].map((c) => (<span key={c} className="flex-1" style={{ background: c }} />))}
                         </span>
@@ -947,16 +1003,35 @@ export default function SalesLandingEditor({ initial }: { initial: LandingPageCo
                   </div>
                 </Group>
                 <Group title="Colores" defaultOpen>
-                  {([
-                    ['primary', 'Botón principal'],
-                    ['accent', 'Acento (etiquetas)'],
-                    ['dark', 'Texto y franja oscura'],
-                    ['light', 'Fondo suave'],
-                  ] as const).map(([k, l]) => (
+                  {isImpact && (
+                    <p className="text-[11px] text-slate-500">
+                      En este estilo eliges el color de los botones y el de acento. El fondo lo pone el estilo.
+                      {d.custom && (
+                        <>
+                          {' '}
+                          <button type="button" onClick={() => updateDesign({ custom: false })} className="font-semibold text-slate-700 underline">
+                            Volver a los colores del estilo
+                          </button>
+                        </>
+                      )}
+                    </p>
+                  )}
+                  {(isImpact
+                    ? ([
+                        ['primary', 'Botones y palabras resaltadas'],
+                        ['accent', 'Acento (brillos y degradados)'],
+                      ] as const)
+                    : ([
+                        ['primary', 'Botón principal'],
+                        ['accent', 'Acento (etiquetas)'],
+                        ['dark', 'Texto y franja oscura'],
+                        ['light', 'Fondo suave'],
+                      ] as const)
+                  ).map(([k, l]) => (
                     <Field key={k} label={l}>
                       <div className="flex items-center gap-2">
-                        <input type="color" value={d[k]} onChange={(e) => updateDesign({ [k]: e.target.value } as Partial<LandingDesign>)} className="w-10 h-10 rounded-lg border border-slate-300 bg-white p-0.5" />
-                        <input className={inputCls} value={d[k]} onChange={(e) => /^#[0-9a-f]{0,6}$/i.test(e.target.value) && updateDesign({ [k]: e.target.value } as Partial<LandingDesign>)} />
+                        <input type="color" value={d[k]} onChange={(e) => updateDesign({ [k]: e.target.value, custom: true } as Partial<LandingDesign>)} className="w-10 h-10 rounded-lg border border-slate-300 bg-white p-0.5" />
+                        <input className={inputCls} value={d[k]} onChange={(e) => /^#[0-9a-f]{0,6}$/i.test(e.target.value) && updateDesign({ [k]: e.target.value, custom: true } as Partial<LandingDesign>)} />
                       </div>
                     </Field>
                   ))}
