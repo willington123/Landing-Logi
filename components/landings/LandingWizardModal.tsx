@@ -21,7 +21,7 @@ import {
 import { useRouter } from 'next/navigation';
 import { logiStore } from '@/lib/store';
 import { ImpactStyle, LandingPageConfig } from '@/lib/types';
-import { IMPACT_STYLES, heroAspect } from '@/lib/landing-styles';
+import { DROPS_STYLES, IMPACT_STYLES, heroAspect } from '@/lib/landing-styles';
 import { buildSalesLanding, GeneratedCopy, GeneratedImages } from '@/lib/landing-ai';
 import { compressImage, fileToDataUrl } from '@/lib/image-utils';
 import { pushLanding } from '@/lib/cloud';
@@ -201,6 +201,8 @@ export default function LandingWizardModal({ isOpen, onClose, onGenerated }: Lan
       baseTasks.push({ key: 'ihero', label: 'Foto de portada (persona con el producto)', state: 'pending' });
       for (const o of offerList.slice(0, 3)) baseTasks.push({ key: `ipack${o.units}`, label: `Foto del paquete de ${o.units} ${o.units === 1 ? 'unidad' : 'unidades'}`, state: 'pending' });
       for (let i = 0; i < 4; i++) baseTasks.push({ key: `iing${i}`, label: `Foto de ingrediente ${i + 1}`, state: 'pending' });
+      if (DROPS_STYLES.includes(impactStyle))
+        baseTasks.push({ key: 'iroutine', label: 'Foto de la rutina (persona en su día)', state: 'pending' }, { key: 'ihowto', label: 'Foto del modo de uso', state: 'pending' });
     }
     if (!sectionsMode && !impactMode && withImages) {
       baseTasks.push(
@@ -299,6 +301,12 @@ export default function LandingWizardModal({ isOpen, onClose, onGenerated }: Lan
         { key: 'ihero', body: { prompt: ic.heroImagePrompt, aspectRatio: heroAspect(impactStyle) }, max: 1600, set: (i) => (images.impactHero = i) },
         ...offerList.slice(0, 3).map((o) => ({ key: `ipack${o.units}`, body: { mode: 'pack', units: o.units, prompt: ic.packImagePrompt, aspectRatio: '1:1' }, max: 700, set: (i: string) => (images.packs![String(o.units)] = i) })),
         ...(ic.ingredients || []).slice(0, 4).map((x, idx) => ({ key: `iing${idx}`, body: { mode: 'ingredient', prompt: x.imagePrompt || x.name, aspectRatio: '1:1' }, max: 400, set: (i: string) => (images.ingredients![idx] = i) })),
+        ...(DROPS_STYLES.includes(impactStyle)
+          ? [
+              { key: 'iroutine', body: { prompt: ic.routine?.imagePrompt || ic.heroImagePrompt, aspectRatio: '3:4' }, max: 1000, set: (i: string) => (images.routine = i) },
+              { key: 'ihowto', body: { prompt: ic.howTo?.imagePrompt || ic.packImagePrompt, aspectRatio: '3:4' }, max: 900, set: (i: string) => (images.howTo = i) },
+            ]
+          : []),
       ];
       let noImageQuota = false;
       await runPool(

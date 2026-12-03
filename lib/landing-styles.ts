@@ -15,7 +15,12 @@ export const IMPACT_STYLES: ImpactStyleInfo[] = [
   { id: 'noir', name: 'Lujo Noir ✦', text: 'Negro y dorado, letras elegantes, se ve exclusivo.', goodFor: 'Productos premium, perfumes, belleza, regalos' },
   { id: 'clinic', name: 'Clínico Limpio', text: 'Blanco y azul, ordenado y confiable, tipo laboratorio.', goodFor: 'Salud, cuidado de la piel, bienestar, bebés' },
   { id: 'neon', name: 'Neón Futurista', text: 'Azul oscuro con brillos neón, tarjetas de vidrio, tecnológico.', goodFor: 'Tecnología, energía, enfoque, gamers' },
+  { id: 'botanic', name: 'Botánico Nocturno 🌿', text: 'Negro con verde lima, tarjetas con borde y la oferta en la portada.', goodFor: 'Gotas, suplementos naturales, bienestar' },
+  { id: 'sunny', name: 'Pop Amarillo ☀️', text: 'Amarillo con tarjetas oscuras y títulos resaltados en caja.', goodFor: 'Gotas, belleza, figura, productos con mascota o marca alegre' },
 ];
+
+// Styles drawn by components/landings/DropsSections.tsx (the rest by ImpactSections).
+export const DROPS_STYLES: ImpactStyle[] = ['botanic', 'sunny'];
 
 export const styleInfo = (id?: string) => IMPACT_STYLES.find((s) => s.id === id) || IMPACT_STYLES[0];
 
@@ -54,6 +59,14 @@ function styleTheme(style: ImpactStyle | undefined, d?: Partial<LandingDesign>):
     case 'noir': {
       const primary = p && lum(p) > 0.25 && sat(p) < 0.75 && isWarm(p) ? p : '#C9A25C';
       return { style, dark: true, bg: '#0A0907', surface: '#15120E', text: '#F3EBDD', muted: 'rgba(243,235,221,0.68)', line: 'rgba(201,162,92,0.28)', primary, onPrimary: '#140F08', accent: shade(primary, 30) };
+    }
+    case 'botanic': {
+      const primary = p && lum(p) > 0.3 ? p : '#A3E461';
+      return { style, dark: true, bg: '#060907', surface: '#0E1711', text: '#FFFFFF', muted: 'rgba(255,255,255,0.75)', line: 'rgba(163,228,97,0.3)', primary, onPrimary: '#0E1A0B', accent: primary };
+    }
+    case 'sunny': {
+      const primary = p && lum(p) > 0.4 ? p : '#FFC20E';
+      return { style, dark: true, bg: '#120D07', surface: '#1F160C', text: '#FFFFFF', muted: 'rgba(255,255,255,0.75)', line: 'rgba(255,194,14,0.3)', primary, onPrimary: '#1A1206', accent: '#1F160C' };
     }
     case 'blast':
       return { style, dark: true, bg: '#7A0B0B', surface: '#140707', text: '#FFFFFF', muted: 'rgba(255,255,255,0.82)', line: 'rgba(255,255,255,0.16)', primary: '#FFD21A', onPrimary: '#A30D0D', accent: '#E3141C' };
@@ -111,4 +124,4 @@ export function shade(hex: string, pct: number): string {
 }
 
 // Hero picture: wide behind the text (impact, noir) or framed beside it (the others).
-export const heroAspect = (style?: ImpactStyle) => (style === 'impact' || style === 'noir' || !style ? '16:9' : '4:3');
+export const heroAspect = (style?: ImpactStyle) => (style === 'impact' || style === 'noir' || !style ? '16:9' : style === 'botanic' || style === 'sunny' ? '1:1' : '4:3');

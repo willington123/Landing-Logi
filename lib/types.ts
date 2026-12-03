@@ -162,7 +162,7 @@ export interface ImageSection {
 
 // "Impacto Premium" template: dark, high-contrast long sales page (hero with model + product, trust strip,
 // benefit cards, ingredients, packages, FAQ, final CTA). Texts by Claude; prices always from the combos.
-export type ImpactStyle = 'impact' | 'blast' | 'noir' | 'clinic' | 'neon';
+export type ImpactStyle = 'impact' | 'blast' | 'noir' | 'clinic' | 'neon' | 'botanic' | 'sunny';
 
 export interface ImpactContent {
   style?: ImpactStyle; // look of the page (default 'impact'); see lib/landing-styles.ts
@@ -188,6 +188,11 @@ export interface ImpactContent {
   heroImagePrompt?: string;
   packImages?: Record<string, string>; // units → picture of that many units together
   packImagePrompt?: string;
+  // Only the "drops" styles (Botánico, Pop) show these: a product spotlight with the hero bullets,
+  // the routine week by week and the steps to use it, each with an optional picture.
+  spotlightTitle?: string;
+  routine?: { title: string; text: string; weeksTitle: string; weeks: { label: string; text: string }[]; image?: string; imagePrompt?: string };
+  howTo?: { title: string; steps: { title: string; text: string }[]; image?: string; imagePrompt?: string };
 }
 
 export interface LandingPageConfig {

@@ -50,7 +50,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { ImpactStyle, LandingDesign, LandingPageConfig, ProductCombo } from '@/lib/types';
-import { impactTheme, shade } from '@/lib/landing-styles';
+import { DROPS_STYLES, impactTheme, shade } from '@/lib/landing-styles';
+import DropsSections from './DropsSections';
 import { splitTime, useOfferCountdown } from '@/lib/offer-countdown';
 
 const barlow = Barlow_Condensed({ weight: ['600', '700', '800'], style: ['normal', 'italic'], subsets: ['latin'], display: 'swap' });
@@ -94,14 +95,16 @@ function Hl({ text, color, lines = false }: { text?: string; color?: string; lin
 const plain = (t?: string) => (t || '').replace(/\*\*/g, '').replace(/\s*\|\s*/g, ' ');
 
 // Fonts and type treatment per style.
-const HEAD: Record<ImpactStyle, string> = {
+// Botánico and Pop have their own layout (DropsSections).
+type ClassicStyle = Exclude<ImpactStyle, 'botanic' | 'sunny'>;
+const HEAD: Record<ClassicStyle, string> = {
   impact: `${barlow.className} uppercase italic font-extrabold tracking-tight leading-[0.95]`,
   blast: `${barlow.className} uppercase italic font-extrabold tracking-tight leading-[0.92]`,
   noir: `${cinzel.className} uppercase font-semibold tracking-[0.03em] leading-[1.08]`,
   clinic: `${manrope.className} font-extrabold tracking-tight leading-[1.1]`,
   neon: `${exo.className} uppercase italic font-extrabold tracking-tight leading-[1]`,
 };
-const BTN: Record<ImpactStyle, string> = {
+const BTN: Record<ClassicStyle, string> = {
   impact: `${barlow.className} uppercase italic font-extrabold tracking-wide rounded-xl`,
   blast: `${barlow.className} uppercase italic font-extrabold tracking-wide rounded-xl`,
   noir: `${cinzel.className} uppercase font-bold tracking-[0.14em] rounded-[3px]`,
@@ -126,9 +129,14 @@ const GOLD_TEXT = (p: string): React.CSSProperties => ({
   color: 'transparent',
 });
 
-export default function ImpactSections({ config, d, brand, combos, combo, money, onOrder }: Props) {
+export default function ImpactSections(props: Props) {
+  const style = props.config.impact?.style;
+  return style && DROPS_STYLES.includes(style) ? <DropsSections {...props} /> : <ClassicImpact {...props} />;
+}
+
+function ClassicImpact({ config, d, brand, combos, combo, money, onOrder }: Props) {
   const im = config.impact!;
-  const st: ImpactStyle = im.style && HEAD[im.style] ? im.style : 'impact';
+  const st: ClassicStyle = im.style && im.style in HEAD ? (im.style as ClassicStyle) : 'impact';
   const T = impactTheme(st, d);
   const P = T.primary;
   const head = HEAD[st];

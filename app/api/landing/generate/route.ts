@@ -124,6 +124,17 @@ const IMPACT_SCHEMA = {
         finalBadge: S,
         heroImagePrompt: S,
         packImagePrompt: S,
+        spotlightTitle: S,
+        routine: {
+          type: 'OBJECT',
+          properties: { title: S, text: S, weeksTitle: S, weeks: objArr(3, { label: S, text: S }), imagePrompt: S },
+          required: ['title', 'text', 'weeksTitle', 'weeks', 'imagePrompt'],
+        },
+        howTo: {
+          type: 'OBJECT',
+          properties: { title: S, steps: objArr(3, { title: S, text: S }), imagePrompt: S },
+          required: ['title', 'steps', 'imagePrompt'],
+        },
       },
     },
   },
@@ -180,6 +191,24 @@ const STYLE_BRIEF: Record<string, { name: string; look: string; voice: string; p
     pack: 'glowing holographic platform, cyan and purple neon rim light, dark navy background',
     ingredient: 'dark navy background with soft cyan and purple neon glow',
   },
+  botanic: {
+    name: 'BOTÁNICO NOCTURNO',
+    look: 'negra con verde lima, natural y moderna: títulos gruesos en mayúsculas con la segunda línea en verde lima, tarjetas oscuras con borde verde, líneas finas como venas o ramas que brillan, la mejor oferta (cantidad, precio y % de ahorro) en la portada',
+    voice: 'Cercano, calmado y seguro, como una marca de bienestar natural. Frases cortas y concretas, sin exclamaciones ni gritos. Habla de rituales, rutina y sentirse bien.',
+    palette: `- "primary": un verde lima brillante (ej. #A3E461, #B5F26A) u otro color claro y vivo del producto que se vea fuerte sobre negro. "accent": el mismo. "dark": #060907. "light": #0E1711. vibe: "bold".`,
+    hero: 'una foto publicitaria CUADRADA: una persona real del público objetivo de espaldas o de perfil, con piel iluminada, sobre fondo negro, con líneas verdes finas y brillantes como venas o raíces sobre la piel; el producto (idéntico a la referencia) grande en el centro, en primer plano; la parte de ABAJO queda oscura y despejada para el título',
+    pack: 'dark background with thin glowing lime-green botanical lines, soft green rim light',
+    ingredient: 'close-up on a warm cream background, natural light, inside a round frame',
+  },
+  sunny: {
+    name: 'POP AMARILLO',
+    look: 'amarilla con tarjetas café oscuro casi negro, alegre y llamativa: títulos muy gruesos con palabras resaltadas en una caja de color, botones amarillos o negros, la mejor oferta (cantidad, precio y % de ahorro) en la portada',
+    voice: 'Alegre, directo y seguro, con mucha personalidad. Frases cortas que se leen en 2 segundos. Puede haber una exclamación, sin exagerar.',
+    palette: `- "primary": un amarillo intenso (ej. #FFC20E, #FFCC00) o un color claro y vivo del producto. "accent": "#1F160C". "dark": "#120D07". "light": "#1F160C". vibe: "bold".`,
+    hero: 'una foto publicitaria CUADRADA cálida y llamativa: una persona real del público objetivo con luz dorada sobre fondo oscuro, segura y atractiva, con el producto (idéntico a la referencia) en la escena; la mitad de ABAJO queda oscura y despejada para el título',
+    pack: 'bright yellow studio background, soft shadow, glossy',
+    ingredient: 'close-up on a clean light background, bright natural light',
+  },
 };
 
 function impactBrief(b: any): string {
@@ -202,7 +231,7 @@ PALETA (reemplaza la regla de "design" de arriba)
 ${sb.palette}
 
 CAMPOS DE impact
-- topBar: barra superior en una línea, máx. 12 palabras${b.impactStyle === 'noir' || b.impactStyle === 'clinic' ? ', sin emojis' : ', con un emoji al inicio (🔥 o ⚡)'}. Usa SOLO datos reales: ${best > 0 ? `el mayor descuento real es ${best}% (puedes decir "hasta ${best}% de descuento")` : 'no hay descuento real: no hables de descuentos'}; envío ${b.shippingType === 'calculated' ? 'según destino (no digas gratis)' : 'gratis'}; pago contraentrega.
+- topBar: barra superior en una línea, máx. 12 palabras${b.impactStyle === 'botanic' || b.impactStyle === 'sunny' ? ', sin emojis, muy corta (ej. "Oferta válida en Colombia"); el contador va al lado' : b.impactStyle === 'noir' || b.impactStyle === 'clinic' ? ', sin emojis' : ', con un emoji al inicio (🔥 o ⚡)'}. Usa SOLO datos reales: ${best > 0 ? `el mayor descuento real es ${best}% (puedes decir "hasta ${best}% de descuento")` : 'no hay descuento real: no hables de descuentos'}; envío ${b.shippingType === 'calculated' ? 'según destino (no digas gratis)' : 'gratis'}; pago contraentrega.
 - heroKicker: etiqueta de 3-5 palabras (ej. "Suplemento premium para hombres", "La crema que tu piel pedía").
 - heroTitle: el gancho principal, 4 a 8 palabras, 2-3 líneas cortas separadas por " | " (ej. "Recupera tu **energía** | y tu confianza"). Resalta 1 palabra.
 - heroText: 1-2 frases que venden el resultado y mencionan que pagas al recibir.
@@ -217,6 +246,9 @@ CAMPOS DE impact
 - heroImagePrompt: en INGLÉS, para ${sb.hero}. Sin texto.
 - packImagePrompt: en INGLÉS, el escenario para las fotos de los paquetes, en este estilo (ej. "${sb.pack}").
 - En cada ingredients[].imagePrompt agrega al final el ambiente del estilo: "${sb.ingredient}".
+- spotlightTitle: título corto (3-6 palabras) para un bloque con la foto del producto y 3 de los heroBullets (ej. "Realza tu figura de forma **natural**").
+- routine: title "Tu rutina, de la mañana a la noche" u otro corto; text: 1 frase que invita a usarlo siguiendo la etiqueta; weeksTitle "Qué observar semana a semana"; weeks: 3 filas (label "Semana 1", "Semana 2", "Semana 3") con algo cotidiano que la persona puede OBSERVAR (cómo se siente, cómo le queda la ropa…), nunca un resultado prometido ni cifras. imagePrompt: en INGLÉS, foto vertical 4:5 de una persona real del público objetivo en su día a día con el resultado deseado de forma natural (sin antes/después), fondo acorde al estilo; si el producto no se usa en una rutina, una persona usándolo.
+- howTo: title "Cómo integrarlo a tu rutina" u otro corto; steps: 3 pasos (título de 2-4 palabras y 1 frase) con el modo de uso; si el vendedor no dio la porción, di "la porción indicada en la etiqueta" y no inventes cantidades. imagePrompt: en INGLÉS, foto vertical 3:4 de un detalle del producto en uso (ej. el gotero soltando una gota, la mano tomando una cápsula), fondo acorde al estilo, sin texto.
 
 REGLAS DE PUBLICIDAD (obligatorio: si no se cumplen, Meta rechaza los anuncios)
 - Nada de promesas sexuales, de "potencia", "rendimiento en la cama", tamaño, "aumenta la testosterona" ni similares. Para productos de hombres habla de energía, vitalidad, enfoque, confianza y bienestar.

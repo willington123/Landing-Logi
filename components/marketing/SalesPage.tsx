@@ -41,7 +41,7 @@ const GROUPS: { title: string; text: string; items: { icon: typeof Bot; title: s
     title: 'Vende',
     text: 'Páginas que convierten y anuncios que aprenden de ventas reales.',
     items: [
-      { icon: ImagePlus, title: 'Landings con IA en minutos', text: 'Sube la foto del producto: la IA escribe los textos, crea las fotos y arma las ofertas por cantidad. 5 estilos para elegir, con GIF y contador de oferta.' },
+      { icon: ImagePlus, title: 'Landings con IA en minutos', text: 'Sube la foto del producto: la IA escribe los textos, crea las fotos y arma las ofertas por cantidad. 7 estilos para elegir, con GIF y contador de oferta.' },
       { icon: Sparkles, title: 'Tú decides qué pasa al comprar', text: 'Lleva al cliente a tu WhatsApp con su pedido ya escrito, o muéstrale un mensaje de gracias con tus palabras.' },
       { icon: BarChart3, title: 'Píxel y API de conversiones', text: 'Meta recibe las compras confirmadas, no solo los formularios: tus anuncios aprenden de ventas reales.' },
     ],
