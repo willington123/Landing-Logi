@@ -6,8 +6,18 @@ export interface VslConfig {
   enabled?: boolean;
   embed: string; // vturb's code, as pasted
   title?: string; // short line above the video
-  revealSeconds?: number; // 0 = the page shows right away; else the rest of the page appears at this second of the video
+  revealSeconds?: number; // 0 = right away; else Konnexa's buy button and the rest of the page appear at this second of the video
+  buttonText?: string; // Konnexa's buy button under the video
 }
+
+// Counted on the server (once per browser session each): page opened with the video, buy button shown, button clicked.
+export interface VslStats {
+  views?: number;
+  shown?: number;
+  clicks?: number;
+}
+export type VslEvent = 'view' | 'shown' | 'click';
+export const VSL_EVENTS: Record<VslEvent, keyof VslStats> = { view: 'views', shown: 'shown', click: 'clicks' };
 
 export interface VturbPlayer {
   id: string; // "vid-…" (new player, <vturb-smartplayer>) or "vid_…" (old player, <div>)

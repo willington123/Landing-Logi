@@ -364,6 +364,7 @@ export default function SalesPageRenderer({ config, previewMode = false, onOrder
         hidden={vsl.hidden}
         seconds={vsl.seconds}
         previewMode={previewMode}
+        onBuy={() => setDrawer(true)}
         theme={isImpact ? it : { bg: d.dark, surface: 'rgba(255,255,255,.08)', text: '#FFFFFF', muted: 'rgba(255,255,255,.75)', primary: d.primary, onPrimary }}
       />
       <div className={vsl.hideClass}>

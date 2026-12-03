@@ -6,6 +6,7 @@ import { cloudEnabled, rawDb } from '@/lib/server/supabase';
 import { currentOrgId } from '@/lib/server/tenant';
 import { access, assertCanAddLanding } from '@/lib/server/billing';
 import type { LandingPageConfig, OrderItem } from '@/lib/types';
+import type { VslStats } from '@/lib/vsl';
 
 export { cloudEnabled };
 
@@ -146,7 +147,10 @@ export async function upsertLanding(input: LandingPageConfig) {
   // Visits are counted on the server; never let a save from the editor lower them.
   const { data: existing } = await d.from('landings').select('data').eq('id', input.id).maybeSingle();
   const storedViews = (existing?.data as LandingPageConfig | undefined)?.viewsCount || 0;
-  const landing = { ...uploaded.landing, viewsCount: Math.max(storedViews, uploaded.landing.viewsCount || 0) };
+  const stored = (existing?.data as LandingPageConfig | undefined)?.vslStats || {};
+  const sent = uploaded.landing.vslStats || {};
+  const vslStats = { views: Math.max(stored.views || 0, sent.views || 0), shown: Math.max(stored.shown || 0, sent.shown || 0), clicks: Math.max(stored.clicks || 0, sent.clicks || 0) };
+  const landing = { ...uploaded.landing, viewsCount: Math.max(storedViews, uploaded.landing.viewsCount || 0), vslStats };
   const row = { slug: landing.slug, data: landing, published: landing.isPublished !== false, updated_at: new Date().toISOString() };
   if (!existing) await assertCanAddLanding(d.orgId);
   const { error } = existing ? await d.from('landings').update(row).eq('id', landing.id) : await d.from('landings').insert({ id: landing.id, ...row });
@@ -209,6 +213,16 @@ export async function incrementLandingViews(slugOrId: string) {
   const found = await getPublicLandingWithOrg(slugOrId);
   if (!found) return;
   const next = { ...found.landing, viewsCount: (found.landing.viewsCount || 0) + 1 };
+  const { error } = await rawDb().from('landings').update({ data: next }).eq('id', found.landing.id).eq('org_id', found.orgId);
+  if (error) throw new Error(error.message);
+}
+
+// Sales video stats (lib/vsl.ts): one more view, button shown or click.
+export async function incrementLandingVsl(slugOrId: string, field: keyof VslStats) {
+  const found = await getPublicLandingWithOrg(slugOrId);
+  if (!found?.landing.vsl?.enabled) return;
+  const stats = found.landing.vslStats || {};
+  const next = { ...found.landing, vslStats: { ...stats, [field]: (stats[field] || 0) + 1 } };
   const { error } = await rawDb().from('landings').update({ data: next }).eq('id', found.landing.id).eq('org_id', found.orgId);
   if (error) throw new Error(error.message);
 }
