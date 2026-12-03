@@ -512,7 +512,7 @@ export default function SalesLandingEditor({ initial }: { initial: LandingPageCo
                         <p className="text-[11px] text-red-600">No reconocimos el código. Debe ser el código JS de vturb, con «vturb-smartplayer» (o «vid_») y el enlace a «player.js».</p>
                       ))}
                     <Text label="Título sobre el video (opcional)" value={config.vsl.title} onChange={(v) => update({ vsl: { ...config.vsl!, title: v } })} placeholder="Mira este video antes de que lo quiten" />
-                    <Field label="Mostrar el resto de la página en el minuto" hint="Ej. 2:30 si en ese momento el video dice el precio. Vacío = la página se ve completa desde el inicio.">
+                    <Field label="Abrir la landing en el minuto del video" hint="Pon el mismo minuto en que vturb muestra su botón de comprar (ej. 2:30). Cuenta el tiempo que la persona VE el video, no el tiempo en la página. Vacío = la página se ve completa desde el inicio.">
                       <input
                         className={inputCls}
                         defaultValue={fmtSeconds(config.vsl.revealSeconds)}
@@ -520,7 +520,7 @@ export default function SalesLandingEditor({ initial }: { initial: LandingPageCo
                         onBlur={(e) => update({ vsl: { ...config.vsl!, revealSeconds: parseSeconds(e.target.value) } })}
                       />
                     </Field>
-                    <p className="text-[11px] text-slate-500">Mientras tanto solo se ve el video. Quien ya llegó a ese minuto ve la página completa cuando vuelve. En esta vista previa siempre se ve todo.</p>
+                    <p className="text-[11px] text-slate-500">Mientras tanto solo se ve el video: si la persona no le da play o lo pausa, la landing no se abre. Quien ya llegó a ese minuto la ve completa cuando vuelve. Si el video no puede cargar (por ejemplo, un bloqueador), la landing se abre a los 25 segundos para no perder la venta. Funciona con el player nuevo de vturb. En esta vista previa siempre se ve todo.</p>
                   </>
                 )}
               </Group>

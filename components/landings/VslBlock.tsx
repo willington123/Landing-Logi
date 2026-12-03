@@ -1,9 +1,9 @@
 'use client';
 
 // Sales video (vturb) at the very top of a landing. While it plays, the rest of the page can stay hidden and appear
-// at the second the seller chose (usually when the video says the price): vturb's own "displayHiddenElements"
-// shows everything with the VSL_HIDE class at that second of the video. If the player never reports ready (old
-// player, blocked script), the page appears that many seconds after it opened, so a sale is never lost.
+// at the second of the VIDEO the seller chose (when vturb shows its buy button): vturb's own "displayHiddenElements"
+// shows everything with the VSL_HIDE class once the person has watched up to there. Only if the video can't play
+// at all (script blocked or failed, old player that never reports ready) the page opens after 25 s.
 import React, { useEffect, useState } from 'react';
 import type { LandingPageConfig } from '@/lib/types';
 import { fmtSeconds, parseVturb, type VturbPlayer } from '@/lib/vsl';
@@ -39,9 +39,10 @@ export function useVsl(config: LandingPageConfig, previewMode: boolean) {
         localStorage.setItem(key, '1');
       } catch {}
     };
+    // vturb counts the seconds of the VIDEO (not of the visit): the page opens only when the person has watched
+    // up to that point, the same moment vturb shows its buy button.
     let handled = false;
-    const onReady = (e: Event) => {
-      const el = ((e as CustomEvent).detail?.player as any) || document.querySelector('vturb-smartplayer');
+    const take = (el: any) => {
       if (handled || !el || typeof el.displayHiddenElements !== 'function') return;
       handled = true;
       try {
@@ -50,11 +51,20 @@ export function useVsl(config: LandingPageConfig, previewMode: boolean) {
         handled = false;
       }
     };
+    const onReady = (e: Event) => take((e as CustomEvent).detail?.player || e.target || document.getElementById(player.id));
     document.addEventListener('player:ready', onReady);
-    // The player didn't take over: count from when the page opened.
-    const fallback = window.setTimeout(() => {
+    let el: HTMLElement | null = null;
+    customElements.whenDefined('vturb-smartplayer').then(() => {
+      el = document.getElementById(player.id);
+      el?.addEventListener('player:ready', onReady);
+    });
+    // Only if the video can't play at all (script blocked or failed, old player): open the page so the sale isn't lost.
+    const script = document.querySelector(`script[data-kx-vsl="${player.id}"]`);
+    const giveUp = () => {
       if (!handled) show();
-    }, seconds * 1000);
+    };
+    script?.addEventListener('error', giveUp);
+    const fallback = window.setTimeout(giveUp, 25_000);
     // vturb shows the hidden elements by itself; notice it so the page stays open on the next visit.
     const watch = window.setInterval(() => {
       const el = document.querySelector(`.${VSL_HIDE}`) as HTMLElement | null;
@@ -65,6 +75,8 @@ export function useVsl(config: LandingPageConfig, previewMode: boolean) {
     }, 1000);
     return () => {
       document.removeEventListener('player:ready', onReady);
+      el?.removeEventListener('player:ready', onReady);
+      script?.removeEventListener('error', giveUp);
       window.clearTimeout(fallback);
       window.clearInterval(watch);
     };
