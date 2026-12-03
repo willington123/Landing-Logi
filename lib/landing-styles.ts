@@ -32,9 +32,18 @@ export interface ImpactTheme {
   accent: string; // second color (glows, gradients)
 }
 
-// The page always keeps its style's identity, whatever colors the AI or the editor send:
-// a color is taken only when it fits the style (dark enough on white, bright enough on black).
+// The page keeps its style's identity against the AI's colors: one is taken only when it fits the style
+// (dark enough on white, bright enough on black). Colors the seller picks by hand (design.custom) win.
 export function impactTheme(style: ImpactStyle | undefined, d?: Partial<LandingDesign>): ImpactTheme {
+  const base = styleTheme(style, d);
+  if (!d?.custom) return base;
+  const hex = (c?: string) => (c && /^#[0-9a-f]{6}$/i.test(c) ? c : undefined);
+  const primary = hex(d.primary) || base.primary;
+  const accent = hex(d.accent) || base.accent;
+  return { ...base, primary, accent, onPrimary: lum(primary) > 0.45 ? '#111111' : '#FFFFFF' };
+}
+
+function styleTheme(style: ImpactStyle | undefined, d?: Partial<LandingDesign>): ImpactTheme {
   const p = d?.primary;
   const a = d?.accent;
   switch (style) {

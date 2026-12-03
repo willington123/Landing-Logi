@@ -83,6 +83,8 @@ export interface LandingDesign {
   dark: string; // dark section background
   light: string; // soft section background
   vibe: 'bold' | 'luxury' | 'fresh' | 'tech' | 'warm';
+  // The seller picked primary / accent by hand in the editor: Impact styles use them as they are.
+  custom?: boolean;
 }
 
 export interface PainPoint {

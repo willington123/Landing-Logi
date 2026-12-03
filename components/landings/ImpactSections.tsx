@@ -680,9 +680,13 @@ export default function ImpactSections({ config, d, brand, combos, combo, money,
             {reviews.slice(0, 6).map((r) => (
               <div key={r.id} className="rounded-2xl p-5 border" style={{ background: st === 'clinic' ? '#fff' : st === 'blast' ? 'rgba(20,7,7,.45)' : T.surface, borderColor: T.line }}>
                 <div className="flex items-center gap-3">
-                  <span className="w-11 h-11 rounded-full flex items-center justify-center text-[16px] font-bold shrink-0" style={{ background: `${hl}26`, color: hl }}>
-                    {(r.author || 'C').trim().charAt(0).toUpperCase()}
-                  </span>
+                  {r.avatar ? (
+                    <img src={r.avatar} alt={r.author} loading="lazy" className="w-11 h-11 rounded-full object-cover shrink-0" style={{ boxShadow: `0 0 0 2px ${hl}55` }} />
+                  ) : (
+                    <span className="w-11 h-11 rounded-full flex items-center justify-center text-[16px] font-bold shrink-0" style={{ background: `${hl}26`, color: hl }}>
+                      {(r.author || 'C').trim().charAt(0).toUpperCase()}
+                    </span>
+                  )}
                   <div className="min-w-0">
                     <p className="text-[14px] font-bold truncate">{r.author}</p>
                     {r.location && <p className="text-[12px] truncate" style={mutedC}>{r.location}</p>}

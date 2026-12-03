@@ -838,6 +838,7 @@ export default function SalesPageRenderer({ config, previewMode = false, onOrder
               {reviews.map((r) => (
                 <div key={r.id} className="rounded-2xl border border-slate-200 p-5">
                   <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                    {r.avatar && <img src={r.avatar} alt={r.author} loading="lazy" className="w-9 h-9 rounded-full object-cover shrink-0" />}
                     {r.verifiedPurchase && <Check className="w-4 h-4 text-sky-500" strokeWidth={3} />}
                     {r.author}
                   </div>
