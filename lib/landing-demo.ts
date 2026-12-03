@@ -21,6 +21,7 @@ const PAL: Record<ImpactStyle, Pal> = {
   clinic: { bg: '#FFFFFF', bg2: '#E3EAF2', body: '#1C2633', label: '#FFFFFF', labelText: '#2F4A66', cap: '#26313F', glow: '#9FB6CC', floor: '#D9E1EA' },
   neon: { bg: '#1B1F4A', bg2: '#04070F', body: '#0B1020', label: '#0B1020', labelText: '#22D3EE', cap: '#141A33', glow: '#22D3EE', floor: '#0D1631' },
   botanic: { bg: '#1E3A1A', bg2: '#050806', body: '#3A2412', label: '#F3EBD3', labelText: '#2F5E22', cap: '#111111', glow: '#A3E461', floor: '#0E1711' },
+  violet: { bg: '#3A2163', bg2: '#0B0913', body: '#F3EEFA', label: '#5B3A9A', labelText: '#FFFFFF', cap: '#E9E2F5', glow: '#AD8AFF', floor: '#15111F' },
   sunny: { bg: '#FFD84D', bg2: '#F5A800', body: '#4A2A10', label: '#FFC20E', labelText: '#1A1206', cap: '#111111', glow: '#FFFFFF', floor: '#E0A000' },
 };
 
@@ -65,6 +66,11 @@ function decor(style: ImpactStyle, p: Pal, w: number, h: number) {
     return `<circle cx="${w * 0.2}" cy="${h * 0.25}" r="${h * 0.16}" fill="#fff" opacity="0.7"/>
       <path d="M${w * 0.82} ${h * 0.18} q ${w * 0.08} ${h * 0.1} 0 ${h * 0.3} q -${w * 0.08} -${h * 0.12} 0 -${h * 0.3}" fill="#5FA67F" opacity="0.75"/>
       <path d="M${w * 0.88} ${h * 0.28} q ${w * 0.06} ${h * 0.08} -${w * 0.02} ${h * 0.24} q -${w * 0.05} -${h * 0.1} ${w * 0.02} -${h * 0.24}" fill="#7DBE95" opacity="0.7"/>`;
+  if (style === 'violet')
+    return Array.from({ length: 26 }, (_, i) => {
+      const x = (i * 377) % w, y = (i * 211) % h, x2 = (x + 160 + (i % 5) * 40) % w, y2 = (y + 90 + (i % 3) * 70) % h;
+      return `<line x1="${x}" y1="${y}" x2="${x2}" y2="${y2}" stroke="#AD8AFF" stroke-width="1.5" opacity="0.28"/><circle cx="${x}" cy="${y}" r="${4 + (i % 4)}" fill="#C9AEFF" opacity="0.55"/>`;
+    }).join('');
   if (style === 'neon')
     return `<ellipse cx="${w * 0.6}" cy="${h * 0.86}" rx="${w * 0.22}" ry="${h * 0.05}" fill="none" stroke="#22D3EE" stroke-width="3" opacity="0.8"/>
       <ellipse cx="${w * 0.6}" cy="${h * 0.86}" rx="${w * 0.3}" ry="${h * 0.07}" fill="none" stroke="#A855F7" stroke-width="2" opacity="0.6"/>
@@ -87,6 +93,8 @@ function person(p: Pal, x: number, h: number, style: ImpactStyle) {
 
 function heroSvg(style: ImpactStyle) {
   const p = PAL[style];
+  if (style === 'violet')
+    return url(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900">${defs(p, 'hviolet', 1600, 900, style)}${decor(style, p, 1600, 900)}</svg>`);
   const wide = style === 'impact' || style === 'noir';
   const w = wide ? 1600 : 1200;
   const h = 900;
@@ -202,6 +210,18 @@ const COPY: Record<ImpactStyle, { topBar: string; kicker: string; title: string;
     benefitsTitle: '¿Por qué usar **Vítara**?',
     packagesTitle: 'Elige tu **paquete**',
     design: { primary: '#A3E461', accent: '#A3E461', dark: '#060907', light: '#0E1711', vibe: 'bold' },
+  },
+  violet: {
+    topBar: '✦ Pack de 3: ahorra en cada frasco · Pagas al recibir',
+    kicker: 'Dale espacio a tu bienestar',
+    title: 'Vítara | **Energía**',
+    text: 'Un complemento para acompañar tu rutina diaria. Pagas cuando te llega.',
+    bullets: ['Energía', 'Enfoque', 'Vitalidad'],
+    final: 'Elige tu pack',
+    badge: 'Elige tu presentación',
+    benefitsTitle: '¿Por qué elegir **Vítara?**',
+    packagesTitle: 'Elige tu **paquete**',
+    design: { primary: '#A57AFA', accent: '#DFC785', dark: '#0B0913', light: '#15111F', vibe: 'bold' },
   },
   sunny: {
     topBar: 'Oferta válida en Colombia',

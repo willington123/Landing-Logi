@@ -617,6 +617,7 @@ export default function SalesLandingEditor({ initial }: { initial: LandingPageCo
                   ))}
                 </Group>
 
+                {config.impact!.style !== 'violet' && (
                 <Group title="Ingredientes o características">
                   <Text label="Título" value={config.impact!.ingredientsTitle} onChange={(v) => updateImpact({ ingredientsTitle: v })} />
                   <Text label="Subtítulo" value={config.impact!.ingredientsSubtitle} onChange={(v) => updateImpact({ ingredientsSubtitle: v })} />
@@ -632,6 +633,7 @@ export default function SalesLandingEditor({ initial }: { initial: LandingPageCo
                   ))}
                   <p className="text-[11px] text-slate-500">Si borras todos, la sección no aparece.</p>
                 </Group>
+                )}
 
                 {isDrops && (
                   <>
@@ -953,7 +955,7 @@ export default function SalesLandingEditor({ initial }: { initial: LandingPageCo
                 {isImpact && (
                   <Group title="Fotos de Impacto Premium" defaultOpen>
                     <ImageSlot
-                      label="Portada"
+                      label={config.impact!.style === 'violet' ? 'Fondo de la portada' : 'Portada'}
                       src={config.impact!.heroImage}
                       onChange={(v) => updateImpact({ heroImage: v })}
                       aspect={heroAspect(config.impact!.style)}
@@ -971,7 +973,7 @@ export default function SalesLandingEditor({ initial }: { initial: LandingPageCo
                         generate={generateImage}
                       />
                     ))}
-                    {config.impact!.ingredients.map((x, i, arr) => (
+                    {(config.impact!.style === 'violet' ? [] : config.impact!.ingredients).map((x, i, arr) => (
                       <ImageSlot
                         key={i}
                         label={`Ingrediente: ${x.name}`}

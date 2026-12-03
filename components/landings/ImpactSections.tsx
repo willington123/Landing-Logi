@@ -51,6 +51,7 @@ import {
 } from 'lucide-react';
 import type { ImpactStyle, LandingDesign, LandingPageConfig, ProductCombo } from '@/lib/types';
 import { DROPS_STYLES, impactTheme, shade } from '@/lib/landing-styles';
+import VioletSections from './VioletSections';
 import DropsSections from './DropsSections';
 import { splitTime, useOfferCountdown } from '@/lib/offer-countdown';
 
@@ -96,7 +97,7 @@ const plain = (t?: string) => (t || '').replace(/\*\*/g, '').replace(/\s*\|\s*/g
 
 // Fonts and type treatment per style.
 // Botánico and Pop have their own layout (DropsSections).
-type ClassicStyle = Exclude<ImpactStyle, 'botanic' | 'sunny'>;
+type ClassicStyle = Exclude<ImpactStyle, 'botanic' | 'sunny' | 'violet'>;
 const HEAD: Record<ClassicStyle, string> = {
   impact: `${barlow.className} uppercase italic font-extrabold tracking-tight leading-[0.95]`,
   blast: `${barlow.className} uppercase italic font-extrabold tracking-tight leading-[0.92]`,
@@ -131,6 +132,7 @@ const GOLD_TEXT = (p: string): React.CSSProperties => ({
 
 export default function ImpactSections(props: Props) {
   const style = props.config.impact?.style;
+  if (style === 'violet') return <VioletSections {...props} />;
   return style && DROPS_STYLES.includes(style) ? <DropsSections {...props} /> : <ClassicImpact {...props} />;
 }
 
