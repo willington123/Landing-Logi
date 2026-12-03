@@ -198,9 +198,9 @@ export default function LandingWizardModal({ isOpen, onClose, onGenerated }: Lan
     const sectionsMode = style === 'sections';
     const impactMode = style === 'impact';
     if (impactMode) {
-      baseTasks.push({ key: 'ihero', label: 'Foto de portada (persona con el producto)', state: 'pending' });
+      baseTasks.push({ key: 'ihero', label: impactStyle === 'violet' ? 'Fondo de la portada' : 'Foto de portada (persona con el producto)', state: 'pending' });
       for (const o of offerList.slice(0, 3)) baseTasks.push({ key: `ipack${o.units}`, label: `Foto del paquete de ${o.units} ${o.units === 1 ? 'unidad' : 'unidades'}`, state: 'pending' });
-      for (let i = 0; i < 4; i++) baseTasks.push({ key: `iing${i}`, label: `Foto de ingrediente ${i + 1}`, state: 'pending' });
+      if (impactStyle !== 'violet') for (let i = 0; i < 4; i++) baseTasks.push({ key: `iing${i}`, label: `Foto de ingrediente ${i + 1}`, state: 'pending' });
       if (DROPS_STYLES.includes(impactStyle))
         baseTasks.push({ key: 'iroutine', label: 'Foto de la rutina (persona en su día)', state: 'pending' }, { key: 'ihowto', label: 'Foto del modo de uso', state: 'pending' });
     }
@@ -300,7 +300,7 @@ export default function LandingWizardModal({ isOpen, onClose, onGenerated }: Lan
       const jobs: { key: string; body: Record<string, unknown>; max: number; set: (img: string) => void }[] = [
         { key: 'ihero', body: { prompt: ic.heroImagePrompt, aspectRatio: heroAspect(impactStyle) }, max: 1600, set: (i) => (images.impactHero = i) },
         ...offerList.slice(0, 3).map((o) => ({ key: `ipack${o.units}`, body: { mode: 'pack', units: o.units, prompt: ic.packImagePrompt, aspectRatio: '1:1' }, max: 700, set: (i: string) => (images.packs![String(o.units)] = i) })),
-        ...(ic.ingredients || []).slice(0, 4).map((x, idx) => ({ key: `iing${idx}`, body: { mode: 'ingredient', prompt: x.imagePrompt || x.name, aspectRatio: '1:1' }, max: 400, set: (i: string) => (images.ingredients![idx] = i) })),
+        ...(impactStyle === 'violet' ? [] : ic.ingredients || []).slice(0, 4).map((x, idx) => ({ key: `iing${idx}`, body: { mode: 'ingredient', prompt: x.imagePrompt || x.name, aspectRatio: '1:1' }, max: 400, set: (i: string) => (images.ingredients![idx] = i) })),
         ...(DROPS_STYLES.includes(impactStyle)
           ? [
               { key: 'iroutine', body: { prompt: ic.routine?.imagePrompt || ic.heroImagePrompt, aspectRatio: '3:4' }, max: 1000, set: (i: string) => (images.routine = i) },

@@ -200,6 +200,15 @@ const STYLE_BRIEF: Record<string, { name: string; look: string; voice: string; p
     pack: 'dark background with thin glowing lime-green botanical lines, soft green rim light',
     ingredient: 'close-up on a warm cream background, natural light, inside a round frame',
   },
+  violet: {
+    name: 'VIOLETA NOCTURNO',
+    look: 'negra con violeta y detalles dorados, elegante y confiable: título gigante con el nombre del producto y una segunda línea en violeta, etiquetas pequeñas doradas en mayúsculas, el pack más vendido con precio y % de ahorro en la portada, tarjetas numeradas 01-04, y una sección que explica el pago contra entrega',
+    voice: 'Calmado, claro y confiable, como una marca de bienestar. Frases cortas, sin exclamaciones ni promesas de resultados. Habla de rutina, hábitos y bienestar.',
+    palette: `- "primary": un violeta brillante (ej. #A57AFA, #9B6BFF) u otro color vivo del producto que se vea fuerte sobre negro. "accent": un dorado suave (#DFC785). "dark": "#0B0913". "light": "#15111F". vibe: "bold".`,
+    hero: 'un FONDO abstracto HORIZONTAL para la portada, SIN producto, SIN personas y SIN texto: textura oscura casi negra con tonos violeta, con formas brillantes relacionadas con el producto (por ejemplo, redes de neuronas o conexiones de luz para mente y enfoque, hojas o gotas para productos naturales); la mitad IZQUIERDA más oscura y despejada para el texto',
+    pack: 'dark violet background with a soft purple halo ring and gentle glow, glossy studio light',
+    ingredient: 'dark violet background, soft purple light',
+  },
   sunny: {
     name: 'POP AMARILLO',
     look: 'amarilla con tarjetas café oscuro casi negro, alegre y llamativa: títulos muy gruesos con palabras resaltadas en una caja de color, botones amarillos o negros, la mejor oferta (cantidad, precio y % de ahorro) en la portada',
@@ -231,7 +240,7 @@ PALETA (reemplaza la regla de "design" de arriba)
 ${sb.palette}
 
 CAMPOS DE impact
-- topBar: barra superior en una línea, máx. 12 palabras${b.impactStyle === 'botanic' || b.impactStyle === 'sunny' ? ', sin emojis, muy corta (ej. "Oferta válida en Colombia"); el contador va al lado' : b.impactStyle === 'noir' || b.impactStyle === 'clinic' ? ', sin emojis' : ', con un emoji al inicio (🔥 o ⚡)'}. Usa SOLO datos reales: ${best > 0 ? `el mayor descuento real es ${best}% (puedes decir "hasta ${best}% de descuento")` : 'no hay descuento real: no hables de descuentos'}; envío ${b.shippingType === 'calculated' ? 'según destino (no digas gratis)' : 'gratis'}; pago contraentrega.
+- topBar: barra superior en una línea, máx. 12 palabras${b.impactStyle === 'botanic' || b.impactStyle === 'sunny' ? ', sin emojis, muy corta (ej. "Oferta válida en Colombia"); el contador va al lado' : b.impactStyle === 'violet' ? ', empieza con ✦ y destaca el pack más vendido (ej. "✦ Pack de 3: ahorra $99.000")' : b.impactStyle === 'noir' || b.impactStyle === 'clinic' ? ', sin emojis' : ', con un emoji al inicio (🔥 o ⚡)'}. Usa SOLO datos reales: ${best > 0 ? `el mayor descuento real es ${best}% (puedes decir "hasta ${best}% de descuento")` : 'no hay descuento real: no hables de descuentos'}; envío ${b.shippingType === 'calculated' ? 'según destino (no digas gratis)' : 'gratis'}; pago contraentrega.
 - heroKicker: etiqueta de 3-5 palabras (ej. "Suplemento premium para hombres", "La crema que tu piel pedía").
 - heroTitle: el gancho principal, 4 a 8 palabras, 2-3 líneas cortas separadas por " | " (ej. "Recupera tu **energía** | y tu confianza"). Resalta 1 palabra.
 - heroText: 1-2 frases que venden el resultado y mencionan que pagas al recibir.

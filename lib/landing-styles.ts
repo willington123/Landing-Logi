@@ -16,6 +16,7 @@ export const IMPACT_STYLES: ImpactStyleInfo[] = [
   { id: 'clinic', name: 'Clínico Limpio', text: 'Blanco y azul, ordenado y confiable, tipo laboratorio.', goodFor: 'Salud, cuidado de la piel, bienestar, bebés' },
   { id: 'neon', name: 'Neón Futurista', text: 'Azul oscuro con brillos neón, tarjetas de vidrio, tecnológico.', goodFor: 'Tecnología, energía, enfoque, gamers' },
   { id: 'botanic', name: 'Botánico Nocturno 🌿', text: 'Negro con verde lima, tarjetas con borde y la oferta en la portada.', goodFor: 'Gotas, suplementos naturales, bienestar' },
+  { id: 'violet', name: 'Violeta Nocturno 💜', text: 'Negro con violeta y dorado, la oferta del pack en la portada y cómo funciona el contraentrega.', goodFor: 'Suplementos de memoria, enfoque, sueño o bienestar' },
   { id: 'sunny', name: 'Pop Amarillo ☀️', text: 'Amarillo con tarjetas oscuras y títulos resaltados en caja.', goodFor: 'Gotas, belleza, figura, productos con mascota o marca alegre' },
 ];
 
@@ -67,6 +68,10 @@ function styleTheme(style: ImpactStyle | undefined, d?: Partial<LandingDesign>):
     case 'sunny': {
       const primary = p && lum(p) > 0.4 ? p : '#FFC20E';
       return { style, dark: true, bg: '#120D07', surface: '#1F160C', text: '#FFFFFF', muted: 'rgba(255,255,255,0.75)', line: 'rgba(255,194,14,0.3)', primary, onPrimary: '#1A1206', accent: '#1F160C' };
+    }
+    case 'violet': {
+      const primary = p && lum(p) > 0.15 ? p : '#A57AFA';
+      return { style, dark: true, bg: '#0B0913', surface: '#15111F', text: '#F8F5FF', muted: 'rgba(209,198,226,0.9)', line: 'rgba(173,138,255,0.3)', primary, onPrimary: lum(primary) > 0.5 ? '#160E24' : '#FFFFFF', accent: a && lum(a) > 0.3 ? a : '#DFC785' };
     }
     case 'blast':
       return { style, dark: true, bg: '#7A0B0B', surface: '#140707', text: '#FFFFFF', muted: 'rgba(255,255,255,0.82)', line: 'rgba(255,255,255,0.16)', primary: '#FFD21A', onPrimary: '#A30D0D', accent: '#E3141C' };
@@ -123,5 +128,5 @@ export function shade(hex: string, pct: number): string {
   return `#${f(0)}${f(2)}${f(4)}`;
 }
 
-// Hero picture: wide behind the text (impact, noir) or framed beside it (the others).
-export const heroAspect = (style?: ImpactStyle) => (style === 'impact' || style === 'noir' || !style ? '16:9' : style === 'botanic' || style === 'sunny' ? '1:1' : '4:3');
+// Hero picture: wide behind the text (impact, noir, violet) or framed beside it (the others).
+export const heroAspect = (style?: ImpactStyle) => (style === 'impact' || style === 'noir' || style === 'violet' || !style ? '16:9' : style === 'botanic' || style === 'sunny' ? '1:1' : '4:3');
