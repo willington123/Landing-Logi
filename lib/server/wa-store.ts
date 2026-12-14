@@ -1,7 +1,7 @@
 // Server-only storage for WhatsApp conversations and messages (Supabase).
 import { randomUUID } from 'crypto';
 import { db, patchOrderData } from '@/lib/server/db';
-import { getConversationAds, setConversationAd } from '@/lib/server/crm-store';
+import { getConversationAds, isTiktokChat, markTiktokChat, mentionsTiktok, setConversationAd } from '@/lib/server/crm-store';
 import { normalizePhone } from '@/lib/server/meta-capi';
 import type { OrderItem, OrderStatus } from '@/lib/types';
 import type { InboundMessage, SendResult, StatusUpdate } from '@/lib/server/whatsapp';
@@ -137,6 +137,7 @@ export async function recordInbound(m: InboundMessage): Promise<{ isNew: boolean
   if (!data?.length) return { isNew: false, conversation: (existing || (await getConversation(m.from)))! };
 
   if (m.ad) await setConversationAd(m.from, m.ad).catch((e) => console.error('No se guardó el anuncio del chat', e));
+  else if (mentionsTiktok(m.text) && !(await getConversationAds().catch(() => ({}) as Record<string, unknown>))[m.from]) await markTiktokChat(m.from).catch((e) => console.error('No se marcó el chat de TikTok', e));
   const current = (await getConversation(m.from))!;
   const conversation = await upsertConversation(m.from, {
     name: current.name || m.profileName || null,
@@ -320,12 +321,16 @@ export async function linkConversationOrder(id: string, orderId: string) {
 }
 
 // If the chat came from an ad, the order linked to it counts for that ad (unless it already has one).
+// A chat from TikTok marks its chat order with source "tiktok", so sales by source show TikTok apart.
 export async function attachAdToOrder(conversationId: string, orderId: string) {
   const ad = (await getConversationAds())[conversationId];
-  if (!ad) return;
+  const tiktok = !ad && (await isTiktokChat(conversationId).catch(() => false));
+  if (!ad && !tiktok) return;
   const { data: row } = await (await db()).from('orders').select('data').eq('id', orderId).maybeSingle();
-  if (!row || (row.data as any)?.adId) return;
-  await patchOrderData(orderId, { adId: ad.id, adHeadline: ad.headline || null, adChannel: 'whatsapp' });
+  if (!row) return;
+  const data = row.data as any;
+  if (ad && !data?.adId) await patchOrderData(orderId, { adId: ad.id, adHeadline: ad.headline || null, adChannel: 'whatsapp' });
+  if (tiktok && data?.utmSource === 'whatsapp') await patchOrderData(orderId, { utmSource: 'tiktok' });
 }
 
 // ---------- webhook health (shown in Integrations) ----------
