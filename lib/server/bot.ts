@@ -76,6 +76,43 @@ export async function setBotState(conversationId: string, patch: Partial<BotChat
   return all[conversationId] || {};
 }
 
+// A person of the team answered a chat the assistant had handed over (or that hit its daily limit): it no longer
+// needs help, a person is attending it. Called when the team sends a message (lib/server/wa-store.ts).
+export async function personAnswered(conversationId: string) {
+  const s = await getBotState(conversationId);
+  if (s.paused && (s.reason === 'handoff' || s.reason === 'limit')) await setBotState(conversationId, { reason: 'human', note: undefined, pausedAt: new Date().toISOString() });
+}
+
+// Chats still marked "needs help" although a person already wrote in them after the handover (older data, or a
+// reply sent before personAnswered existed): marked as attended, saved, and returned with the fix.
+export async function getBotStatesSettled(): Promise<Record<string, BotChatState>> {
+  const all = await getBotStates();
+  const waiting = Object.keys(all).filter((id) => all[id].paused && (all[id].reason === 'handoff' || all[id].reason === 'limit') && all[id].pausedAt);
+  if (!waiting.length) return all;
+  const { data, error } = await (await db())
+    .from('wa_messages')
+    .select('conversation_id, created_at')
+    .eq('direction', 'out')
+    .neq('status', 'failed')
+    .not('payload->by', 'is', null)
+    .in('conversation_id', waiting)
+    .order('created_at', { ascending: false })
+    .limit(1000);
+  if (error) return all;
+  const lastByPerson: Record<string, string> = {};
+  for (const r of data || []) if (!lastByPerson[r.conversation_id]) lastByPerson[r.conversation_id] = r.created_at;
+  const answered = waiting.filter((id) => lastByPerson[id] && Date.parse(lastByPerson[id]) > Date.parse(all[id].pausedAt!));
+  if (!answered.length) return all;
+  // Re-read right before writing so a change made meanwhile isn't lost.
+  const fresh = await getBotStates();
+  for (const id of answered) {
+    const s = fresh[id];
+    if (s?.paused && (s.reason === 'handoff' || s.reason === 'limit') && s.pausedAt === all[id].pausedAt) fresh[id] = { ...s, reason: 'human', note: undefined, pausedAt: lastByPerson[id] };
+  }
+  await writeSetting('wa_bot_state', fresh);
+  return fresh;
+}
+
 // ---------- what the assistant knows ----------
 
 const STATUS_TEXT: Record<OrderStatus, string> = {

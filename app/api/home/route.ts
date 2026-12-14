@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { cloudEnabled, db } from '@/lib/server/db';
 import { samePhone } from '@/lib/server/wa-store';
 import { chatScope, getAgents, getAssignments, getConversationAds, getConversationTags, getTags, myAgent } from '@/lib/server/crm-store';
-import { botConfigured, getBotSettings, getBotStates } from '@/lib/server/bot';
+import { botConfigured, getBotSettings, getBotStatesSettled } from '@/lib/server/bot';
 import { followUpsSent } from '@/lib/server/followup';
 import { rangeFromQuery } from '@/lib/server/ads-report';
 import { shouldResume } from '@/lib/bot';
@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
     const { range, fromIso, toIso, since, until } = rangeFromQuery(req.nextUrl.searchParams, 'today');
     const now = Date.now();
     const [states, settings, configured, agents, assign, tagMap, tags, ads, scope] = await Promise.all([
-      getBotStates(),
+      getBotStatesSettled(),
       getBotSettings(),
       botConfigured(),
       getAgents(),

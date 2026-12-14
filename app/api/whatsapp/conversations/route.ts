@@ -5,7 +5,7 @@ import { whatsappStatus } from '@/lib/server/whatsapp';
 import { chatScope, getAgents, getAssignments, getConversationAds, getConversationTags, getTags } from '@/lib/server/crm-store';
 import { currentOrgId, currentRole } from '@/lib/server/tenant';
 import { storedIntegrations } from '@/lib/server/integrations';
-import { botConfigured, getBotSettings, getBotStates } from '@/lib/server/bot';
+import { botConfigured, getBotSettings, getBotStatesSettled } from '@/lib/server/bot';
 import { followUpsSent } from '@/lib/server/followup';
 import { adNames } from '@/lib/server/ad-names';
 
@@ -15,7 +15,7 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   if (!cloudEnabled()) return NextResponse.json({ success: false, error: 'La base de datos no está configurada.' }, { status: 503 });
   try {
-    const botStates = await getBotStates();
+    const botStates = await getBotStatesSettled();
     const waiting = Object.keys(botStates).filter((id) => botStates[id].paused && (botStates[id].reason === 'handoff' || botStates[id].reason === 'limit'));
     const [conversations, tagMap, tags, agents, assign, bot, ads, followUps] = await Promise.all([
       listConversations(200, waiting),

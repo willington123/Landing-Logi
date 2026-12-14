@@ -1,7 +1,7 @@
 import { db } from '@/lib/server/db';
 import { rawDb } from '@/lib/server/supabase';
 import { getAgents, getAssignments, getPresence, getSeen } from '@/lib/server/crm-store';
-import { botConfigured, getBotSettings, getBotStates } from '@/lib/server/bot';
+import { botConfigured, getBotSettings, getBotStatesSettled } from '@/lib/server/bot';
 import { currentOrgId } from '@/lib/server/tenant';
 import { AI_ACTIVE_MS, ONLINE_MS, type OfficeData, type OfficePerson } from '@/lib/office';
 import { failFrom, ok } from '@/lib/server/http';
@@ -23,7 +23,7 @@ export async function GET() {
       getAssignments(),
       getPresence(),
       getSeen(),
-      getBotStates(),
+      getBotStatesSettled(),
       getBotSettings(),
       botConfigured(),
       rawDb().from('organizations').select('name').eq('id', orgId).maybeSingle(),

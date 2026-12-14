@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { cloudEnabled, db } from '@/lib/server/db';
 import { chatScope, getAssignments } from '@/lib/server/crm-store';
-import { getBotStates } from '@/lib/server/bot';
+import { getBotStatesSettled } from '@/lib/server/bot';
 
 export const dynamic = 'force-dynamic';
 
@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 export async function POST() {
   if (!cloudEnabled()) return NextResponse.json({ success: false, error: 'La base de datos no está configurada.' }, { status: 503 });
   try {
-    const [scope, assign, states] = await Promise.all([chatScope(), getAssignments(), getBotStates()]);
+    const [scope, assign, states] = await Promise.all([chatScope(), getAssignments(), getBotStatesSettled()]);
     const d = await db();
     const { data, error } = await d.from('wa_conversations').select('id').gt('unread_count', 0).limit(2000);
     if (error) throw new Error(error.message);
