@@ -106,6 +106,8 @@ export async function recordOutbound(p: { phone: string; name?: string; orderId?
     created_at: now,
   });
   if (error) throw new Error(error.message);
+  // A person of the team wrote: the chat no longer "needs help" (also when the AI assistant is off).
+  if (p.by && p.result.ok) await (await import('@/lib/server/bot')).personAnswered(p.phone).catch(() => {});
 }
 
 // Saves an incoming message. Returns false if Meta already delivered it (webhook retry).

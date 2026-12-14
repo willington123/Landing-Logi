@@ -962,7 +962,7 @@ export default function OmnichannelInbox() {
       await api(`/api/whatsapp/conversations/${active.id}/messages`, { method: 'POST', body: JSON.stringify({ text: body }), headers: hdr(active.org) });
       setText('');
       setQr({ open: false, slash: false, highlight: 0 });
-      if (botInfo?.enabled) patchActive({ bot: { paused: true, reason: 'human', note: null } });
+      if (botInfo?.enabled || needsHelp(active)) patchActive({ bot: { paused: true, reason: 'human', note: null } });
       await loadMessages(active.key);
       loadConversations();
     } catch (e: any) {
@@ -1577,7 +1577,7 @@ export default function OmnichannelInbox() {
                           chatId={active.id}
                           onError={setSendError}
                           onSent={async () => {
-                            if (botInfo?.enabled) patchActive({ bot: { paused: true, reason: 'human', note: null } });
+                            if (botInfo?.enabled || needsHelp(active)) patchActive({ bot: { paused: true, reason: 'human', note: null } });
                             await loadMessages(active.key);
                             loadConversations();
                           }}
@@ -1588,7 +1588,7 @@ export default function OmnichannelInbox() {
                           chatId={active.id}
                           onError={setSendError}
                           onSent={async () => {
-                            if (botInfo?.enabled) patchActive({ bot: { paused: true, reason: 'human', note: null } });
+                            if (botInfo?.enabled || needsHelp(active)) patchActive({ bot: { paused: true, reason: 'human', note: null } });
                             await loadMessages(active.key);
                             loadConversations();
                           }}
