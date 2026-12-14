@@ -45,6 +45,8 @@ export interface StoredIntegrations {
   };
   vapi?: { apiKey: string; phoneNumberId: string; webhookSecret: string; connectedAt: string };
   capi?: { token: string; testCode?: string | null; connectedAt: string };
+  // TikTok Events API (server-side events for the TikTok pixel).
+  tiktok?: { token: string; testCode?: string | null; connectedAt: string };
   anthropic?: { apiKey: string; connectedAt: string };
   // Meta Ads (read-only): spend and creatives of the store's ad account. accountId null = signed in, account not chosen yet.
   metaAds?: {
@@ -154,6 +156,18 @@ export async function capiConfig(orgId?: string | null): Promise<{ token: string
     return token ? { token, testCode: s.testCode || null, source: 'store' } : null;
   }
   if (usesEnv(org) && env('META_CAPI_ACCESS_TOKEN')) return { token: env('META_CAPI_ACCESS_TOKEN'), testCode: env('META_CAPI_TEST_CODE') || null, source: 'env' };
+  return null;
+}
+
+export async function tiktokConfig(orgId?: string | null): Promise<{ token: string; testCode: string | null; source: 'env' | 'store' } | null> {
+  const org = orgOrNull(orgId);
+  if (!org) return null;
+  const s = (await stored(org)).tiktok;
+  if (s) {
+    const token = decrypt(s.token);
+    return token ? { token, testCode: s.testCode || null, source: 'store' } : null;
+  }
+  if (usesEnv(org) && env('TIKTOK_EVENTS_TOKEN')) return { token: env('TIKTOK_EVENTS_TOKEN'), testCode: env('TIKTOK_TEST_CODE') || null, source: 'env' };
   return null;
 }
 

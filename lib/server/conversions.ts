@@ -3,7 +3,8 @@
 // - WhatsApp orders from click-to-WhatsApp ads: Conversions API for Business Messaging (ctwa_clid + the WABA's dataset).
 import { db, patchOrderData, getLandingById } from '@/lib/server/db';
 import { getConversationAds } from '@/lib/server/crm-store';
-import { capiConfig, waConfig } from '@/lib/server/integrations';
+import { capiConfig, tiktokConfig, waConfig } from '@/lib/server/integrations';
+import { sendTiktokEvent, type TiktokClient } from '@/lib/server/tiktok-events';
 import { GRAPH_VERSION, sendCapiPurchase } from '@/lib/server/meta-capi';
 import type { OrderItem } from '@/lib/types';
 
@@ -17,7 +18,7 @@ export const DEFAULT_CONVERSIONS: ConversionSettings = { saleEvent: 'confirmed',
 export interface ConversionLogItem {
   at: string;
   orderNumber: string;
-  channel: 'landing' | 'whatsapp';
+  channel: 'landing' | 'whatsapp' | 'tiktok';
   event: 'Purchase' | 'Lead';
   value: number;
   ok: boolean;
@@ -79,15 +80,22 @@ export async function submitEvent(): Promise<'Purchase' | 'Lead'> {
   return (await getConversionSettings()).saleEvent === 'submit' ? 'Purchase' : 'Lead';
 }
 
+// Same rule for the TikTok pixel, on its own Events API connection.
+export async function tiktokSubmitEvent(): Promise<'Purchase' | 'Lead'> {
+  if (!(await tiktokConfig())) return 'Purchase';
+  return (await getConversionSettings()).saleEvent === 'submit' ? 'Purchase' : 'Lead';
+}
+
 const isChatOrder = (o: OrderItem) => o.source === 'whatsapp_bot' || o.adChannel === 'whatsapp';
 
 // Called whenever an order changes status (and when the bot creates a confirmed order). Sends each sale once.
 export async function reportSale(order: OrderItem): Promise<void> {
-  const sent = (order as any).capiSale as { ok?: boolean } | undefined;
-  if (sent?.ok) return;
   const s = await getConversionSettings();
   const isSale = s.saleEvent === 'delivered' ? order.status === 'delivered' : CONFIRMED.has(order.status);
   if (!isSale) return;
+  await reportTiktokSale(order, s).catch((e) => console.error('TikTok Events API', e));
+  const sent = (order as any).capiSale as { ok?: boolean } | undefined;
+  if (sent?.ok) return;
 
   let result: { ok: boolean; error?: string } | null = null;
   let channel: 'landing' | 'whatsapp' = 'landing';
@@ -121,6 +129,30 @@ export async function reportSale(order: OrderItem): Promise<void> {
   const at = new Date().toISOString();
   await patchOrderData(order.id, { capiSale: { ok: result.ok, error: result.error || null, at, channel } }).catch(() => {});
   await addLog({ at, orderNumber: order.orderNumber, channel, event: 'Purchase', value: Number(order.totalAmount) || 0, ok: result.ok, error: result.error });
+}
+
+// TikTok: Purchase on the landing's TikTok pixel when the order counts as a sale (once per order).
+async function reportTiktokSale(order: OrderItem, s: ConversionSettings): Promise<void> {
+  if ((order as any).tiktokSale?.ok || s.saleEvent === 'submit' || isChatOrder(order)) return;
+  const landing = order.landingPageId ? await getLandingById(order.landingPageId).catch(() => null) : null;
+  if (!landing?.tiktokPixelId || !(await tiktokConfig())) return;
+  const client = ((order as any).tiktokClient || {}) as TiktokClient;
+  const result = await sendTiktokEvent({
+    event: 'Purchase',
+    pixelId: landing.tiktokPixelId,
+    eventId: `${order.id}-sale`,
+    value: Number(order.totalAmount) || 0,
+    currency: landing.currency || 'COP',
+    contentId: landing.id,
+    contentName: landing.productName,
+    quantity: order.units,
+    phone: order.phone,
+    country: landing.country,
+    client,
+  });
+  const at = new Date().toISOString();
+  await patchOrderData(order.id, { tiktokSale: { ok: result.ok, error: result.error || null, at } }).catch(() => {});
+  await addLog({ at, orderNumber: order.orderNumber, channel: 'tiktok', event: 'Purchase', value: Number(order.totalAmount) || 0, ok: result.ok, error: result.error });
 }
 
 // ---------- WhatsApp (Conversions API for Business Messaging) ----------

@@ -1186,6 +1186,17 @@ export default function SalesLandingEditor({ initial }: { initial: LandingPageCo
                   <p className="text-[11px] text-red-600">El ID del píxel suele tener 15 o 16 números.</p>
                 )}
               </Group>
+              <Group title="Píxel de TikTok (TikTok Ads)" defaultOpen>
+                <Field
+                  label="ID del píxel"
+                  hint="Envía ViewContent al abrir la landing, InitiateCheckout al abrir el formulario y Purchase al confirmar el pedido. Conecta la API de eventos de TikTok en Integraciones para que también salga desde el servidor."
+                >
+                  <input className={inputCls} value={config.tiktokPixelId || ''} placeholder="Ej. CABC123DEF456GHI789J" onChange={(e) => update({ tiktokPixelId: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} />
+                </Field>
+                {config.tiktokPixelId && !/^[A-Z0-9]{15,30}$/.test(config.tiktokPixelId) && (
+                  <p className="text-[11px] text-red-600">El ID del píxel de TikTok tiene unas 20 letras y números (lo ves en TikTok Ads Manager → Eventos).</p>
+                )}
+              </Group>
               <Group title="Buscadores y enlace" defaultOpen>
                 <Text label="Título para Google" value={config.seoTitle} onChange={(v) => update({ seoTitle: v })} />
                 <Text label="Descripción para Google" value={config.seoDescription} onChange={(v) => update({ seoDescription: v })} multiline />

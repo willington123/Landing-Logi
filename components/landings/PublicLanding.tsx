@@ -8,6 +8,7 @@ import HighImpactLandingRenderer from '@/components/landings/HighImpactLandingRe
 import { logiStore } from '@/lib/store';
 import { LandingPageConfig } from '@/lib/types';
 import { initMetaPixel, trackPixelOnce } from '@/lib/meta-pixel';
+import { initTiktokPixel, trackTiktokOnce } from '@/lib/tiktok-pixel';
 
 function NotFound() {
   return (
@@ -61,6 +62,19 @@ export default function PublicLanding({ initial, slug, cloud }: { initial: Landi
     });
   }, [config]);
 
+  // TikTok Pixel
+  useEffect(() => {
+    if (!config?.tiktokPixelId) return;
+    initTiktokPixel(config.tiktokPixelId);
+    trackTiktokOnce(`view-${config.id}`, 'ViewContent', {
+      id: config.id,
+      name: config.productName,
+      quantity: 1,
+      value: config.promoPrice,
+      currency: config.currency || 'COP',
+    });
+  }, [config]);
+
   const submitOrder = async (order: any) => {
     if (!cloud) return logiStore.createOrder(order);
     const q = new URLSearchParams(window.location.search);
@@ -75,12 +89,13 @@ export default function PublicLanding({ initial, slug, cloud }: { initial: Landi
         utmContent: q.get('utm_content'),
         adId: q.get('ad_id'),
         fbclid: q.get('fbclid'),
+        ttclid: q.get('ttclid'),
         pageUrl: window.location.href,
       }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.success) throw new Error(data.error || 'No pudimos registrar tu pedido. Inténtalo de nuevo.');
-    return { ...data.order, pixelEvent: data.pixelEvent };
+    return { ...data.order, pixelEvent: data.pixelEvent, tiktokEvent: data.tiktokEvent };
   };
 
   if (loading) return <div className="min-h-screen bg-white" />;

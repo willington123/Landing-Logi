@@ -8,7 +8,7 @@ import { fail, failFrom, ok } from '@/lib/server/http';
 export const dynamic = 'force-dynamic';
 
 const clean = (v: unknown, max = 400) => String(v ?? '').trim().slice(0, max);
-const KINDS = ['whatsapp', 'vapi', 'capi', 'anthropic'] as const;
+const KINDS = ['whatsapp', 'vapi', 'capi', 'tiktok', 'anthropic'] as const;
 type Kind = (typeof KINDS)[number];
 
 function handleError(e: any) {
@@ -86,6 +86,13 @@ export async function PUT(req: NextRequest, { params }: { params: { kind: string
         throw userError('Meta no aceptó el token. Genéralo en Events Manager → tu píxel → Configuración → API de conversiones.');
       });
       await updateIntegrations((s) => ({ ...s, capi: { token: seal(token), testCode: clean(b.testCode, 40) || null, connectedAt: new Date().toISOString() } }));
+      return ok();
+    }
+
+    if (kind === 'tiktok') {
+      const token = clean(b.token, 1000);
+      if (token.length < 20) throw userError('Pega el token de la API de eventos de TikTok (TikTok Ads Manager → Eventos → tu píxel → Configuración → Generar token).');
+      await updateIntegrations((s) => ({ ...s, tiktok: { token: seal(token), testCode: clean(b.testCode, 40) || null, connectedAt: new Date().toISOString() } }));
       return ok();
     }
 

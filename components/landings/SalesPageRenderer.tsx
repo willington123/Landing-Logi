@@ -74,6 +74,7 @@ import confetti from 'canvas-confetti';
 import { LandingPageConfig, LandingDesign, ProductCombo } from '@/lib/types';
 import { logiStore } from '@/lib/store';
 import { trackPixel } from '@/lib/meta-pixel';
+import { trackTiktok } from '@/lib/tiktok-pixel';
 
 const inter = Inter({ subsets: ['latin'], display: 'swap' });
 const playfair = Playfair_Display({ weight: ['600', '700'], style: ['normal', 'italic'], subsets: ['latin'], display: 'swap', preload: false });
@@ -222,6 +223,7 @@ export default function SalesPageRenderer({ config, previewMode = false, onOrder
       value: combo.promoPrice,
       currency: config.currency || 'COP',
     });
+    trackTiktok('InitiateCheckout', { id: config.id, name: config.productName, quantity: combo.units, value: combo.promoPrice, currency: config.currency || 'COP' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drawer]);
 
@@ -294,6 +296,11 @@ export default function SalesPageRenderer({ config, previewMode = false, onOrder
           value: combo.promoPrice,
           currency: config.currency || 'COP',
         },
+        saved.id || `order-${Date.now()}`
+      );
+      trackTiktok(
+        (saved as any)?.tiktokEvent === 'Lead' ? 'Lead' : 'Purchase',
+        { id: config.id, name: config.productName, quantity: combo.units, value: combo.promoPrice, currency: config.currency || 'COP' },
         saved.id || `order-${Date.now()}`
       );
     }
