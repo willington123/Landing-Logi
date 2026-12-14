@@ -36,6 +36,7 @@ import {
 } from 'lucide-react';
 import NewOrderModal from '@/components/orders/NewOrderModal';
 import EmojiPicker from './EmojiPicker';
+import TemplatePicker from './TemplatePicker';
 import ChatAttach from '@/components/crm/ChatAttach';
 import ProductPhotos from '@/components/crm/ProductPhotos';
 import { isCloud } from '@/lib/cloud';
@@ -1542,12 +1543,25 @@ export default function OmnichannelInbox() {
                           ? 'Pasaron más de 24 horas desde el último mensaje del cliente: WhatsApp solo deja escribirle con una plantilla aprobada.'
                           : 'El cliente aún no ha escrito: WhatsApp solo deja iniciar la conversación con una plantilla aprobada.'}
                     </p>
-                    {active.order && PENDING_ORDER.includes(active.order.status) && wa?.confirmTemplate && (
-                      <button onClick={sendTemplate} disabled={tplBusy} className="h-8 px-3 rounded-lg bg-[#25D366] hover:bg-[#1ebe5a] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60">
-                        {tplBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <WhatsAppIcon className="w-3.5 h-3.5" />}
-                        {otherPhone(active) ? `Enviar confirmación al número nuevo (${active.order.phone})` : `Enviar plantilla de confirmación (${active.order.orderNumber})`}
-                      </button>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {active.order && PENDING_ORDER.includes(active.order.status) && wa?.confirmTemplate && (
+                        <button onClick={sendTemplate} disabled={tplBusy} className="h-8 px-3 rounded-lg bg-[#25D366] hover:bg-[#1ebe5a] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60">
+                          {tplBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <WhatsAppIcon className="w-3.5 h-3.5" />}
+                          {otherPhone(active) ? `Enviar confirmación al número nuevo (${active.order.phone})` : `Enviar plantilla de confirmación (${active.order.orderNumber})`}
+                        </button>
+                      )}
+                      {!isSocialChat(active.id) && (
+                        <TemplatePicker
+                          chatId={active.id}
+                          headers={hdr(active.org)}
+                          onSent={() => {
+                            setTplMsg({ ok: true, text: 'Plantilla enviada. Cuando el cliente responda, se abre de nuevo la ventana de 24 horas.' });
+                            loadMessages(active.key);
+                            loadConversations();
+                          }}
+                        />
+                      )}
+                    </div>
                     {active.order && otherPhone(active) && (
                       <p className="text-amber-800">El teléfono del pedido se corrigió a {active.order.phone}: los mensajes nuevos van al chat de ese número.</p>
                     )}
