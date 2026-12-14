@@ -62,7 +62,8 @@ async function placeOrder(req: NextRequest, b: any, landing: LandingPageConfig) 
       notes: clean(b.notes, 300),
       paymentMethod: 'cash_on_delivery',
       status: 'pending_call',
-      utmSource: clean(b.utmSource, 80) || undefined,
+      // A click from a TikTok ad brings ttclid: count it as TikTok even if the link has no utm_source.
+      utmSource: clean(b.utmSource, 80) || (clean(b.ttclid, 500) ? 'tiktok' : undefined),
       utmCampaign: clean(b.utmCampaign, 120) || undefined,
       utmContent: clean(b.utmContent, 120) || undefined,
       // Ad id from the ad's link: ?ad_id={{ad.id}} or ?utm_content={{ad.id}}.
