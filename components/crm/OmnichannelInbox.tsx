@@ -35,6 +35,7 @@ import {
   Pencil,
 } from 'lucide-react';
 import NewOrderModal from '@/components/orders/NewOrderModal';
+import EmojiPicker from './EmojiPicker';
 import ChatAttach from '@/components/crm/ChatAttach';
 import ProductPhotos from '@/components/crm/ProductPhotos';
 import { isCloud } from '@/lib/cloud';
@@ -1602,6 +1603,18 @@ export default function OmnichannelInbox() {
                       >
                         <Zap className="w-4 h-4" />
                       </button>
+                      <EmojiPicker
+                        onPick={(emoji) => {
+                          const el = inputRef.current;
+                          const at = el ? el.selectionStart ?? text.length : text.length;
+                          const end = el ? el.selectionEnd ?? at : at;
+                          onTextChange(text.slice(0, at) + emoji + text.slice(end));
+                          requestAnimationFrame(() => {
+                            el?.focus();
+                            el?.setSelectionRange(at + emoji.length, at + emoji.length);
+                          });
+                        }}
+                      />
                       </div>
                       <textarea
                         ref={inputRef}
