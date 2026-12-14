@@ -24,6 +24,7 @@ export interface IntegrationsInfo {
   };
   vapi: { connected: boolean; source?: 'env' | 'store'; phoneNumberId?: string; apiKey?: string | null };
   capi: { connected: boolean; source?: 'env' | 'store'; token?: string | null; testCode?: string | null };
+  tiktok?: { connected: boolean; source?: 'env' | 'store'; token?: string | null; testCode?: string | null };
   anthropic: { connected: boolean; source?: 'env' | 'store' | 'plan'; apiKey?: string | null; left?: number | null };
   metaAds: {
     connected: boolean;
@@ -524,7 +525,7 @@ export function KeyConnection({
   onChanged,
   extra,
 }: {
-  kind: 'capi' | 'anthropic';
+  kind: 'capi' | 'tiktok' | 'anthropic';
   title: string;
   description: string;
   placeholder: string;
@@ -544,7 +545,7 @@ export function KeyConnection({
     setBusy(true);
     setMsg(null);
     try {
-      await call(`/api/integrations/${kind}`, 'PUT', kind === 'capi' ? { token: value, ...(extra ? { [extra.field]: extraValue } : {}) } : { apiKey: value });
+      await call(`/api/integrations/${kind}`, 'PUT', kind !== 'anthropic' ? { token: value, ...(extra ? { [extra.field]: extraValue } : {}) } : { apiKey: value });
       setValue('');
       setExtraValue('');
       setOpen(false);
@@ -868,7 +869,7 @@ export function MetaAdsConnection({ info, onChanged }: { info: IntegrationsInfo;
 
 // When Meta learns about a sale: the form, the confirmation or the delivery. Plus WhatsApp-ad sales.
 type SaleEvent = 'submit' | 'confirmed' | 'delivered';
-interface ConvLog { at: string; orderNumber: string; channel: 'landing' | 'whatsapp'; value: number; ok: boolean; error?: string }
+interface ConvLog { at: string; orderNumber: string; channel: 'landing' | 'whatsapp' | 'tiktok'; value: number; ok: boolean; error?: string }
 
 export function ConversionsCard({ info }: { info: IntegrationsInfo }) {
   const [settings, setSettings] = useState<{ saleEvent: SaleEvent; whatsapp: boolean } | null>(null);
@@ -947,7 +948,7 @@ export function ConversionsCard({ info }: { info: IntegrationsInfo }) {
               <li key={i} className="py-1.5 flex flex-wrap items-center gap-2">
                 {l.ok ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> : <AlertCircle className="w-3.5 h-3.5 text-red-500 shrink-0" />}
                 <span className="font-medium text-slate-800">{l.orderNumber}</span>
-                <span className="text-slate-500">{l.channel === 'whatsapp' ? 'WhatsApp' : 'Landing'} · ${(l.value || 0).toLocaleString('es-CO')}</span>
+                <span className="text-slate-500">{l.channel === 'whatsapp' ? 'WhatsApp' : l.channel === 'tiktok' ? 'TikTok' : 'Landing'} · ${(l.value || 0).toLocaleString('es-CO')}</span>
                 <span className="text-slate-400 ml-auto shrink-0">{new Date(l.at).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
                 {!l.ok && l.error && <span className="basis-full text-[11px] text-red-600 pl-5">{l.error}</span>}
               </li>

@@ -538,6 +538,7 @@ const CATEGORIES: [string, string][] = [
   ['whatsapp', 'WhatsApp'],
   ['ia', 'IA (Claude)'],
   ['meta', 'Meta: anuncios y conversiones'],
+  ['tiktok', 'TikTok'],
   ['envios', 'Envíos: Dropi y Hoko'],
   ['tiendas', 'Shopify'],
   ['voz', 'Llamadas IA'],
@@ -640,6 +641,19 @@ export default function IntegrationsPage() {
                   placeholder="Token de acceso de la API de conversiones"
                   docs={{ label: 'Events Manager → tu píxel → Configuración', href: 'https://business.facebook.com/events_manager2' }}
                   state={integ.capi}
+                  canManage={integ.canManage}
+                  onChanged={reload}
+                  extra={{ placeholder: 'Código de prueba (opcional)', field: 'testCode' }}
+                />
+              )}
+              {show('tiktok') && (
+                <KeyConnection
+                  kind="tiktok"
+                  title="TikTok: API de eventos"
+                  description="Envía cada pedido y cada venta confirmada a TikTok desde el servidor, junto al píxel de TikTok de cada landing, para que tus anuncios de TikTok optimicen mejor."
+                  placeholder="Token de la API de eventos de TikTok"
+                  docs={{ label: 'TikTok Ads Manager → Herramientas → Eventos', href: 'https://ads.tiktok.com/i18n/events_manager' }}
+                  state={integ.tiktok || { connected: false }}
                   canManage={integ.canManage}
                   onChanged={reload}
                   extra={{ placeholder: 'Código de prueba (opcional)', field: 'testCode' }}

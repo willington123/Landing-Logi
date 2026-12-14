@@ -3,7 +3,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { cloudEnabled, createOrder, getPublicLandingWithOrg, patchOrderData } from '@/lib/server/db';
 import { runWithOrg } from '@/lib/server/tenant';
 import { capiEnabled, sendCapiPurchase } from '@/lib/server/meta-capi';
-import { submitEvent, type CapiClient } from '@/lib/server/conversions';
+import { submitEvent, tiktokSubmitEvent, type CapiClient } from '@/lib/server/conversions';
+import { sendTiktokEvent, type TiktokClient } from '@/lib/server/tiktok-events';
 import { confirmTemplateEnabled } from '@/lib/server/whatsapp';
 import { sendOrderConfirmation } from '@/lib/server/wa-actions';
 import { getWaSettings } from '@/lib/server/wa-store';
@@ -104,6 +105,36 @@ async function placeOrder(req: NextRequest, b: any, landing: LandingPageConfig) 
       await patchOrderData(order.id, { capi: { ok: capi.ok, error: capi.error, event: pixelEvent, at: new Date().toISOString() }, capiClient: client }).catch(() => {});
     }
 
+    // TikTok Events API: same event_id (order.id) as the browser TikTok pixel's event.
+    let tiktokEvent: 'Purchase' | 'Lead' = 'Purchase';
+    if (landing.tiktokPixelId) {
+      tiktokEvent = await tiktokSubmitEvent();
+      const ttclid = clean(b.ttclid, 500) || undefined;
+      const tclient: TiktokClient = {
+        ip: (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || undefined,
+        userAgent: req.headers.get('user-agent') || undefined,
+        ttp: req.cookies.get('_ttp')?.value,
+        ttclid,
+        url: clean(b.pageUrl, 500) || req.headers.get('referer') || undefined,
+      };
+      const tt = await sendTiktokEvent({
+        event: tiktokEvent,
+        pixelId: landing.tiktokPixelId,
+        eventId: order.id,
+        value: order.totalAmount,
+        currency: landing.currency || 'COP',
+        contentId: landing.id,
+        contentName: landing.productName,
+        quantity: order.units,
+        phone,
+        country: landing.country,
+        client: tclient,
+      });
+      if (tt.error !== 'TikTok no configurado') {
+        await patchOrderData(order.id, { tiktok: { ok: tt.ok, error: tt.error, event: tiktokEvent, at: new Date().toISOString() }, tiktokClient: tclient }).catch(() => {});
+      }
+    }
+
     // WhatsApp order confirmation (template with "Confirmar pedido" / "Cancelar"). Never blocks the order.
     // Mode "customer writes first": no template now; optionally schedule one if they don't confirm in time.
     const wa = (await confirmTemplateEnabled()) ? await getWaSettings().catch(() => ({ mode: 'template' as const, fallbackMinutes: 0 })) : null;
@@ -122,7 +153,7 @@ async function placeOrder(req: NextRequest, b: any, landing: LandingPageConfig) 
     // AI confirmation call (Vapi): now, or scheduled by call hours / delay. Never blocks the order.
     await onNewOrder(order, req.nextUrl.origin);
 
-    return NextResponse.json({ success: true, order, pixelEvent });
+    return NextResponse.json({ success: true, order, pixelEvent, tiktokEvent });
   } catch (e: any) {
     return NextResponse.json({ success: false, error: e.message }, { status: [401, 402, 403].includes((e as any)?.status) ? (e as any).status : 500 });
   }

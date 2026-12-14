@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { adsConfig, anthropicKey, capiConfig, storedIntegrations, vapiConfig, waConfig } from '@/lib/server/integrations';
+import { adsConfig, anthropicKey, capiConfig, storedIntegrations, tiktokConfig, vapiConfig, waConfig } from '@/lib/server/integrations';
 import { oauthAvailable } from '@/lib/server/meta-ads';
 import { currentOrgId, currentRole } from '@/lib/server/tenant';
 import { decrypt, mask } from '@/lib/server/secrets';
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
     const role = await currentRole();
     const manager = role === 'owner' || role === 'admin';
     const base = publicBaseUrl(req.nextUrl.origin);
-    const [s, wa, vapi, capi, claude, health, ads] = await Promise.all([
+    const [s, wa, vapi, capi, claude, health, ads, tiktok] = await Promise.all([
       storedIntegrations(orgId),
       waConfig(orgId),
       vapiConfig(orgId),
@@ -26,6 +26,7 @@ export async function GET(req: NextRequest) {
       anthropicKey(orgId),
       getWebhookHealth().catch(() => null),
       adsConfig(orgId),
+      tiktokConfig(orgId),
     ]);
     const manual = wa?.mode === 'manual';
     return ok({
@@ -71,10 +72,11 @@ export async function GET(req: NextRequest) {
         oauthAvailable: oauthAvailable(),
       },
       capi: capi ? { connected: true, source: capi.source, token: mask(capi.token), testCode: capi.testCode } : { connected: false },
+      tiktok: tiktok ? { connected: true, source: tiktok.source, token: mask(tiktok.token), testCode: tiktok.testCode } : { connected: false },
       anthropic: claude
         ? { connected: true, source: claude.source, apiKey: claude.source === 'plan' ? null : mask(claude.key), left: claude.left ?? null }
         : { connected: false },
-      saved: { whatsapp: Boolean(s.whatsapp), vapi: Boolean(s.vapi), capi: Boolean(s.capi), anthropic: Boolean(s.anthropic && decrypt(s.anthropic.apiKey)) },
+      saved: { whatsapp: Boolean(s.whatsapp), vapi: Boolean(s.vapi), capi: Boolean(s.capi), tiktok: Boolean(s.tiktok), anthropic: Boolean(s.anthropic && decrypt(s.anthropic.apiKey)) },
     });
   } catch (e) {
     return failFrom(e);
