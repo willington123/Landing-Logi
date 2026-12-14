@@ -39,11 +39,11 @@ export async function createManualOrder(input: ManualOrderInput, by: string | nu
   const address = clean(input.address, 160);
   if (country === 'Colombia' && !department) return 'Elige el departamento.';
   if (city.length < 2) return 'Escribe la ciudad o municipio.';
-  // Colombia: street and house number (two groups of numbers), unless it's a rural address.
-  const rural = /vereda|finca|km|kil[oó]metro|corregimiento/i.test(address);
-  const numbers = (address.match(/\d+/g) || []).length;
-  if (address.length < 6 || !/\d/.test(address) || (country === 'Colombia' && !rural && numbers < 2))
-    return 'Escribe la dirección completa, con calle y número de la casa (ej. Calle 45A # 10-20).';
+  // The advisor wrote it with the customer in the chat: accept town addresses like "Central, casa 232"
+  // (a house number, or a rural place or a landmark), not only "Calle 45A # 10-20".
+  const place = /vereda|finca|km|kil[oó]metro|corregimiento|frente|al lado|diagonal|cerca|junto|esquina|detr[aá]s|parque|iglesia|colegio|tienda/i.test(address);
+  if (address.length < 6 || (!/\d/.test(address) && !place))
+    return 'Escribe la dirección con el número de la casa o una referencia (ej. Calle 45A # 10-20, o Barrio Centro casa 232).';
   const totalIn = Math.round(Number(String(input.total ?? '').replace(/[^\d]/g, '')));
   const total = totalIn >= 1000 ? totalIn : offer.promoPrice;
   const neighborhood = clean(input.neighborhood, 60).replace(/^barrio\s+/i, '');
