@@ -2,7 +2,7 @@
 import { db } from '@/lib/server/db';
 import { rawDb } from '@/lib/server/supabase';
 import type { AdRef } from '@/lib/ads';
-import { DEFAULT_AUTO, DEFAULT_QUICK_REPLIES, DEFAULT_TAGS, cleanRouting, type Agent, type AutoSettings, type CrmTag, type QuickReply, type RoutingSettings } from '@/lib/crm';
+import { DEFAULT_AUTO, DEFAULT_QUICK_REPLIES, DEFAULT_TAGS, cleanRouting, findTag, type Agent, type AutoSettings, type CrmTag, type QuickReply, type RoutingSettings } from '@/lib/crm';
 import { currentRole, sessionUserId } from '@/lib/server/tenant';
 
 async function readSetting<T>(id: string): Promise<T | null> {
@@ -297,6 +297,30 @@ export async function setConversationAd(conversationId: string, ad: AdRef) {
     keys.sort((a, b) => (all[a].at < all[b].at ? -1 : 1)).slice(0, keys.length - 5000).forEach((k) => delete all[k]);
   }
   await writeSetting('wa_conv_ads', all);
+}
+
+// ---------- chats that came from TikTok ----------
+// TikTok's messaging ads don't tell WhatsApp where the chat came from (Meta ads do). The store sets the ad's
+// greeting to mention TikTok ("Hola, lo vi en TikTok…"), and that chat gets the "TikTok" tag.
+export const TIKTOK_TAG: CrmTag = { id: 'tiktok', name: 'TikTok', color: 'slate' };
+export const mentionsTiktok = (text?: string | null) => /tik\s*-?\s*tok/i.test(text || '');
+
+async function tiktokTag(): Promise<CrmTag> {
+  const tags = await getTags();
+  const found = findTag(tags, TIKTOK_TAG.id, ['tiktok', 'tik tok']);
+  if (found) return found;
+  await saveTags([...tags, TIKTOK_TAG]);
+  return TIKTOK_TAG;
+}
+
+export async function markTiktokChat(conversationId: string) {
+  const tag = await tiktokTag();
+  await addConversationTags({ [conversationId]: [tag.id] });
+}
+
+export async function isTiktokChat(conversationId: string): Promise<boolean> {
+  const tag = findTag(await getTags(), TIKTOK_TAG.id, ['tiktok', 'tik tok']);
+  return Boolean(tag && (await getConversationTags())[conversationId]?.includes(tag.id));
 }
 
 // ---------- team members as advisors ----------
