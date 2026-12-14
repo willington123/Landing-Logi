@@ -94,9 +94,36 @@ export async function sendImage(to: string, link: string, caption?: string): Pro
 }
 
 // Any file by link: photo, video, audio (OGG/Opus shows as a voice note) or document. WhatsApp only.
+// A voice note goes to WhatsApp as an uploaded file (by id), not as a link: Meta often fails to fetch an OGG by
+// link ("no pudo procesar el archivo", error 131053, after the message was accepted). Falls back to the link.
+async function uploadAudio(link: string, c: WaConfig): Promise<string | null> {
+  try {
+    const file = await fetch(link, { signal: AbortSignal.timeout(10000), cache: 'no-store' });
+    if (!file.ok) return null;
+    const buf = await file.arrayBuffer();
+    if (!buf.byteLength || buf.byteLength > 16 * 1024 * 1024) return null;
+    const form = new FormData();
+    form.append('messaging_product', 'whatsapp');
+    form.append('type', 'audio/ogg');
+    form.append('file', new Blob([buf], { type: 'audio/ogg' }), 'nota-de-voz.ogg');
+    const res = await fetch(`${GRAPH}/${c.phoneNumberId}/media`, { method: 'POST', headers: { Authorization: `Bearer ${c.token}` }, body: form, signal: AbortSignal.timeout(15000), cache: 'no-store' });
+    const data = await res.json().catch(() => ({}));
+    return res.ok && data?.id ? String(data.id) : null;
+  } catch {
+    return null;
+  }
+}
+async function sendVoice(to: string, link: string): Promise<SendResult> {
+  const c = await waConfig();
+  if (!c) return { ok: false, error: 'WhatsApp no está configurado' };
+  const id = /\.ogg(\?|$)/i.test(link) ? await uploadAudio(link, c) : null;
+  return send({ to, type: 'audio', audio: id ? { id } : { link } }, c);
+}
+
 export async function sendMedia(to: string, kind: 'image' | 'video' | 'audio' | 'document', link: string, opts: { caption?: string; filename?: string } = {}): Promise<SendResult> {
   if (social(to)) return { ok: false, error: 'Por ahora los archivos solo se envían por WhatsApp.' };
-  const caption = opts.caption && kind !== 'audio' ? { caption: opts.caption.slice(0, 1024) } : {};
+  if (kind === 'audio') return sendVoice(to, link);
+  const caption = opts.caption ? { caption: opts.caption.slice(0, 1024) } : {};
   const filename = kind === 'document' && opts.filename ? { filename: opts.filename.slice(0, 120) } : {};
   return send({ to, type: kind, [kind]: { link, ...caption, ...filename } });
 }
@@ -104,7 +131,7 @@ export async function sendMedia(to: string, kind: 'image' | 'video' | 'audio' | 
 // An audio by link. An OGG/Opus file shows in the chat as a voice note. WhatsApp only.
 export async function sendAudio(to: string, link: string): Promise<SendResult> {
   if (social(to)) return { ok: false, error: 'Las notas de voz solo se envían por WhatsApp por ahora.' };
-  return send({ to, type: 'audio', audio: { link } });
+  return sendVoice(to, link);
 }
 
 // Template params can't contain newlines, tabs or more than 4 spaces in a row.
