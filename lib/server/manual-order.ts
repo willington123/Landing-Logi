@@ -39,11 +39,9 @@ export async function createManualOrder(input: ManualOrderInput, by: string | nu
   const address = clean(input.address, 160);
   if (country === 'Colombia' && !department) return 'Elige el departamento.';
   if (city.length < 2) return 'Escribe la ciudad o municipio.';
-  // The advisor wrote it with the customer in the chat: accept town addresses like "Central, casa 232"
-  // (a house number, or a rural place or a landmark), not only "Calle 45A # 10-20".
-  const place = /vereda|finca|km|kil[oó]metro|corregimiento|frente|al lado|diagonal|cerca|junto|esquina|detr[aá]s|parque|iglesia|colegio|tienda/i.test(address);
-  if (address.length < 6 || (!/\d/.test(address) && !place))
-    return 'Escribe la dirección con el número de la casa o una referencia (ej. Calle 45A # 10-20, o Barrio Centro casa 232).';
+  // The advisor wrote it with the customer in the chat: trust it (town addresses without numbers,
+  // "RETIRO DE OFICINA" at the carrier's office…). Only an empty or almost empty address is rejected.
+  if (address.length < 6) return 'Escribe la dirección de entrega (o "Retiro en oficina" si la recoge en la transportadora).';
   const totalIn = Math.round(Number(String(input.total ?? '').replace(/[^\d]/g, '')));
   const total = totalIn >= 1000 ? totalIn : offer.promoPrice;
   const neighborhood = clean(input.neighborhood, 60).replace(/^barrio\s+/i, '');
