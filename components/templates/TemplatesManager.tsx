@@ -4,6 +4,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, Check, CheckCircle2, Gauge, Loader2, Plus, RefreshCw, ShieldCheck, Trash2, Zap } from 'lucide-react';
+import TemplateBuilder from '@/components/templates/TemplateBuilder';
 import { APPOINTMENT_PRESET, COME_BACK_PRESET, CONFIRM_PRESET, GUIDE_PRESET, GUIDE_PHOTO_PRESET, PROCESS_PRESET, NOVELTY_PRESET, CART_PRESET } from '@/lib/wa-templates';
 
 async function call(url: string, method = 'GET', body?: unknown) {
@@ -273,7 +274,6 @@ export default function TemplatesManager() {
   const [type, setType] = useState<string>('all');
   const [busy, setBusy] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const [f, setF] = useState({ name: '', language: 'es', category: 'UTILITY', body: '', examples: '', buttons: '' });
 
   const loadInfo = () =>
     call('/api/integrations')
@@ -302,7 +302,6 @@ export default function TemplatesManager() {
   const hasProcessPreset = list?.some((t) => t.name === PROCESS_PRESET.name);
   const hasNoveltyPreset = list?.some((t) => t.name === NOVELTY_PRESET.name);
   const hasCartPreset = list?.some((t) => t.name === CART_PRESET.name);
-  const varsIn = (f.body.match(/\{\{\d+\}\}/g) || []).length;
 
   const run = async (key: string, fn: () => Promise<unknown>) => {
     setBusy(key);
@@ -358,6 +357,12 @@ export default function TemplatesManager() {
         {/* new template */}
         {creating && info?.canManage && (
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+            {[hasPreset, hasProcessPreset, hasGuidePreset, hasCartPreset, hasNoveltyPreset, hasGuidePhotoPreset, hasApptPreset, hasComeBackPreset].some((x) => !x) && (
+              <div>
+                <p className="text-[13px] font-semibold text-slate-900">Listas para usar</p>
+                <p className="text-[11px] text-slate-500">Konnexa ya sabe llenarlas y usarlas solas. Un clic y van a revisión de Meta.</p>
+              </div>
+            )}
             {!hasPreset && (
               <div className="rounded-lg bg-white border border-emerald-200 p-3 flex flex-wrap items-center gap-3">
                 <div className="flex-1 min-w-[220px]">
@@ -450,59 +455,12 @@ export default function TemplatesManager() {
                 </button>
               </div>
             )}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                run('custom', () =>
-                  call('/api/integrations/whatsapp/templates', 'POST', {
-                    ...f,
-                    examples: f.examples.split('|').map((x) => x.trim()),
-                    buttons: f.buttons.split('|').map((x) => x.trim()).filter(Boolean),
-                  }).then(() => {
-                    setCreating(false);
-                    setF({ name: '', language: 'es', category: 'UTILITY', body: '', examples: '', buttons: '' });
-                  }),
-                );
-              }}
-              className="space-y-2"
-            >
-              <div className="grid sm:grid-cols-3 gap-2">
-                <label className="block">
-                  <span className="text-[11px] font-medium text-slate-600">Nombre</span>
-                  <input className={input} placeholder="pedido_en_camino" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_') })} />
-                </label>
-                <label className="block">
-                  <span className="text-[11px] font-medium text-slate-600">Tipo</span>
-                  <select className={input} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}>
-                    <option value="UTILITY">Utilidad (pedidos, envíos)</option>
-                    <option value="MARKETING">Marketing (ofertas)</option>
-                  </select>
-                </label>
-                <label className="block">
-                  <span className="text-[11px] font-medium text-slate-600">Idioma</span>
-                  <select className={input} value={f.language} onChange={(e) => setF({ ...f, language: e.target.value })}>
-                    <option value="es">Español</option>
-                    <option value="es_CO">Español (Colombia)</option>
-                    <option value="es_MX">Español (México)</option>
-                    <option value="en_US">Inglés</option>
-                  </select>
-                </label>
-              </div>
-              <p className="text-[11px] text-slate-500">{TYPES[f.category]?.help} Si el texto es promocional y lo marcas como Utilidad, Meta lo rechaza o lo cambia a Marketing.</p>
-              <textarea className={`${input} h-auto py-2`} rows={3} placeholder="Hola {{1}}, tu pedido {{2}} ya va en camino 🚚" value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} />
-              {varsIn > 0 && (
-                <input className={input} placeholder={`Ejemplo para cada variable, separados por | (${varsIn}): Laura | LP-12345`} value={f.examples} onChange={(e) => setF({ ...f, examples: e.target.value })} />
-              )}
-              <input className={input} placeholder="Botones de respuesta rápida, separados por | (opcional, máx. 3)" value={f.buttons} onChange={(e) => setF({ ...f, buttons: e.target.value })} />
-              <div className="flex gap-2">
-                <button disabled={busy !== null || !f.name || !f.body} className={primary}>
-                  {busy === 'custom' && <Loader2 className="w-4 h-4 animate-spin" />} Enviar a revisión de Meta
-                </button>
-                <button type="button" onClick={() => setCreating(false)} className="h-9 px-3 text-[13px] text-slate-500">
-                  Cancelar
-                </button>
-              </div>
-            </form>
+            <TemplateBuilder
+              existing={(list || []).map((t) => t.name)}
+              busy={busy === 'custom'}
+              onCancel={() => setCreating(false)}
+              onSubmit={(t) => run('custom', () => call('/api/integrations/whatsapp/templates', 'POST', t).then(() => setCreating(false)))}
+            />
           </div>
         )}
 
