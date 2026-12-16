@@ -8,6 +8,7 @@ import { fail, failFrom, ok } from '@/lib/server/http';
 import { CONFIRM_PRESET, APPOINTMENT_PRESET, COME_BACK_PRESET, GUIDE_PRESET, GUIDE_PHOTO_PRESET, PROCESS_PRESET, NOVELTY_PRESET, CART_PRESET } from '@/lib/wa-templates';
 import { GUIDE_SAMPLE_JPEG_BASE64 } from '@/lib/server/guide-sample';
 import { metaUploadHandle } from '@/lib/server/wa-profile';
+import { templateProblems } from '@/lib/template-builder';
 
 export const dynamic = 'force-dynamic';
 
@@ -60,6 +61,11 @@ export async function POST(req: NextRequest) {
     const vars = Array.from(new Set((t.body.match(/\{\{(\d+)\}\}/g) || []).map((v) => v)));
     if (vars.length && t.examples.filter(Boolean).length < vars.length) return fail(`Escribe un ejemplo para cada variable ({{1}}…{{${vars.length}}}): Meta los pide para revisar la plantilla.`);
     if (t.buttons.some((x: string) => x.length > 25)) return fail('Cada botón puede tener máximo 25 caracteres.');
+    // Hand-made templates: the same checks the builder shows (Meta rejects these anyway, with vaguer reasons).
+    if (!b.preset) {
+      const problem = templateProblems({ body: t.body, buttons: t.buttons, category: t.category })[0];
+      if (problem) return fail(problem.text);
+    }
     // The photo version needs a sample image for Meta's review.
     const headerImageHandle = b.preset === 'guide_photo' ? await metaUploadHandle(Buffer.from(GUIDE_SAMPLE_JPEG_BASE64, 'base64'), 'image/jpeg') : undefined;
     const created = await createTemplate({ ...t, examples: t.examples.slice(0, vars.length), headerImageHandle });
