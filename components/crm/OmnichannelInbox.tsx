@@ -506,6 +506,7 @@ export default function OmnichannelInbox() {
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [sound, setSound] = useState(true);
   const [tplBusy, setTplBusy] = useState(false);
+  const [pastedFile, setPastedFile] = useState<{ file: File; n: number } | null>(null);
   const [tplMsg, setTplMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const threadRef = useRef<HTMLDivElement>(null);
@@ -1570,7 +1571,17 @@ export default function OmnichannelInbox() {
                 ) : (
                   <>
                     {sendError && <p className="mb-2 text-xs text-red-600">{sendError}</p>}
-                    <div className="relative flex items-end gap-1 sm:gap-1.5 rounded-2xl border border-slate-200 bg-white p-1 focus-within:ring-2 focus-within:ring-slate-900/10">
+                    <div
+                      className="relative flex items-end gap-1 sm:gap-1.5 rounded-2xl border border-slate-200 bg-white p-1 focus-within:ring-2 focus-within:ring-slate-900/10"
+                      onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()}
+                      onDrop={(e) => {
+                        // A file dragged onto the message box: same preview as the clip button.
+                        const f = e.dataTransfer.files?.[0];
+                        if (!f) return;
+                        e.preventDefault();
+                        setPastedFile({ file: f, n: Date.now() });
+                      }}
+                    >
                       {qr.open && (
                         <QuickReplyMenu
                           replies={replies}
@@ -1601,6 +1612,7 @@ export default function OmnichannelInbox() {
                       {!isSocialChat(active.id) && (
                         <ChatAttach
                           chatId={active.id}
+                          incoming={pastedFile}
                           onError={setSendError}
                           onSent={async () => {
                             if (botInfo?.enabled || needsHelp(active)) patchActive({ bot: { paused: true, reason: 'human', note: null } });
@@ -1635,6 +1647,13 @@ export default function OmnichannelInbox() {
                         value={text}
                         onChange={(e) => onTextChange(e.target.value)}
                         onKeyDown={onKeyDown}
+                        onPaste={(e) => {
+                          // A copied image or screenshot: send it as a photo (text pastes as usual).
+                          const f = Array.from(e.clipboardData?.files || []).find((x) => x.type.startsWith('image/'));
+                          if (!f) return;
+                          e.preventDefault();
+                          setPastedFile({ file: f, n: Date.now() });
+                        }}
                         rows={1}
                         enterKeyHint="enter"
                         placeholder="Mensaje…"

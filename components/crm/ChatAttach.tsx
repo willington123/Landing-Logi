@@ -46,7 +46,18 @@ async function post(url: string, body: unknown) {
   return d;
 }
 
-export default function ChatAttach({ chatId, onSent, onError }: { chatId: string; onSent: () => void; onError: (msg: string | null) => void }) {
+// `incoming`: a file pasted (Ctrl+V / screenshot) or dropped on the chat box; it opens the same preview as the clip button.
+export default function ChatAttach({
+  chatId,
+  onSent,
+  onError,
+  incoming,
+}: {
+  chatId: string;
+  onSent: () => void;
+  onError: (msg: string | null) => void;
+  incoming?: { file: File; n: number } | null;
+}) {
   const [pending, setPending] = useState<Pending | null>(null);
   const [caption, setCaption] = useState('');
   const [busy, setBusy] = useState(false);
@@ -77,6 +88,11 @@ export default function ChatAttach({ chatId, onSent, onError }: { chatId: string
       onError(e.message);
     }
   };
+
+  useEffect(() => {
+    if (incoming?.file) pick(incoming.file);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incoming?.n]);
 
   const record = async () => {
     onError(null);
