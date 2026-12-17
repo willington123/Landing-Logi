@@ -323,7 +323,7 @@ export const RECIPES: FlowRecipe[] = [
         { field: 'origin', op: 'is', value: 'shopify' },
       ],
       waitMinutes: 180,
-      actions: [{ type: 'send_template', template: '', lang: 'es', vars: ['{nombre}', '{producto}', '{total}'], textIfOpen: 'Hola {nombre} 👋 Seguimos con tu pedido {pedido} de {producto} por {total}. ¿Lo despachamos hoy? Responde *CONFIRMO* o dinos qué quieres cambiar.' }],
+      actions: [{ type: 'send_template', template: 'retoma_pedido_1', lang: 'es', vars: ['{nombre}', '{producto}', '{total}'], textIfOpen: 'Hola {nombre} 👋 Seguimos con tu pedido {pedido} de {producto} por {total}. ¿Lo despachamos hoy? Responde *CONFIRMO* o dinos qué quieres cambiar.' }],
     },
   },
   {
@@ -339,7 +339,7 @@ export const RECIPES: FlowRecipe[] = [
         { field: 'origin', op: 'is', value: 'shopify' },
       ],
       waitMinutes: 720,
-      actions: [{ type: 'send_template', template: '', lang: 'es', vars: ['{nombre}', '{producto}', '{total}'], textIfOpen: 'Hola {nombre}, tu pedido {pedido} sigue apartado 📦 Solo falta tu confirmación para enviarlo. ¿Lo despachamos? Responde *CONFIRMO*.' }],
+      actions: [{ type: 'send_template', template: 'retoma_pedido_2', lang: 'es', vars: ['{nombre}', '{producto}', '{total}'], textIfOpen: 'Hola {nombre}, tu pedido {pedido} sigue apartado 📦 Solo falta tu confirmación para enviarlo. ¿Lo despachamos? Responde *CONFIRMO*.' }],
     },
   },
   {
@@ -355,7 +355,7 @@ export const RECIPES: FlowRecipe[] = [
         { field: 'origin', op: 'is', value: 'shopify' },
       ],
       waitMinutes: 1380,
-      actions: [{ type: 'send_template', template: '', lang: 'es', vars: ['{nombre}', '{producto}', '{total}'], textIfOpen: '{nombre}, es el último aviso: si no confirmamos tu pedido {pedido} hoy, se libera. ¿Te lo enviamos? Responde *CONFIRMO* 🙌' }],
+      actions: [{ type: 'send_template', template: 'retoma_pedido_3', lang: 'es', vars: ['{nombre}', '{producto}', '{total}'], textIfOpen: '{nombre}, es el último aviso: si no confirmamos tu pedido {pedido} hoy, se libera. ¿Te lo enviamos? Responde *CONFIRMO* 🙌' }],
     },
   },
   {
