@@ -303,7 +303,7 @@ export interface OrderItem {
   whatsapp?: { ok: boolean; to?: string; messageId?: string; error?: string; at: string }; // confirmation template result
   waFallbackAt?: string | null; // when to send the template if the customer hasn't written (mode "customer writes first")
   dropi?: { orderId?: number | string | null; sentAt?: string; error?: string | null; at?: string; sending?: string; exportedAt?: string }; // order sent to Dropi
-  document?: string; // cédula of who receives (Pregona needs it)
+  document?: string; // cédula of who receives (optional; sent to Pregona when present)
   neighborhood?: string; // barrio, when typed apart from the address
   pregona?: { idExterno?: string; id?: string | null; estado?: string; repetida?: boolean; problemas?: string[]; sentAt?: string; error?: string | null; at?: string; sending?: string; storeId?: number; cancel?: { at: string; cancelled: boolean; reason?: string | null } }; // order sent to Pregona
   hoko?: { orderId?: number | string | null; sentAt?: string; error?: string | null; at?: string; sending?: string; courier?: string | null; guide?: string | null; guideState?: number | null; guideStateName?: string | null; updatedAt?: string }; // order sent to Hoko

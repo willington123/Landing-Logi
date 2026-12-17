@@ -332,7 +332,7 @@ const SECTIONS: Section[] = [
     check: ['En el pedido aparece «En Pregona · SEC-… · aprobada».'],
     problems: [
       ['FRENADA', 'Pregona dice el motivo en el pedido (ciudad, dirección, celular repetido…). Corrige el dato y toca «Reenviar corregido».'],
-      ['Falta la cédula o el barrio', 'Escríbelos en las casillas del pedido y toca «Enviar a Pregona».'],
+      ['Falta el barrio', 'Escríbelo en la casilla del pedido y toca «Enviar a Pregona». La cédula es opcional.'],
       ['La llave no es válida', 'Desconecta y pega la llave otra vez; si sigue, pide una nueva a Pregona.'],
     ],
   },
