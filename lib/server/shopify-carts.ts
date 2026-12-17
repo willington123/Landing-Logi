@@ -18,8 +18,13 @@ export interface ShopifySettings {
   enabled: boolean;
   secret: string; // Shopify's webhook signing key (Notificaciones → Webhooks)
   delayMinutes: number; // wait before writing (the customer may still be buying)
+  // Orders: each new Shopify order ("Creación de pedido") becomes an order in Konnexa (lib/server/shopify-orders.ts).
+  importOrders?: boolean;
+  onlyCod?: boolean; // skip orders already paid online (default true)
+  confirmOrders?: boolean; // send a WhatsApp confirmation template to each one
+  confirmTemplate?: { name: string; lang: string } | null; // null = the store's confirmation template
 }
-export const DEFAULT_SHOPIFY: ShopifySettings = { enabled: false, secret: '', delayMinutes: 2 };
+export const DEFAULT_SHOPIFY: ShopifySettings = { enabled: false, secret: '', delayMinutes: 2, importOrders: false, onlyCod: true, confirmOrders: true, confirmTemplate: null };
 // Minutes to wait before writing.
 export const CART_DELAYS = [2, 5, 10, 15, 30, 60, 120, 240, 720];
 
@@ -100,7 +105,7 @@ export function validShopifySignature(raw: string, header: string | null, secret
 const clean = (v: unknown, max = 160) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const money = (v: unknown) => Math.round(Number(v) || 0);
 
-function phoneOf(c: any): string {
+export function phoneOf(c: any): string {
   const raw = c?.phone || c?.shipping_address?.phone || c?.billing_address?.phone || c?.customer?.phone || c?.sms_marketing_phone || '';
   const country = /mex/i.test(c?.shipping_address?.country || '') ? 'México' : 'Colombia';
   const d = normalizePhone(String(raw), country);
@@ -109,7 +114,7 @@ function phoneOf(c: any): string {
 
 
 // Cities that forms leave as placeholders ("Toca Para Seleccionar", "-", "S", "Ciudad").
-function cleanCity(v: unknown): string {
+export function cleanCity(v: unknown): string {
   const c = clean(v, 80);
   if (/^(toca para seleccionar|selecciona.*|ciudad|municipio|-+|\.+|.)$/i.test(c)) return '';
   // "VILLAVICENCIO" → "Villavicencio" (all caps only; "Bogotá D.C." stays).
@@ -196,6 +201,11 @@ export async function handleShopifyEvent(topic: string, body: any): Promise<{ ke
       }
     }
     await saveCarts(all);
+    // Bring the order to Konnexa (and confirm it by WhatsApp) when the store turned it on.
+    if (/^orders\/create/.test(topic)) {
+      const r = await (await import('@/lib/server/shopify-orders')).importShopifyOrder(body);
+      if (r) return r;
+    }
     return { kept: false, why: 'Pedido: si tenía carrito pendiente, quedó como comprado.' };
   }
   // Releasit's abandoned forms arrive as draft orders.
