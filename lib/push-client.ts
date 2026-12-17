@@ -47,13 +47,8 @@ export async function pushState(): Promise<PushState> {
   }
 }
 
-export async function enablePush(mode: PushMode = 'all', orders = true): Promise<PushState> {
-  const no = supported();
-  if (no) return { status: no, mode };
-  const perm = await Notification.requestPermission();
-  if (perm !== 'granted') return { status: perm === 'denied' ? 'blocked' : 'off', mode };
+async function subscribe(publicKey: string): Promise<PushSubscription> {
   const reg = await registration();
-  const { publicKey } = await api('GET');
   let sub = await reg.pushManager.getSubscription();
   // A subscription made with another key can't be used: start again.
   const sameKey = sub?.options?.applicationServerKey && btoa(Array.from(new Uint8Array(sub.options.applicationServerKey), (b) => String.fromCharCode(b)).join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') === publicKey;
@@ -61,7 +56,37 @@ export async function enablePush(mode: PushMode = 'all', orders = true): Promise
     await sub.unsubscribe().catch(() => {});
     sub = null;
   }
-  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) });
+  return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) });
+}
+
+// The browser's own push errors are in English and technical: say what to do instead.
+function pushErrorText(e: any): string {
+  const m = String(e?.message || e || '');
+  if (/registration failed|push service|public key|AbortError/i.test(m) || e?.name === 'AbortError')
+    return 'Este navegador no pudo conectarse a su servicio de avisos. Prueba con Google Chrome o Microsoft Edge actualizados (en Brave: Configuración → Privacidad → activa «Usar los servicios de Google para mensajes push»). Si sigue igual, borra los datos del sitio (candado de la barra de direcciones → Configuración del sitio → Borrar datos) y vuelve a activar.';
+  if (/permission|denied|NotAllowed/i.test(m)) return 'El navegador no dio permiso para los avisos. Actívalos en el candado de la barra de direcciones → Notificaciones.';
+  return m || 'No se pudieron activar los avisos.';
+}
+
+export async function enablePush(mode: PushMode = 'all', orders = true): Promise<PushState> {
+  const no = supported();
+  if (no) return { status: no, mode };
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') return { status: perm === 'denied' ? 'blocked' : 'off', mode };
+  const { publicKey } = await api('GET');
+  let sub: PushSubscription;
+  try {
+    sub = await subscribe(publicKey);
+  } catch {
+    // The browser kept a broken subscription ("could not retrieve the public key"): drop the service worker,
+    // which forgets it, and try once more from scratch.
+    try {
+      await (await navigator.serviceWorker.getRegistration('/'))?.unregister();
+      sub = await subscribe(publicKey);
+    } catch (e: any) {
+      throw new Error(pushErrorText(e));
+    }
+  }
   await api('POST', { subscription: sub.toJSON(), mode, orders });
   return { status: 'on', mode, orders };
 }
