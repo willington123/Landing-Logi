@@ -28,6 +28,16 @@ export async function saveProduct(p: CatalogProduct): Promise<CatalogProduct> {
   return next;
 }
 
+// Adds several products in one write (e.g. brought from Pregona). Stops at the limit.
+export async function addProducts(list: CatalogProduct[]): Promise<CatalogProduct[]> {
+  const items = await getProducts();
+  const room = Math.max(0, MAX_PRODUCTS - items.length);
+  if (!room && list.length) throw Object.assign(new Error(`Ya tienes ${MAX_PRODUCTS} productos, el máximo.`), { userFacing: true });
+  const added = list.slice(0, room);
+  await write([...added, ...items]);
+  return added;
+}
+
 export async function deleteProduct(id: string) {
   await write((await getProducts()).filter((x) => x.id !== id));
 }

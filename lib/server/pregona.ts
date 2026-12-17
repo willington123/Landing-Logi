@@ -203,6 +203,10 @@ export async function cancelSale(cfg: PregonaCfg, idExterno: string, storeId: nu
   return { cancelled: d.cancelada === true, reason: reason ? String(reason).slice(0, 300) : null, missing };
 }
 
+// A readable name for a Pregona product: "Camiseta · M" (long numeric "sizes" are variant codes, left out).
+export const pregonaProductName = (p: { name: string; size?: string | null }) =>
+  p.size && !/^\d{5,}$/.test(p.size.trim()) ? `${p.name} · ${p.size.trim()}`.slice(0, 80) : p.name.slice(0, 80);
+
 // ---------- Pregona's Excel (Tiendas y Productos) ----------
 
 const head = (v: Cell) => plain(String(v ?? '')).replace(/[^A-Z0-9 ]/g, '').trim();

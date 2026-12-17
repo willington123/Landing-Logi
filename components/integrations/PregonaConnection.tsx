@@ -3,6 +3,7 @@
 // Integraciones → Pregona: the private key Pregona gives, when orders go on their own, Pregona's Excel of stores and
 // products, and each Konnexa product linked to its product (and size) in Pregona.
 import React, { useEffect, useMemo, useState } from 'react';
+import PregonaBulk from '@/components/integrations/PregonaBulk';
 import { CheckCircle2, FileSpreadsheet, Link2, Loader2, Search, Send, X } from 'lucide-react';
 
 interface Link {
@@ -190,6 +191,7 @@ export default function PregonaConnection() {
             <p className="text-[12px] text-slate-500">
               Cada producto de Konnexa se envía con su <b>ID Pregona</b> (cada talla tiene su propio ID) y su <b>tienda</b>. Las unidades de la oferta pasan como cantidad y el total del pedido como valor.
             </p>
+            {info.canManage && info.catalog && <PregonaBulk catalog={info.catalog} products={info.products} onDone={(msg) => (setNote(msg), load())} />}
             {!info.products.length && <p className="text-[13px] text-slate-500">Aún no tienes landings ni productos.</p>}
             <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
               {info.products.map((p) => (
