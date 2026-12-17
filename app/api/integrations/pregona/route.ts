@@ -1,8 +1,8 @@
 import { NextRequest } from 'next/server';
 import { seal, storedIntegrations, updateIntegrations } from '@/lib/server/integrations';
 import { Forbidden, requireManager } from '@/lib/server/integrations-api';
-import { PregonaError, checkPregonaKey, parseCatalog, type PregonaAuto, type PregonaCatalog, type PregonaLink } from '@/lib/server/pregona';
-import { db, listLandings } from '@/lib/server/db';
+import { PregonaError, checkPregonaKey, pregonaLinkFor, parseCatalog, type PregonaAuto, type PregonaCatalog, type PregonaLink } from '@/lib/server/pregona';
+import { db, listLandings, listOrders } from '@/lib/server/db';
 import { getProducts } from '@/lib/server/products';
 import { currentOrgId, currentRole } from '@/lib/server/tenant';
 import { fail, failFrom, ok } from '@/lib/server/http';
@@ -31,13 +31,23 @@ export async function GET() {
     const role = await currentRole();
     const canManage = role === 'owner' || role === 'admin';
     const s = (await storedIntegrations(orgId)).pregona;
-    const [landings, products, catalog] = await Promise.all([listLandings().catch(() => []), getProducts().catch(() => []), canManage ? readCatalog().catch(() => null) : null]);
+    const [landings, products, catalog, orders] = await Promise.all([
+      listLandings().catch(() => []),
+      getProducts().catch(() => []),
+      canManage ? readCatalog().catch(() => null) : null,
+      s?.key && canManage ? listOrders(300).catch(() => []) : [],
+    ]);
+    // Product names of recent orders that Pregona wouldn't know (Shopify orders, unlinked products): rule ideas.
+    const cfg = { links: s?.links || {}, rules: s?.rules || [] };
+    const unmatched = Array.from(new Set(orders.filter((o) => o.status !== 'cancelled' && o.productName && !pregonaLinkFor(cfg, o)).map((o) => o.productName.trim()))).slice(0, 15);
     return ok({
       canManage,
       connected: Boolean(s?.key),
       fuente: s?.fuente || null,
       autoSend: s?.autoSend || 'off',
       catalog,
+      rules: s?.rules || [],
+      unmatched,
       products: [
         ...landings.map((l) => ({ id: l.id, name: l.productName || l.title, image: l.mainImage || null, kind: 'landing', link: s?.links?.[l.id] || null })),
         ...products.map((p) => ({ id: p.id, name: p.name, image: p.image || null, kind: 'product', link: s?.links?.[p.id] || null })),
@@ -79,7 +89,14 @@ export async function PUT(req: NextRequest) {
       }));
       return ok();
     }
-    const cur = await updateIntegrations((s) => (s.pregona ? { ...s, pregona: { ...s.pregona, ...(fuente ? { fuente } : {}), ...(autoSend ? { autoSend } : {}) } } : s));
+    // Name rules, all at once: { rules: [{ match, link }] }.
+    const rules = Array.isArray(b.rules)
+      ? (b.rules as any[])
+          .slice(0, 100)
+          .map((r) => ({ match: String(r?.match || '').replace(/\s+/g, ' ').trim().slice(0, 80), link: cleanLink(r?.link) }))
+          .filter((r): r is { match: string; link: PregonaLink } => r.match.length >= 2 && Boolean(r.link))
+      : undefined;
+    const cur = await updateIntegrations((s) => (s.pregona ? { ...s, pregona: { ...s.pregona, ...(fuente ? { fuente } : {}), ...(autoSend ? { autoSend } : {}), ...(rules ? { rules } : {}) } } : s));
     if (!cur.pregona) return fail('Conecta Pregona primero.', 400);
     return ok();
   } catch (e) {

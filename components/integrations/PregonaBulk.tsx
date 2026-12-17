@@ -6,6 +6,7 @@
 // - "Vincular automáticamente": products that already exist in Konnexa are matched to Pregona's by name.
 import React, { useMemo, useState } from 'react';
 import { CheckCircle2, Download, Loader2, Wand2 } from 'lucide-react';
+import { groupByStock } from '@/lib/pregona-catalog';
 
 interface Link {
   storeId: number;
@@ -33,7 +34,7 @@ const plain = (s: string) =>
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
 const words = (s: string) => plain(s).split(' ').filter((w) => w.length >= 3);
-const sizeLabel = (size: string) => (size && !/^\d{5,}$/.test(size.trim()) ? size.trim() : '');
+import { sizeLabel } from '@/lib/pregona-catalog';
 const cop = (n: number) => `$${n.toLocaleString('es-CO')}`;
 
 // 3 = same name, 2 = every word of one is in the other. Lower isn't suggested.
@@ -61,11 +62,17 @@ export default function PregonaBulk({ catalog, products, onDone }: { catalog: Ca
   const [error, setError] = useState<string | null>(null);
 
   const stores = useMemo(() => new Map(catalog.stores.map((s) => [s.id, s])), [catalog]);
+  // Same store + stock = the same item in the warehouse: shown (and brought) once.
+  const groups = useMemo(() => groupByStock(catalog.products), [catalog]);
   const apiStores = useMemo(
     () => catalog.stores.filter((s) => s.api && catalog.products.some((p) => p.storeId === s.id)).sort((a, b) => `${a.client} ${a.name}`.localeCompare(`${b.client} ${b.name}`)),
     [catalog],
   );
-  const linkedKeys = useMemo(() => new Set(products.filter((p) => p.link).map((p) => `${p.link!.storeId}:${p.link!.productId}`)), [products]);
+  const linkedKeys = useMemo(() => {
+    const ids = new Set(products.filter((p) => p.link).map((p) => `${p.link!.storeId}:${p.link!.productId}`));
+    // A group counts as already in Konnexa when any of its IDs is linked.
+    return new Set(groups.filter((g) => g.ids.some((id) => ids.has(`${g.storeId}:${id}`))).map((g) => `${g.storeId}:${g.id}`));
+  }, [products, groups]);
 
   // ---- bring several ----
   const [storeId, setStoreId] = useState<number>(0);
@@ -74,8 +81,8 @@ export default function PregonaBulk({ catalog, products, onDone }: { catalog: Ca
   const [same, setSame] = useState('');
   const list = useMemo(() => {
     const ws = plain(q).split(' ').filter(Boolean);
-    return catalog.products.filter((p) => p.storeId === storeId && (!ws.length || ws.every((w) => plain(`${p.name} ${p.size} ${p.id}`).includes(w))));
-  }, [catalog, storeId, q]);
+    return groups.filter((p) => p.storeId === storeId && (!ws.length || ws.every((w) => plain(`${p.name} ${p.aka.join(' ')} ${p.size} ${p.ids.join(' ')}`).includes(w))));
+  }, [groups, storeId, q]);
   const key = (p: CatProduct) => `${p.storeId}:${p.id}`;
   const pickedList = Object.keys(picked);
   const price = (t: string) => Number(t.replace(/\D/g, '')) || 0;
@@ -112,9 +119,9 @@ export default function PregonaBulk({ catalog, products, onDone }: { catalog: Ca
       products
         .filter((p) => !p.link)
         .map((p) => {
-          const cands = catalog.products
+          const cands = groups
             .filter((c) => stores.get(c.storeId)?.api !== false)
-            .map((c) => ({ c, s: score(p.name, c.name) }))
+            .map((c) => ({ c, s: Math.max(score(p.name, c.name), ...c.aka.map((a) => score(p.name, a))) }))
             .filter((x) => x.s >= 2)
             .sort((a, b) => b.s - a.s)
             .slice(0, 8)
@@ -122,7 +129,7 @@ export default function PregonaBulk({ catalog, products, onDone }: { catalog: Ca
           return { p, cands };
         })
         .filter((x) => x.cands.length),
-    [products, catalog, stores],
+    [products, groups, stores],
   );
   const [choice, setChoice] = useState<Record<string, string>>({}); // konnexa id → "store:id" | ''
   const chosen = (id: string, cands: CatProduct[]) => (id in choice ? choice[id] : key(cands[0]));
@@ -134,7 +141,7 @@ export default function PregonaBulk({ catalog, products, onDone }: { catalog: Ca
         .map(({ p, cands }) => ({ p, k: chosen(p.id, cands) }))
         .filter((x) => x.k)
         .map(({ p, k }) => {
-          const c = catalog.products.find((x) => key(x) === k)!;
+          const c = groups.find((x) => key(x) === k)!;
           return { productId: p.id, link: { storeId: c.storeId, storeName: stores.get(c.storeId)?.name || '', productId: c.id, name: c.name, size: c.size || null } };
         });
       const d = await send('/api/integrations/pregona', 'PATCH', { links });
@@ -206,6 +213,7 @@ export default function PregonaBulk({ catalog, products, onDone }: { catalog: Ca
                           <b className="text-slate-900">{p.name}</b>
                           {sizeLabel(p.size) && <span className="text-slate-600"> · {sizeLabel(p.size)}</span>}
                           <span className="block text-slate-500">ID Pregona {p.id}{done ? ' · ya está en Konnexa' : ''}</span>
+                          {p.aka.length > 0 && <span className="block text-[11.5px] text-slate-500">Mismo producto: {p.aka.slice(0, 3).join(', ')}{p.aka.length > 3 ? '…' : ''}</span>}
                         </span>
                       </label>
                       {on && (

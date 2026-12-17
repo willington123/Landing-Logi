@@ -332,7 +332,7 @@ const SECTIONS: Section[] = [
     check: ['En el pedido aparece «En Pregona · SEC-… · aprobada».'],
     problems: [
       ['FRENADA', 'Pregona dice el motivo en el pedido (ciudad, dirección, celular repetido…). Corrige el dato y toca «Reenviar corregido».'],
-      ['Falta el barrio', 'Escríbelo en la casilla del pedido y toca «Enviar a Pregona». La cédula es opcional.'],
+      ['«Decir qué producto de Pregona es…»', 'El pedido (por ejemplo de Shopify) no tiene producto vinculado. Crea una regla por nombre en la tarjeta: «si dice horse boost → este producto».'],
       ['La llave no es válida', 'Desconecta y pega la llave otra vez; si sigue, pide una nueva a Pregona.'],
     ],
   },

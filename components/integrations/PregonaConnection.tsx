@@ -4,6 +4,8 @@
 // products, and each Konnexa product linked to its product (and size) in Pregona.
 import React, { useEffect, useMemo, useState } from 'react';
 import PregonaBulk from '@/components/integrations/PregonaBulk';
+import PregonaRules from '@/components/integrations/PregonaRules';
+import { groupByStock, sizeLabel } from '@/lib/pregona-catalog';
 import { CheckCircle2, FileSpreadsheet, Link2, Loader2, Search, Send, X } from 'lucide-react';
 
 interface Link {
@@ -26,6 +28,8 @@ interface Info {
   autoSend: 'off' | 'created' | 'confirmed';
   catalog: Catalog | null;
   products: { id: string; name: string; image: string | null; kind: 'landing' | 'product'; link: Link | null }[];
+  rules: { match: string; link: Link }[];
+  unmatched: string[];
 }
 
 async function call<T = any>(url: string, init?: RequestInit): Promise<T> {
@@ -85,10 +89,10 @@ export default function PregonaConnection() {
   const matches = useMemo(() => {
     const words = plain(q).split(/\s+/).filter(Boolean);
     if (!info?.catalog || !words.length) return [];
-    return info.catalog.products
+    return groupByStock(info.catalog.products)
       .filter((p) => {
         const s = stores.get(p.storeId);
-        const hay = plain(`${p.name} ${p.size} ${p.id} ${p.stockId} ${s?.name || ''} ${s?.client || ''} ${p.storeId}`);
+        const hay = plain(`${p.name} ${p.aka.join(' ')} ${p.size} ${p.ids.join(' ')} ${p.stockId} ${s?.name || ''} ${s?.client || ''} ${p.storeId}`);
         return words.every((w) => hay.includes(w));
       })
       .slice(0, 40);
@@ -241,12 +245,13 @@ export default function PregonaConnection() {
                                   className="w-full text-left rounded-lg bg-white border border-slate-200 hover:border-slate-400 p-2 text-[12.5px] disabled:opacity-50 disabled:hover:border-slate-200"
                                 >
                                   <b>{m.name}</b>
-                                  {m.size ? <span className="text-slate-600"> · talla {m.size}</span> : null}
+                                  {sizeLabel(m.size) ? <span className="text-slate-600"> · talla {sizeLabel(m.size)}</span> : null}
                                   <span className="block text-slate-500">
                                     {s?.name || `Tienda ${m.storeId}`}
                                     {s?.client ? ` (${s.client})` : ''} · ID Pregona {m.id}
                                     {off && <span className="text-red-600"> · esta tienda aún no recibe ventas por API</span>}
                                   </span>
+                                  {m.aka.length > 0 && <span className="block text-[11.5px] text-slate-500">Mismo producto en bodega: {m.aka.slice(0, 4).join(', ')}{m.aka.length > 4 ? '…' : ''}</span>}
                                 </button>
                               );
                             })}
@@ -277,10 +282,12 @@ export default function PregonaConnection() {
             </div>
           </div>
 
+          <PregonaRules rules={info.rules || []} unmatched={info.unmatched || []} catalog={info.catalog} canManage={info.canManage} onSaved={(msg) => (setNote(msg), load())} />
+
           <div className="rounded-xl bg-amber-50/70 border border-amber-100 p-3 text-[12.5px] text-amber-900 space-y-1">
             <b>Antes de vender de verdad</b>
             <p>1. Pregona pide hacer pruebas juntos: avísales, envía uno o dos pedidos de prueba y luego cancélalos.</p>
-            <p>2. Pregona necesita el <b>barrio</b> de quien recibe (la cédula es opcional). Si un pedido no tiene barrio, en el pedido aparece la casilla para escribirlo y enviar.</p>
+            <p>2. Los datos del cliente viajan solos desde Konnexa: nombre, celular, ciudad, dirección y barrio (sale de la dirección; si no tiene, va la ciudad). La cédula solo se envía si el pedido la tiene.</p>
           </div>
         </>
       )}

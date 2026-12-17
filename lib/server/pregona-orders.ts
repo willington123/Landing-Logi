@@ -1,7 +1,7 @@
 // Sending Konnexa orders to Pregona (on their own when the store turned it on, or with the button in the order),
 // and cancelling them there when the order is cancelled in Konnexa.
 import { db, patchOrderData } from '@/lib/server/db';
-import { PregonaError, buildSale, cancelSale, postSale, pregonaConfig, pregonaExternalId, pregonaMissing } from '@/lib/server/pregona';
+import { PregonaError, buildSale, cancelSale, postSale, pregonaConfig, pregonaExternalId, pregonaLinkFor, pregonaMissing } from '@/lib/server/pregona';
 import type { OrderItem } from '@/lib/types';
 
 const CONFIRMED = new Set(['confirmed_by_voice', 'shipped', 'delivered']);
@@ -35,7 +35,7 @@ export async function sendOrderToPregona(orderId: string, fix: { document?: stri
   if (prev?.estado === 'APROBADA') return { ok: true, state: prev, already: true };
   if (prev?.sending && Date.now() - new Date(prev.sending).getTime() < 90_000) return { ok: false, error: 'Este pedido se está enviando a Pregona. Espera un momento.' };
   if (order.status === 'cancelled') return { ok: false, error: 'El pedido está cancelado.' };
-  const link = order.landingPageId ? cfg.links[order.landingPageId] : undefined;
+  const link = pregonaLinkFor(cfg, order);
   const fail = async (error: string) => {
     const state = { ...(prev || {}), sending: undefined, error, at: new Date().toISOString() };
     await patchPregona(orderId, state);
