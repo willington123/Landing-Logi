@@ -55,6 +55,7 @@ import { SOUND_EVENT, UNREAD_REFRESH_EVENT, playMessageSound, setSoundOn, soundO
 import { chatOrgHeaders, setChatOrg, storeColor, withChatOrg } from '@/lib/inbox-stores';
 import { ago, RETAKE_AFTER_MS } from '@/lib/home';
 import { todayCo } from '@/components/ads/DateRangePicker';
+import { OriginBadge } from '@/components/orders/OriginBadge';
 
 type BotState = { paused: boolean; reason: string | null; note: string | null; at?: string | null } | null;
 type Conversation = WaConversation & {
@@ -250,7 +251,7 @@ function OrderChip({ status }: { status: string }) {
 }
 
 function StoreChip({ name, id }: { name: string; id: string }) {
-  return <span className={`inline-flex items-center max-w-[160px] px-2 py-0.5 rounded-md text-[11px] font-medium ${storeColor(id)}`}><span className="truncate">{name}</span></span>;
+  return <span title="Tienda" className={`inline-flex items-center max-w-[160px] px-2 py-0.5 rounded-md text-[11px] font-medium ${storeColor(id)}`}><span className="truncate">🏪 {name}</span></span>;
 }
 
 // Marks the searched word (accents and capitals don't matter).
@@ -1379,6 +1380,12 @@ export default function OmnichannelInbox() {
                     {multi && <StoreChip id={c.org} name={storeName(c.org)} />}
                     {isSocialChat(c.id) && <ChannelMark id={c.id} className="w-4 h-4" />}
                     {c.ad && <AdChip ad={c.ad} />}
+                    {c.order && <OriginBadge order={c.order} />}
+                    {c.order && c.order.productName && (
+                      <span title="Producto del pedido" className="inline-flex items-center max-w-[150px] px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700">
+                        <span className="truncate">📦 {c.order.productName}</span>
+                      </span>
+                    )}
                     {c.order && <OrderChip status={c.order.status} />}
                     {tagList.slice(0, 3).map((t) => (
                       <TagChip key={t.id} tag={t} small />
