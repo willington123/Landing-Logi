@@ -3,7 +3,7 @@
 // Notices on this device with Konnexa closed (Web Push). The browser gives a subscription; the server keeps it
 // for the person signed in.
 export type PushMode = 'all' | 'handoff';
-export type PushState = { status: 'unsupported' | 'ios-install' | 'blocked' | 'off' | 'on'; mode: PushMode };
+export type PushState = { status: 'unsupported' | 'ios-install' | 'blocked' | 'off' | 'on'; mode: PushMode; orders?: boolean };
 
 const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
 const standalone = () => window.matchMedia?.('(display-mode: standalone)').matches || (navigator as any).standalone === true;
@@ -39,15 +39,15 @@ export async function pushState(): Promise<PushState> {
     // Signed in as someone else on this device, or the server lost it: register it again quietly.
     if (!d.subscribed && Notification.permission === 'granted') {
       await api('POST', { subscription: sub.toJSON(), mode: 'all' });
-      return { status: 'on', mode: 'all' };
+      return { status: 'on', mode: 'all', orders: true };
     }
-    return { status: d.subscribed ? 'on' : 'off', mode: d.mode === 'handoff' ? 'handoff' : 'all' };
+    return { status: d.subscribed ? 'on' : 'off', mode: d.mode === 'handoff' ? 'handoff' : 'all', orders: d.orders !== false };
   } catch {
     return { status: 'off', mode: 'all' };
   }
 }
 
-export async function enablePush(mode: PushMode = 'all'): Promise<PushState> {
+export async function enablePush(mode: PushMode = 'all', orders = true): Promise<PushState> {
   const no = supported();
   if (no) return { status: no, mode };
   const perm = await Notification.requestPermission();
@@ -62,8 +62,8 @@ export async function enablePush(mode: PushMode = 'all'): Promise<PushState> {
     sub = null;
   }
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) });
-  await api('POST', { subscription: sub.toJSON(), mode });
-  return { status: 'on', mode };
+  await api('POST', { subscription: sub.toJSON(), mode, orders });
+  return { status: 'on', mode, orders };
 }
 
 export async function disablePush(): Promise<PushState> {
@@ -75,4 +75,11 @@ export async function disablePush(): Promise<PushState> {
     }
   } catch {}
   return { status: 'off', mode: 'all' };
+}
+
+// "Probar aviso": the server sends a sample order notice to this person's devices.
+export async function testPush(): Promise<void> {
+  const res = await fetch('/api/push/test', { method: 'POST', cache: 'no-store' });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok || !d.success) throw new Error(d.error || `HTTP ${res.status}`);
 }

@@ -163,7 +163,7 @@ export async function handleInbound(m: InboundMessage) {
     if (!byBot) {
       await fallback();
       // Nobody but a person will answer this one: tell them on their phone.
-      await (await import('@/lib/server/push')).pushToStore({ kind: 'message', chatId: msg.from, title: msg.profileName || 'Nuevo mensaje', body: msg.text || 'Te envió un archivo.' });
+      await (await import('@/lib/server/push')).pushToStore({ kind: 'message', chatId: msg.from, title: `💬 ${msg.profileName || 'Un cliente'} te escribió`, body: msg.text || 'Te envió un archivo.' });
     }
     // The store's own flows ("un cliente escribe una palabra clave"), after the reply.
     if (msg.text) await (await import('@/lib/server/flows')).emitFlowEvent({ type: 'message', phone: msg.from, text: msg.text, name: msg.profileName });

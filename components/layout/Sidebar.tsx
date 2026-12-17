@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import LiveAlerts from '@/components/layout/LiveAlerts';
 import { isCloud, pullFromCloud, CLOUD_SYNC_EVENT, clearLocalData, ensureLocalOrg } from '@/lib/cloud';
 import { logiStore } from '@/lib/store';
 import { UNREAD_REFRESH_EVENT, playHandoffSound, playMessageSound, showNotice, soundOn } from '@/lib/notify';
@@ -262,6 +263,7 @@ export default function Sidebar({ onOpenWizard }: { onOpenWizard?: () => void })
 
   return (
     <>
+      <LiveAlerts />
       {open && (
         <div className="lg:hidden fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-[2px]" onClick={() => setOpen(false)} />
       )}

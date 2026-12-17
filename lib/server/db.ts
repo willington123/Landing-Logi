@@ -253,6 +253,8 @@ export async function createOrder(order: OrderItem) {
   if (order.status === 'confirmed_by_voice') await flows.emitFlowEvent({ type: 'order_status', order, from: 'new' });
   await (await import('@/lib/server/dropi-orders')).autoSendToDropi(order);
   await (await import('@/lib/server/hoko-orders')).autoSendToHoko(order);
+  // "💰 ¡Nuevo pedido!" on the team's phones (never throws, waits at most 4 s).
+  await (await import('@/lib/server/push')).pushNewOrder(order as any).catch(() => 0);
   return order;
 }
 
