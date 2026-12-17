@@ -79,6 +79,7 @@ export async function setOrderCallState(id: string, status: OrderStatus, opts: {
   await (await import('@/lib/server/flows')).emitFlowEvent({ type: 'order_status', order: data, from });
   await (await import('@/lib/server/dropi-orders')).autoSendToDropi(data, from);
   await (await import('@/lib/server/hoko-orders')).autoSendToHoko(data, from);
+  await (await import('@/lib/server/pregona-orders')).autoPregona(data, from);
 }
 
 export async function scheduleOrderCall(id: string, at: string) {

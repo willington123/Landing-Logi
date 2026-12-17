@@ -44,7 +44,7 @@ import {
 
 // ---------- data ----------
 
-type AppId = 'konnexa' | 'meta' | 'whatsapp' | 'tiktok' | 'shopify' | 'anthropic' | 'dropi' | 'hoko' | 'vapi' | 'phone';
+type AppId = 'konnexa' | 'meta' | 'whatsapp' | 'tiktok' | 'shopify' | 'anthropic' | 'dropi' | 'hoko' | 'pregona' | 'vapi' | 'phone';
 
 const APPS: Record<AppId, { name: string; bar: string }> = {
   konnexa: { name: 'Konnexa', bar: 'bg-brand-navy' },
@@ -55,6 +55,7 @@ const APPS: Record<AppId, { name: string; bar: string }> = {
   anthropic: { name: 'Consola de Anthropic', bar: 'bg-[#C96442]' },
   dropi: { name: 'Dropi', bar: 'bg-orange-500' },
   hoko: { name: 'Hoko', bar: 'bg-violet-600' },
+  pregona: { name: 'Pregona', bar: 'bg-indigo-600' },
   vapi: { name: 'Vapi', bar: 'bg-teal-600' },
   phone: { name: 'Tu celular', bar: 'bg-slate-700' },
 };
@@ -308,6 +309,32 @@ const SECTIONS: Section[] = [
     ],
     check: ['Los pedidos enviados reciben su número de guía y cambian de estado solos.'],
     problems: [['No cambian de estado', 'Falta el webhook en Hoko, o se pegó incompleto (debe terminar con ?k=…).']],
+  },
+  {
+    id: 'pregona',
+    title: 'Pregona',
+    short: 'Pregona',
+    what: 'Pasa tus pedidos a Pregona como una venta digitada a mano: Pregona la aprueba y sale con guía.',
+    time: '10 minutos',
+    flow: [
+      { icon: CheckCircle2, label: 'Pedido en Konnexa' },
+      { icon: Store, label: 'Pregona lo aprueba' },
+      { icon: Truck, label: 'Sale con guía' },
+    ],
+    need: ['La llave que te da Pregona por un medio privado (nunca por chat).', 'El Excel de Pregona «Tiendas y productos».'],
+    steps: [
+      { text: <>En Konnexa → <b>Integraciones → Envíos → Pregona</b>, pega la <b>llave</b> y revisa la <b>fuente</b> (el nombre de tu página en el manual de Pregona). Toca <b>Conectar</b>.</>, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'Llave de Pregona', value: 'xxxxxxxxxxxx', secret: true }, { label: 'Fuente', value: 'SECRET_PREGONA_ALL' }], button: 'Conectar' } },
+      { text: <>Elige cuándo pasa cada pedido: <b>cuando queda confirmado</b> (recomendado), apenas entra, o con el botón.</>, ui: { kind: 'choice', app: 'konnexa', options: ['Cuando el pedido queda confirmado', 'Apenas entra el pedido', 'Yo los envío con el botón'], pick: 0 } },
+      { text: <>Toca <b>Subir Excel</b> y elige el Excel de tiendas y productos que te mandó Pregona.</>, ui: { kind: 'tap', app: 'konnexa', label: 'Subir Excel' } },
+      { text: <>En cada producto toca <b>Vincular</b>, busca su nombre y elige la talla y la tienda correctas.</>, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'Busca por producto, talla, tienda o ID', value: 'Horse Boost' }], button: 'Vincular' } },
+      { text: <>Avisa a Pregona y haz uno o dos <b>pedidos de prueba</b> con ellos; luego cancélalos en Konnexa (también se cancelan en Pregona).</>, ui: { kind: 'status', app: 'pregona', text: 'SEC-… · APROBADA' } },
+    ],
+    check: ['En el pedido aparece «En Pregona · SEC-… · aprobada».'],
+    problems: [
+      ['FRENADA', 'Pregona dice el motivo en el pedido (ciudad, dirección, celular repetido…). Corrige el dato y toca «Reenviar corregido».'],
+      ['Falta la cédula o el barrio', 'Escríbelos en las casillas del pedido y toca «Enviar a Pregona».'],
+      ['La llave no es válida', 'Desconecta y pega la llave otra vez; si sigue, pide una nueva a Pregona.'],
+    ],
   },
   {
     id: 'vapi',
