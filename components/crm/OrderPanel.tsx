@@ -1,6 +1,7 @@
 'use client';
 
 // Linked order in the WhatsApp inbox, with quick actions (confirm, cancel, ship, deliver, fix address).
+import { OriginBadge } from '@/components/orders/OriginBadge';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import CopyForDropi from '@/components/orders/CopyForDropi';
@@ -109,7 +110,9 @@ export function OrderPanel({
   return (
     <div className="rounded-2xl border border-slate-200 p-4 space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[13px] font-semibold text-slate-900">{order.orderNumber}</span>
+        <span className="text-[13px] font-semibold text-slate-900 inline-flex items-center gap-1.5">
+          {order.orderNumber} <OriginBadge order={order} />
+        </span>
         {chip}
       </div>
       <div className="flex gap-2 text-[13px] text-slate-700">

@@ -14,7 +14,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     await assertCanSeeChat(params.id);
     const orders = (await listOrders(1000))
       .filter((o) => samePhone(o, params.id))
-      .map((o) => ({ id: o.id, orderNumber: o.orderNumber, productName: o.productName, comboName: o.comboName, totalAmount: o.totalAmount, status: o.status, city: o.city, createdAt: o.createdAt }));
+      .map((o) => ({ id: o.id, orderNumber: o.orderNumber, productName: o.productName, comboName: o.comboName, totalAmount: o.totalAmount, status: o.status, city: o.city, createdAt: o.createdAt, source: o.source }));
     return NextResponse.json({ success: true, orders });
   } catch (e: any) {
     return NextResponse.json({ success: false, error: e.message }, { status: [401, 402, 403].includes((e as any)?.status) ? (e as any).status : 500 });

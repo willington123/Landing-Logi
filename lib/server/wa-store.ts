@@ -206,7 +206,7 @@ export async function findOrderByNumber(orderNumber: string, pendingOnly = false
 
 export type OrderSummary = Pick<
   OrderItem,
-  'id' | 'orderNumber' | 'productName' | 'comboName' | 'totalAmount' | 'status' | 'city' | 'department' | 'address' | 'customerName' | 'phone' | 'createdAt' | 'carrier' | 'trackingNumber' | 'adId' | 'adHeadline'
+  'id' | 'orderNumber' | 'productName' | 'comboName' | 'totalAmount' | 'status' | 'city' | 'department' | 'address' | 'customerName' | 'phone' | 'createdAt' | 'carrier' | 'trackingNumber' | 'adId' | 'adHeadline' | 'source'
 >;
 
 async function orderSummaries(ids: string[]): Promise<Record<string, OrderSummary>> {
@@ -233,6 +233,7 @@ async function orderSummaries(ids: string[]): Promise<Record<string, OrderSummar
       trackingNumber: o.trackingNumber || null,
       adId: o.adId || undefined,
       adHeadline: o.adHeadline || null,
+      source: o.source,
     };
   }
   return out;

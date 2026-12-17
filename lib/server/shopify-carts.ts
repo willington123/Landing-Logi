@@ -341,7 +341,7 @@ export async function cartButton(phone: string, action: 'confirm' | 'cancel', to
   const units = c.items.reduce((s, i) => s + i.qty, 0);
   const order: OrderItem = {
     id: `ord-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
-    orderNumber: `LP-${Math.floor(10000 + Math.random() * 90000)}`,
+    orderNumber: `CA-${Math.floor(10000 + Math.random() * 90000)}`, // CA = carrito abandonado (SH- = pedido de Shopify)
     landingPageId: '',
     productName: c.items.map((i) => i.title).join(' + ').slice(0, 160),
     comboName: c.items.map((i) => `${i.qty} x ${i.title}`).join(', ').slice(0, 200),
