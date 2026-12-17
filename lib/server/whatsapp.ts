@@ -95,35 +95,56 @@ export async function sendImage(to: string, link: string, caption?: string): Pro
 }
 
 // Any file by link: photo, video, audio (OGG/Opus shows as a voice note) or document. WhatsApp only.
-// A voice note goes to WhatsApp as an uploaded file (by id), not as a link: Meta often fails to fetch an OGG by
-// link ("no pudo procesar el archivo", error 131053, after the message was accepted). Falls back to the link.
-async function uploadAudio(link: string, c: WaConfig): Promise<string | null> {
+// A voice note goes to WhatsApp as an uploaded file (by id, with `voice: true`), not as a link: Meta often fails
+// to fetch an OGG by link ("no pudo procesar el archivo", error 131053, after the message was accepted).
+// The file comes as bytes when the caller has them (no second download); the upload is tried twice.
+async function uploadAudio(source: string | Buffer, c: WaConfig): Promise<{ id?: string; error?: string }> {
+  let buf: Buffer;
   try {
-    const file = await fetch(link, { signal: AbortSignal.timeout(10000), cache: 'no-store' });
-    if (!file.ok) return null;
-    const buf = await file.arrayBuffer();
-    if (!buf.byteLength || buf.byteLength > 16 * 1024 * 1024) return null;
-    const form = new FormData();
-    form.append('messaging_product', 'whatsapp');
-    form.append('type', 'audio/ogg');
-    form.append('file', new Blob([buf], { type: 'audio/ogg' }), 'nota-de-voz.ogg');
-    const res = await fetch(`${GRAPH}/${c.phoneNumberId}/media`, { method: 'POST', headers: { Authorization: `Bearer ${c.token}` }, body: form, signal: AbortSignal.timeout(15000), cache: 'no-store' });
-    const data = await res.json().catch(() => ({}));
-    return res.ok && data?.id ? String(data.id) : null;
-  } catch {
-    return null;
+    if (typeof source === 'string') {
+      const file = await fetch(source, { signal: AbortSignal.timeout(20000), cache: 'no-store' });
+      if (!file.ok) return { error: `no se pudo leer el audio (HTTP ${file.status})` };
+      buf = Buffer.from(await file.arrayBuffer());
+    } else buf = source;
+  } catch (e: any) {
+    return { error: e?.name === 'TimeoutError' ? 'el audio tardó demasiado en leerse' : e?.message || String(e) };
   }
+  if (!buf.byteLength || buf.byteLength > 16 * 1024 * 1024) return { error: 'el audio está vacío o pesa más de 16 MB' };
+  let error = '';
+  for (let i = 0; i < 2; i++) {
+    try {
+      const form = new FormData();
+      form.append('messaging_product', 'whatsapp');
+      form.append('type', 'audio/ogg');
+      form.append('file', new Blob([new Uint8Array(buf)], { type: 'audio/ogg' }), 'nota-de-voz.ogg');
+      const res = await fetch(`${GRAPH}/${c.phoneNumberId}/media`, { method: 'POST', headers: { Authorization: `Bearer ${c.token}` }, body: form, signal: AbortSignal.timeout(25000), cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.id) return { id: String(data.id) };
+      error = data?.error?.message || `HTTP ${res.status}`;
+    } catch (e: any) {
+      error = e?.name === 'TimeoutError' ? 'WhatsApp tardó demasiado en recibir el audio' : e?.message || String(e);
+    }
+  }
+  return { error };
 }
-async function sendVoice(to: string, link: string): Promise<SendResult> {
+async function sendVoice(to: string, link: string, data?: Buffer): Promise<SendResult> {
   const c = await waConfig();
   if (!c) return { ok: false, error: 'WhatsApp no está configurado' };
-  const id = /\.ogg(\?|$)/i.test(link) ? await uploadAudio(link, c) : null;
-  return send({ to, type: 'audio', audio: id ? { id } : { link } }, c);
+  if (!data && !/\.ogg(\?|$)/i.test(link)) return send({ to, type: 'audio', audio: { link } }, c);
+  const up = await uploadAudio(data || link, c);
+  if (up.id) return send({ to, type: 'audio', audio: { id: up.id, voice: true } }, c);
+  console.error('WhatsApp: no se pudo subir la nota de voz, va por enlace:', up.error);
+  return send({ to, type: 'audio', audio: { link } }, c);
 }
 
-export async function sendMedia(to: string, kind: 'image' | 'video' | 'audio' | 'document', link: string, opts: { caption?: string; filename?: string } = {}): Promise<SendResult> {
+export async function sendMedia(
+  to: string,
+  kind: 'image' | 'video' | 'audio' | 'document',
+  link: string,
+  opts: { caption?: string; filename?: string; data?: Buffer } = {},
+): Promise<SendResult> {
   if (social(to)) return { ok: false, error: 'Por ahora los archivos solo se envían por WhatsApp.' };
-  if (kind === 'audio') return sendVoice(to, link);
+  if (kind === 'audio') return sendVoice(to, link, opts.data);
   const caption = opts.caption ? { caption: opts.caption.slice(0, 1024) } : {};
   const filename = kind === 'document' && opts.filename ? { filename: opts.filename.slice(0, 120) } : {};
   return send({ to, type: kind, [kind]: { link, ...caption, ...filename } });

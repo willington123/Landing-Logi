@@ -1560,7 +1560,7 @@ export default function OmnichannelInbox() {
                         <Ticks m={m} />
                       </div>
                       {m.status === 'failed' && m.error && <p className="mt-1 text-[11px] text-red-600">No enviado: {explainWaError(m.error)}</p>}
-                      {m.status === 'failed' && active.order && !isSocialChat(active.id) && m.direction !== 'in' && (
+                      {m.status === 'failed' && active.order && !isSocialChat(active.id) && m.direction !== 'in' && !['image', 'video', 'audio', 'document'].includes(m.type) && (
                         <button onClick={openCustomerEditor} className="mt-1.5 h-7 px-2.5 rounded-lg bg-white border border-red-200 text-[11px] font-semibold text-red-700 hover:bg-red-50 inline-flex items-center gap-1">
                           <Pencil className="w-3 h-3" /> Corregir datos del cliente
                         </button>
