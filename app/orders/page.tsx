@@ -45,7 +45,16 @@ import { downloadOrdersExcel } from '@/lib/orders-export';
 import { OrderFilterBar } from '@/components/orders/OrderFilterBar';
 import OrdersBoard from '@/components/orders/OrdersBoard';
 import { BulkStatus, OrderStatusActions } from '@/components/orders/OrderStatusActions';
-import { EMPTY_FILTERS, cleanSavedFilters, dateBounds, inTab, matchesBase, type OrderFilters } from '@/lib/order-filters';
+import { EMPTY_FILTERS, cleanSavedFilters, dateBounds, inTab, matchesBase, orderOrigin, type Origin, type OrderFilters } from '@/lib/order-filters';
+import { OriginBadge } from '@/components/orders/OriginBadge';
+
+const ORIGIN_DETAIL: Record<Origin, string> = {
+  landing: 'Registrado desde landing page',
+  shopify: 'Pedido de la tienda Shopify',
+  shopify_cart: 'Carrito abandonado de Shopify recuperado por WhatsApp',
+  whatsapp_bot: 'Tomado por el asistente de WhatsApp',
+  manual: 'Creado a mano por el equipo',
+};
 
 const FILTERS_KEY = 'lp_order_filters';
 const VIEW_KEY = 'lp_orders_view';
@@ -472,7 +481,7 @@ export default function OrdersPage() {
                       {order.city} · {order.comboName}
                     </p>
                     <p className="text-[11px] font-mono text-slate-400 flex items-center gap-1.5">
-                      {order.orderNumber} {storeTag(order)} <ShipBadges order={order} />
+                      {order.orderNumber} <OriginBadge order={order} /> {storeTag(order)} <ShipBadges order={order} />
                     </p>
                     <div className="mt-2 flex items-center justify-between gap-2">
                       <div className="flex flex-col items-start">
@@ -536,6 +545,7 @@ export default function OrdersPage() {
                       <td className="py-3.5 px-3 font-mono text-[13px] text-slate-500 whitespace-nowrap">
                         {order.orderNumber}
                         <div className="mt-1 flex gap-1 font-sans">
+                          <OriginBadge order={order} />
                           {storeTag(order)}
                           <ShipBadges order={order} />
                         </div>
@@ -586,7 +596,7 @@ export default function OrdersPage() {
                 </span>
                 <p className="text-xs text-slate-400">
                   {selectedOrder._store ? <span className={`mr-1.5 px-1.5 py-0.5 rounded font-medium ${storeColor(selectedOrder._org || currentStore?.id || '')}`}>{selectedOrder._store}</span> : null}
-                  Registrado desde landing page
+                  {ORIGIN_DETAIL[orderOrigin(selectedOrder)]}
                 </p>
               </div>
               <button
@@ -630,6 +640,12 @@ export default function OrdersPage() {
               {selectedOrder.source === 'whatsapp_bot' && (
                 <p className="text-xs font-medium text-violet-700 bg-violet-50 border border-violet-100 rounded-lg px-3 py-2">
                   ✨ Pedido tomado por el asistente de WhatsApp (el cliente confirmó el resumen en el chat).
+                </p>
+              )}
+
+              {selectedOrder.source === 'shopify' && (
+                <p className="text-xs font-medium text-[#3F6B28] bg-[#5E8E3E]/10 border border-[#5E8E3E]/20 rounded-lg px-3 py-2">
+                  🛍️ Pedido hecho directamente en la tienda Shopify.
                 </p>
               )}
 

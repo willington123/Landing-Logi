@@ -2,6 +2,7 @@
 
 // Pedidos as a board: one column per stage, cards you drag from one to the next (on phones, "Mover a…").
 // Moving a card changes the order's status like everywhere else (flows, Meta sales, reports follow).
+import { OriginBadge } from '@/components/orders/OriginBadge';
 import React, { useMemo, useState } from 'react';
 import { orderOrgHeaders, storeColor } from '@/lib/inbox-stores';
 import { AlertTriangle, Loader2, MapPin, Truck, X } from 'lucide-react';
@@ -180,6 +181,11 @@ export default function OrdersBoard({
                         <p className="text-[13px] font-semibold text-slate-900 truncate">{o.customerName || 'Sin nombre'}</p>
                         {busy === o.id ? <Loader2 className="w-4 h-4 animate-spin text-slate-400 shrink-0" /> : <span className="text-[11px] text-slate-400 shrink-0 font-mono">{o.orderNumber}</span>}
                       </div>
+                      {o.source && ['shopify', 'shopify_cart', 'whatsapp_bot'].includes(o.source) && (
+                        <span className="inline-block mt-1 mr-1">
+                          <OriginBadge order={o} />
+                        </span>
+                      )}
                       {o._store && <span className={`inline-block mt-1 text-[10px] font-semibold px-1.5 py-0.5 rounded max-w-full truncate ${storeColor(o._org || currentStoreId || '')}`}>{o._store}</span>}
                       <p className="text-[12px] text-slate-600 truncate mt-0.5">
                         {landingNames[o.landingPageId] || o.productName}

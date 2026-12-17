@@ -1,4 +1,5 @@
 // Turns orders into an Excel sheet (Pedidos page → "Descargar Excel").
+import { ORIGIN_LABEL, orderOrigin } from '@/lib/order-filters';
 import type { OrderItem } from '@/lib/types';
 import { downloadXlsx, type Cell, type SheetColumn } from '@/lib/xlsx';
 
@@ -49,7 +50,7 @@ const COLUMNS: (SheetColumn & { value: (o: OrderItem & { whatsapp?: { ok?: boole
   { header: 'Transportadora', width: 16, value: (o) => o.carrier || '' },
   { header: 'Guía', width: 18, value: (o) => o.trackingNumber || '' },
   { header: 'WhatsApp', width: 11, value: (o) => (o.whatsapp ? (o.whatsapp.ok ? 'Enviado' : 'Falló') : '') },
-  { header: 'Origen', width: 16, value: (o) => (o.source === 'whatsapp_bot' ? 'Asistente WhatsApp' : 'Landing') },
+  { header: 'Origen', width: 16, value: (o) => ORIGIN_LABEL[orderOrigin(o)] },
   { header: 'UTM source', width: 14, value: (o) => o.utmSource },
   { header: 'UTM campaign', width: 18, value: (o) => o.utmCampaign },
   { header: 'Anuncio (id)', width: 20, value: (o) => o.adId },

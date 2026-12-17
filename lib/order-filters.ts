@@ -4,6 +4,18 @@ import type { OrderItem, OrderStatus } from '@/lib/types';
 export type DateRange = 'all' | 'today' | 'yesterday' | '7d' | '30d' | 'month' | 'lastMonth' | 'custom';
 export type StatusTab = 'all' | 'pending' | 'review' | 'unanswered' | 'confirmed' | 'shipped' | 'delivered' | 'returned' | 'cancelled';
 export type WaFilter = '' | 'sent' | 'failed' | 'waiting' | 'confirmed_wa' | 'none';
+export type Origin = 'shopify' | 'shopify_cart' | 'landing' | 'whatsapp_bot' | 'manual';
+export type OriginFilter = '' | Origin;
+
+// Where an order came from: a Shopify order is not the same as a Shopify abandoned cart recovered by WhatsApp.
+export const ORIGIN_LABEL: Record<Origin, string> = {
+  shopify: 'Pedido de Shopify',
+  shopify_cart: 'Carrito abandonado',
+  landing: 'Landing',
+  whatsapp_bot: 'Asistente WhatsApp',
+  manual: 'Creado a mano',
+};
+export const orderOrigin = (o: Pick<OrderItem, 'source'>): Origin => (o.source && o.source in ORIGIN_LABEL ? o.source : 'landing');
 
 export interface OrderFilters {
   date: DateRange;
@@ -16,9 +28,10 @@ export interface OrderFilters {
   utm: string; // utmCampaign, "(sin campaña)" for none
   noGuide: boolean;
   noDropi: boolean; // confirmed orders not yet in Dropi
+  origin: OriginFilter;
 }
 
-export const EMPTY_FILTERS: OrderFilters = { date: 'all', from: '', to: '', status: 'all', landing: '', place: '', wa: '', utm: '', noGuide: false, noDropi: false };
+export const EMPTY_FILTERS: OrderFilters = { date: 'all', from: '', to: '', status: 'all', landing: '', place: '', wa: '', utm: '', noGuide: false, noDropi: false, origin: '' };
 
 export const DATE_LABEL: Record<DateRange, string> = {
   all: 'Todas las fechas',
@@ -114,6 +127,7 @@ export function matchesBase(o: OrderItem, f: OrderFilters, search: string, bound
     if (city ? placeKey(o) !== f.place : (o.department || '').trim() !== dep) return false;
   }
   if (!matchesWa(o, f.wa)) return false;
+  if (f.origin && orderOrigin(o) !== f.origin) return false;
   if (f.utm && (o.utmCampaign || NO_CAMPAIGN) !== f.utm) return false;
   if (f.noGuide && (o.trackingNumber || !['confirmed_by_voice', 'shipped'].includes(o.status))) return false;
   if (f.noDropi && (o.inDropi || o.dropi?.orderId || o.status !== 'confirmed_by_voice')) return false;
@@ -148,7 +162,7 @@ export function summarize(list: OrderItem[]) {
 }
 
 export function activeFilterCount(f: OrderFilters) {
-  return (f.date !== 'all' ? 1 : 0) + (f.landing ? 1 : 0) + (f.place ? 1 : 0) + (f.wa ? 1 : 0) + (f.utm ? 1 : 0) + (f.noGuide ? 1 : 0) + (f.noDropi ? 1 : 0);
+  return (f.date !== 'all' ? 1 : 0) + (f.landing ? 1 : 0) + (f.place ? 1 : 0) + (f.wa ? 1 : 0) + (f.utm ? 1 : 0) + (f.noGuide ? 1 : 0) + (f.noDropi ? 1 : 0) + (f.origin ? 1 : 0);
 }
 
 export function cleanSavedFilters(raw: unknown): OrderFilters {
@@ -164,5 +178,6 @@ export function cleanSavedFilters(raw: unknown): OrderFilters {
   if (typeof r.utm === 'string') f.utm = r.utm;
   f.noGuide = Boolean(r.noGuide);
   f.noDropi = Boolean(r.noDropi);
+  if (r.origin && r.origin in ORIGIN_LABEL) f.origin = r.origin;
   return f;
 }

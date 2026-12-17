@@ -2,6 +2,8 @@
 
 // Right side of the inbox, in two tabs. "Qué hacer": what this chat needs and internal notes.
 // "Venta": the linked order (what's missing, actions) and the customer's order history.
+import type { OrderItem } from '@/lib/types';
+import { OriginBadge } from '@/components/orders/OriginBadge';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Check, Loader2, ShoppingBag, StickyNote, Trash2 } from 'lucide-react';
 import type { OrderSummary } from '@/lib/server/wa-store';
@@ -17,6 +19,7 @@ interface HistoryOrder {
   status: string;
   city: string;
   createdAt: string;
+  source?: OrderItem['source'];
 }
 interface Note {
   id: string;
@@ -236,7 +239,9 @@ export function CustomerPanel({
               {history.slice(0, 10).map((o) => (
                 <div key={o.id} className={`rounded-xl border px-3 py-2 ${order?.id === o.id ? 'border-slate-300 bg-slate-50' : 'border-slate-200'}`}>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-800">{o.orderNumber}</span>
+                    <span className="text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5">
+                      {o.orderNumber} <OriginBadge order={o} />
+                    </span>
                     {orderChip(o.status)}
                   </div>
                   <p className="text-[11px] text-slate-500 truncate">

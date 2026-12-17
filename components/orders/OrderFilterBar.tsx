@@ -7,7 +7,10 @@ import type { OrderItem } from '@/lib/types';
 import {
   DATE_LABEL,
   NO_CAMPAIGN,
+  ORIGIN_LABEL,
   STATUS_TABS,
+  orderOrigin,
+  type Origin,
   WA_LABEL,
   activeFilterCount,
   placeKey,
@@ -78,6 +81,12 @@ export function OrderFilterBar({
     return Object.entries(c).sort((a, b) => b[1] - a[1]);
   }, [all]);
 
+  const origins = useMemo(() => {
+    const c: Partial<Record<Origin, number>> = {};
+    for (const o of all) c[orderOrigin(o)] = (c[orderOrigin(o)] || 0) + 1;
+    return (Object.keys(ORIGIN_LABEL) as Origin[]).filter((k) => c[k]).map((k) => ({ k, n: c[k] || 0 }));
+  }, [all]);
+
   const tabCounts = useMemo(() => {
     const out: Record<string, number> = {};
     for (const t of STATUS_TABS) out[t.id] = t.id === 'all' ? base.length : base.filter((o) => t.statuses.includes(o.status)).length;
@@ -140,6 +149,16 @@ export function OrderFilterBar({
             </optgroup>
           </select>
         )}
+        {(origins.length > 1 || filters.origin) && (
+          <select value={filters.origin} onChange={(e) => set({ origin: e.target.value as Origin | '' })} className={`${select} ${filters.origin ? selectOn : ''}`} aria-label="Origen">
+            <option value="">Origen: todos</option>
+            {origins.map((o) => (
+              <option key={o.k} value={o.k}>
+                {ORIGIN_LABEL[o.k]} ({o.n})
+              </option>
+            ))}
+          </select>
+        )}
         {anyWa && (
           <select value={filters.wa} onChange={(e) => set({ wa: e.target.value as WaFilter })} className={`${select} ${filters.wa ? selectOn : ''}`} aria-label="WhatsApp">
             <option value="">WhatsApp: todos</option>
@@ -179,7 +198,7 @@ export function OrderFilterBar({
           <Package className="w-4 h-4" /> Falta en Dropi
         </button>
         {(nFilters > 0 || filters.status !== 'all') && (
-          <button type="button" onClick={() => onChange({ date: 'all', from: '', to: '', status: 'all', landing: '', place: '', wa: '', utm: '', noGuide: false, noDropi: false })} className="h-9 px-2.5 rounded-lg text-[13px] text-slate-500 hover:text-slate-900 hover:bg-slate-100 inline-flex items-center gap-1.5">
+          <button type="button" onClick={() => onChange({ date: 'all', from: '', to: '', status: 'all', landing: '', place: '', wa: '', utm: '', noGuide: false, noDropi: false, origin: '' })} className="h-9 px-2.5 rounded-lg text-[13px] text-slate-500 hover:text-slate-900 hover:bg-slate-100 inline-flex items-center gap-1.5">
             <FilterX className="w-4 h-4" /> Limpiar filtros
           </button>
         )}
