@@ -247,6 +247,25 @@ export async function getPresence(): Promise<Record<string, Presence[]>> {
   return (await readSetting<Record<string, Presence[]>>('wa_presence')) || {};
 }
 
+// ---------- chats that need no reply ----------
+// "No necesita respuesta": the person marks the customer's last message as handled. Kept per chat with the time;
+// a newer customer message makes the chat wait again.
+
+export async function getDoneChats(): Promise<Record<string, string>> {
+  return (await readSetting<Record<string, string>>('wa_conv_done')) || {};
+}
+export async function markChatDone(conversationId: string, done: boolean): Promise<string | null> {
+  const all = await getDoneChats();
+  const at = done ? new Date().toISOString() : null;
+  if (at) all[conversationId] = at;
+  else delete all[conversationId];
+  // Keep the map small: entries older than 60 days no longer matter.
+  const cutoff = new Date(Date.now() - 60 * 86400000).toISOString();
+  for (const [id, t] of Object.entries(all)) if (t < cutoff) delete all[id];
+  await writeSetting('wa_conv_done', all);
+  return at;
+}
+
 // ---------- automatic replies ----------
 
 export async function getAutoSettings(): Promise<AutoSettings> {

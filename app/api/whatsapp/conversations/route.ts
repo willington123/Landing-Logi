@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { cloudEnabled } from '@/lib/server/db';
 import { listConversations } from '@/lib/server/wa-store';
 import { whatsappStatus } from '@/lib/server/whatsapp';
-import { chatScope, getAgents, getAssignments, getConversationAds, getConversationTags, getTags } from '@/lib/server/crm-store';
+import { chatScope, getAgents, getAssignments, getConversationAds, getConversationTags, getDoneChats, getTags } from '@/lib/server/crm-store';
 import { currentOrgId, currentRole } from '@/lib/server/tenant';
 import { storedIntegrations } from '@/lib/server/integrations';
 import { botConfigured, getBotSettings, getBotStatesSettled } from '@/lib/server/bot';
@@ -17,7 +17,7 @@ export async function GET() {
   try {
     const botStates = await getBotStatesSettled();
     const waiting = Object.keys(botStates).filter((id) => botStates[id].paused && (botStates[id].reason === 'handoff' || botStates[id].reason === 'limit'));
-    const [conversations, tagMap, tags, agents, assign, bot, ads, followUps] = await Promise.all([
+    const [conversations, tagMap, tags, agents, assign, bot, ads, followUps, done] = await Promise.all([
       listConversations(200, waiting),
       getConversationTags(),
       getTags(),
@@ -26,6 +26,7 @@ export async function GET() {
       getBotSettings(),
       getConversationAds(),
       followUpsSent(),
+      getDoneChats().catch(() => ({}) as Record<string, string>),
     ]);
     // Members who only see their chats get just those.
     const [scope, role] = await Promise.all([chatScope(), currentRole()]);
@@ -53,6 +54,8 @@ export async function GET() {
           return { ...a, name: n?.name || null, campaign: n?.campaign || null, adset: n?.adset || null, thumb: a.thumb || n?.thumb || null, preview: n?.preview || null };
         })(),
         // The automatic follow-up went out after the customer's last message (an older one doesn't count).
+        // "No necesita respuesta" counts only for the customer's message it was set after.
+        doneAt: done[c.id] && c.last_inbound_at && done[c.id] >= c.last_inbound_at ? done[c.id] : null,
         followUpAt: followUps[c.id] && c.last_inbound_at && followUps[c.id] > c.last_inbound_at ? followUps[c.id] : null,
         bot: botStates[c.id]?.paused ? { paused: true, reason: botStates[c.id].reason || null, note: botStates[c.id].note || null, at: botStates[c.id].pausedAt || null } : null,
       })),

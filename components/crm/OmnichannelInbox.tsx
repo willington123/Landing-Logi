@@ -43,7 +43,7 @@ import MediaLightbox from '@/components/crm/MediaLightbox';
 import ProductPhotos from '@/components/crm/ProductPhotos';
 import { isCloud } from '@/lib/cloud';
 import type { OrderSummary, WaConversation, WaMessage } from '@/lib/server/wa-store';
-import { fillQuickReply, type Agent, type CrmTag, type QuickReply } from '@/lib/crm';
+import { fillQuickReply, waitsForReply, type Agent, type CrmTag, type QuickReply } from '@/lib/crm';
 import { AssignPicker, AutoTagBox, QuickReplyManager, QuickReplyMenu, TagChip, TagManager, TagPicker, crmApi, matchReplies } from '@/components/crm/CrmParts';
 import TeamManager from '@/components/crm/TeamManager';
 import StorePicker, { useInboxStores } from '@/components/crm/StorePicker';
@@ -63,6 +63,7 @@ type Conversation = WaConversation & {
   assignee?: string | null;
   bot?: BotState;
   followUpAt?: string | null; // the AI's automatic follow-up really went out
+  doneAt?: string | null; // a person marked the customer's last message as needing no reply
   ad?: {
     id: string;
     headline: string | null;
@@ -130,7 +131,8 @@ const ADV: { id: Adv; label: string }[] = [
 
 const ms = (iso?: string | null) => (iso ? new Date(iso).getTime() : NaN);
 // The customer wrote last and nobody has answered yet.
-const isUnanswered = (c: Conversation) => Boolean(c.last_inbound_at && (!c.last_message_at || c.last_inbound_at >= c.last_message_at));
+// The customer wrote last and needs an answer (a closing "ok gracias" or a chat marked "No necesita respuesta" doesn't).
+const isUnanswered = (c: Conversation) => waitsForReply(c);
 // The AI handed it to a person (or hit its daily limit) and nobody has taken it.
 const needsHelp = (c: Conversation) => Boolean(c.bot?.paused && (c.bot.reason === 'handoff' || c.bot.reason === 'limit'));
 // The AI answered last, the customer has been quiet 2 h, no order, and there's still time inside the 24 h window.
@@ -398,11 +400,12 @@ function reasonText(c: Conversation) {
 }
 
 // "Qué hacer" for the open chat.
-function Guide({ c, now, botOn, botName, busy, onBot }: { c: Conversation; now: number; botOn: boolean; botName: string; busy: boolean; onBot: (pause: boolean) => void }) {
+function Guide({ c, now, botOn, botName, busy, onBot, onDone }: { c: Conversation; now: number; botOn: boolean; botName: string; busy: boolean; onBot: (pause: boolean) => void; onDone: (done: boolean) => void }) {
   const left = windowLeft(c.last_inbound_at, now);
   let tone = 'bg-slate-50 border-slate-200 text-slate-700';
   let title = 'Nada pendiente';
   let steps: string[] = ['Este chat no necesita nada por ahora.'];
+  let waiting = false;
   if (needsHelp(c)) {
     tone = 'bg-amber-50 border-amber-200 text-amber-900';
     title = 'Necesita tu ayuda';
@@ -420,7 +423,8 @@ function Guide({ c, now, botOn, botName, busy, onBot }: { c: Conversation; now: 
   } else if (isUnanswered(c) && (!botOn || c.bot?.paused)) {
     tone = 'bg-red-50 border-red-200 text-red-900';
     title = 'El cliente espera respuesta';
-    steps = [`Escribió hace ${ago(c.last_inbound_at, now)} y nadie le ha contestado.`];
+    steps = [`Escribió hace ${ago(c.last_inbound_at, now)} y nadie le ha contestado.`, 'Si solo fue un «ok» o «gracias» y no hay nada que contestar, toca «No necesita respuesta».'];
+    waiting = true;
   } else if (isAttending(c)) {
     tone = 'bg-emerald-50 border-emerald-200 text-emerald-900';
     title = 'Lo está atendiendo una persona';
@@ -439,6 +443,19 @@ function Guide({ c, now, botOn, botName, busy, onBot }: { c: Conversation; now: 
         ))}
         {left > 0 && left < 2 * 3600000 && <li>• Quedan menos de 2 horas para responder gratis por WhatsApp.</li>}
       </ul>
+      {waiting && (
+        <button onClick={() => onDone(true)} disabled={busy} className="mt-3 mr-2 h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 bg-white border border-red-200 text-red-800 hover:bg-red-100 disabled:opacity-50">
+          <CheckCheck className="w-3.5 h-3.5" /> No necesita respuesta
+        </button>
+      )}
+      {!waiting && c.doneAt && (
+        <p className="mt-2 text-[12px] opacity-80">
+          Marcado como «no necesita respuesta».{' '}
+          <button onClick={() => onDone(false)} disabled={busy} className="font-semibold underline disabled:opacity-50">
+            Deshacer
+          </button>
+        </p>
+      )}
       {botOn && (
         <button
           onClick={() => onBot(!c.bot?.paused)}
@@ -947,6 +964,17 @@ export default function OmnichannelInbox() {
     }
   };
 
+  const markDone = async (done: boolean) => {
+    if (!active) return;
+    setBotBusy(true);
+    try {
+      const d = await crmApi<{ doneAt: string | null }>(`/api/whatsapp/conversations/${active.id}/done`, { method: 'PUT', body: JSON.stringify({ done }) });
+      patchActive({ doneAt: d.doneAt });
+    } finally {
+      setBotBusy(false);
+    }
+  };
+
   const assign = async (agentId: string | null) => {
     if (!active) return;
     const d = await crmApi<{ assignee: string | null }>(`/api/whatsapp/conversations/${active.id}/assign`, { method: 'PUT', body: JSON.stringify({ agentId }) });
@@ -1098,7 +1126,7 @@ export default function OmnichannelInbox() {
       tab={panelTab}
       onTab={setPanelTab}
       editCustomer={editCustomer}
-      guide={<Guide c={active} now={now} botOn={Boolean(botInfo?.enabled)} botName={botInfo?.name || 'La IA'} busy={botBusy} onBot={setBotPaused} />}
+      guide={<Guide c={active} now={now} botOn={Boolean(botInfo?.enabled)} botName={botInfo?.name || 'La IA'} busy={botBusy} onBot={setBotPaused} onDone={markDone} />}
     />
   );
 
