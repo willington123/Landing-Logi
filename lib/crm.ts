@@ -301,3 +301,38 @@ export function matchRule(rules: AutoRule[], text: string): AutoRule | null {
   if (!t.trim()) return null;
   return rules.find((r) => r.enabled && r.keywords.some((k) => k && t.includes(` ${k} `))) || null;
 }
+
+// ---------- "Espera respuesta" ----------
+// A customer's last message that just closes the conversation ("ok gracias", "listo 👍", "🙏") doesn't need a
+// reply, so the chat isn't shown as waiting. A question or anything else (an order detail, a doubt) still is.
+
+const CLOSING_KEY = new Set(
+  'ok okay oki okis okey okk vale listo lista listos perfecto perfecta gracias graciass grax thanks thx bueno buena dale genial excelente entendido entendida recibido recibida enterado enterada bendiciones igualmente super chevere bacano nada'.split(' '),
+);
+const CLOSING_FILL = new Set(
+  'muchas muchisimas mil muy bien de a ti usted ustedes ud tu te le les lo la dios bendiga bendecido bendecida amable amables quedo atento atenta pendiente saludos feliz buen buenos buenas dia dias tarde tardes noche noches y si ya claro ah ahh jaja jajaja jeje q que hasta luego pronto'.split(' '),
+);
+const THANKS_EMOJI = new Set(Array.from('👍👌🙏❤😊🙂😁🤗✅💯🫶😀😃😄☺👏💪🙌🥰😍😘♥💚💙💜'));
+
+export function isClosingMessage(text: string | null | undefined): boolean {
+  const t = (text || '').trim();
+  if (!t || t.length > 80 || t.includes('?') || t.includes('¿')) return false;
+  const plain = t
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  const words = plain.split(/[^a-z0-9ñ]+/).filter(Boolean);
+  if (!words.length) return Array.from(t).some((ch) => THANKS_EMOJI.has(ch)); // only emojis: 👍 🙏 ❤️ …
+  if (words.length > 8) return false;
+  // "okkk", "graciasss", "listooo": drop repeated last letters before checking.
+  const norm = (w: string) => (CLOSING_KEY.has(w) || CLOSING_FILL.has(w) ? w : w.replace(/(.)\1+$/, '$1'));
+  const ws = words.map(norm);
+  return ws.some((w) => CLOSING_KEY.has(w)) && ws.every((w) => CLOSING_KEY.has(w) || CLOSING_FILL.has(w));
+}
+
+/** The customer wrote last and it needs an answer: not a closing "ok gracias", not marked as needing none. */
+export function waitsForReply(c: { last_inbound_at: string | null; last_message_at: string | null; last_message?: string | null; doneAt?: string | null }): boolean {
+  if (!c.last_inbound_at || (c.last_message_at && c.last_inbound_at < c.last_message_at)) return false;
+  if (c.doneAt && c.doneAt >= c.last_inbound_at) return false;
+  return !isClosingMessage(c.last_message);
+}

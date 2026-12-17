@@ -6,6 +6,7 @@ import { botConfigured, getBotSettings, getBotStatesSettled } from '@/lib/server
 import { followUpsSent } from '@/lib/server/followup';
 import { rangeFromQuery } from '@/lib/server/ads-report';
 import { shouldResume } from '@/lib/bot';
+import { waitsForReply } from '@/lib/crm';
 import { RETAKE_AFTER_MS, WINDOW_MS, type HomeChat, type HomeData } from '@/lib/home';
 import type { OrderItem } from '@/lib/types';
 import { fail, failFrom, ok } from '@/lib/server/http';
@@ -107,7 +108,7 @@ export async function GET(req: NextRequest) {
       preview: c.last_message || '',
       since: reason === 'retake' ? c.last_message_at : states[c.id]?.pausedAt || c.last_message_at,
       lastInboundAt: c.last_inbound_at,
-      waiting: Boolean(c.last_inbound_at && (!c.last_message_at || c.last_inbound_at >= c.last_message_at)),
+      waiting: waitsForReply(c),
       note: reason === 'retake' ? '' : states[c.id]?.note || '',
       reason,
       tags: (tagMap[c.id] || []).map((t) => tagById[t]).filter(Boolean).map((t) => ({ name: t.name, color: t.color })),
