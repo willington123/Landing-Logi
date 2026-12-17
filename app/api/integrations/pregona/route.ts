@@ -1,8 +1,8 @@
 import { NextRequest } from 'next/server';
 import { seal, storedIntegrations, updateIntegrations } from '@/lib/server/integrations';
 import { Forbidden, requireManager } from '@/lib/server/integrations-api';
-import { PregonaError, checkPregonaKey, parseCatalog, type PregonaAuto, type PregonaCatalog, type PregonaLink } from '@/lib/server/pregona';
-import { db, listLandings } from '@/lib/server/db';
+import { PregonaError, checkPregonaKey, parseCatalog, pregonaPlan, shopifyKey, shopifyLines, type PregonaAuto, type PregonaCatalog, type PregonaLink } from '@/lib/server/pregona';
+import { db, listLandings, listOrders } from '@/lib/server/db';
 import { getProducts } from '@/lib/server/products';
 import { currentOrgId, currentRole } from '@/lib/server/tenant';
 import { fail, failFrom, ok } from '@/lib/server/http';
@@ -31,13 +31,39 @@ export async function GET() {
     const role = await currentRole();
     const canManage = role === 'owner' || role === 'admin';
     const s = (await storedIntegrations(orgId)).pregona;
-    const [landings, products, catalog] = await Promise.all([listLandings().catch(() => []), getProducts().catch(() => []), canManage ? readCatalog().catch(() => null) : null]);
+    const [landings, products, catalog, orders] = await Promise.all([
+      listLandings().catch(() => []),
+      getProducts().catch(() => []),
+      canManage ? readCatalog().catch(() => null) : null,
+      s?.key && canManage ? listOrders(300).catch(() => []) : [],
+    ]);
+    // Product names of recent orders that Pregona wouldn't know (Shopify orders, unlinked products): rule ideas.
+    const cfg = { links: s?.links || {}, rules: s?.rules || [], shopifyLinks: s?.shopifyLinks || {} };
+    const live = orders.filter((o) => o.status !== 'cancelled');
+    const unmatched = Array.from(new Set(live.filter((o) => o.productName && o.source !== 'shopify' && !pregonaPlan(cfg, o).ok).map((o) => o.productName.trim()))).slice(0, 15);
+    // Shopify products seen in recent orders (product - variant), most ordered first, plus the ones already linked.
+    const seen = new Map<string, { key: string; title: string; orders: number }>();
+    for (const o of live) for (const l of shopifyLines(o)) {
+      const k = shopifyKey(l.title);
+      if (!k) continue;
+      const cur = seen.get(k) || { key: k, title: l.title, orders: 0 };
+      cur.orders++;
+      seen.set(k, cur);
+    }
+    for (const [k, v] of Object.entries(cfg.shopifyLinks)) if (!seen.has(k)) seen.set(k, { key: k, title: v.title, orders: 0 });
+    const shopify = Array.from(seen.values())
+      .sort((a, b) => b.orders - a.orders || a.title.localeCompare(b.title))
+      .slice(0, 200)
+      .map((x) => ({ ...x, link: cfg.shopifyLinks[x.key]?.link || null }));
     return ok({
       canManage,
       connected: Boolean(s?.key),
       fuente: s?.fuente || null,
       autoSend: s?.autoSend || 'off',
       catalog,
+      rules: s?.rules || [],
+      unmatched,
+      shopify,
       products: [
         ...landings.map((l) => ({ id: l.id, name: l.productName || l.title, image: l.mainImage || null, kind: 'landing', link: s?.links?.[l.id] || null })),
         ...products.map((p) => ({ id: p.id, name: p.name, image: p.image || null, kind: 'product', link: s?.links?.[p.id] || null })),
@@ -79,7 +105,27 @@ export async function PUT(req: NextRequest) {
       }));
       return ok();
     }
-    const cur = await updateIntegrations((s) => (s.pregona ? { ...s, pregona: { ...s.pregona, ...(fuente ? { fuente } : {}), ...(autoSend ? { autoSend } : {}) } } : s));
+    // Name rules, all at once: { rules: [{ match, link }] }.
+    const rules = Array.isArray(b.rules)
+      ? (b.rules as any[])
+          .slice(0, 100)
+          .map((r) => ({ match: String(r?.match || '').replace(/\s+/g, ' ').trim().slice(0, 80), link: cleanLink(r?.link) }))
+          .filter((r): r is { match: string; link: PregonaLink } => r.match.length >= 2 && Boolean(r.link))
+      : undefined;
+    // Shopify products: { shopifyLinks: [{ title, link | null }] } (one or several; null removes).
+    const shop = Array.isArray(b.shopifyLinks) ? (b.shopifyLinks as any[]).slice(0, 200).map((x) => ({ title: String(x?.title || '').trim().slice(0, 160), link: cleanLink(x?.link) })).filter((x) => shopifyKey(x.title)) : null;
+    const cur = await updateIntegrations((s) => {
+      if (!s.pregona) return s;
+      let shopifyLinks = s.pregona.shopifyLinks;
+      if (shop) {
+        shopifyLinks = { ...(shopifyLinks || {}) };
+        for (const x of shop) {
+          if (x.link) shopifyLinks[shopifyKey(x.title)] = { title: x.title, link: x.link };
+          else delete shopifyLinks[shopifyKey(x.title)];
+        }
+      }
+      return { ...s, pregona: { ...s.pregona, ...(fuente ? { fuente } : {}), ...(autoSend ? { autoSend } : {}), ...(rules ? { rules } : {}), ...(shop ? { shopifyLinks } : {}) } };
+    });
     if (!cur.pregona) return fail('Conecta Pregona primero.', 400);
     return ok();
   } catch (e) {

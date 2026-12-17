@@ -1,7 +1,7 @@
 // Sending Konnexa orders to Pregona (on their own when the store turned it on, or with the button in the order),
 // and cancelling them there when the order is cancelled in Konnexa.
 import { db, patchOrderData } from '@/lib/server/db';
-import { PregonaError, buildSale, cancelSale, postSale, pregonaConfig, pregonaExternalId, pregonaMissing } from '@/lib/server/pregona';
+import { PregonaError, buildSale, cancelSale, postSale, pregonaConfig, pregonaExternalId, pregonaMissing, pregonaPlan } from '@/lib/server/pregona';
 import type { OrderItem } from '@/lib/types';
 
 const CONFIRMED = new Set(['confirmed_by_voice', 'shipped', 'delivered']);
@@ -35,19 +35,19 @@ export async function sendOrderToPregona(orderId: string, fix: { document?: stri
   if (prev?.estado === 'APROBADA') return { ok: true, state: prev, already: true };
   if (prev?.sending && Date.now() - new Date(prev.sending).getTime() < 90_000) return { ok: false, error: 'Este pedido se está enviando a Pregona. Espera un momento.' };
   if (order.status === 'cancelled') return { ok: false, error: 'El pedido está cancelado.' };
-  const link = order.landingPageId ? cfg.links[order.landingPageId] : undefined;
+  const plan = pregonaPlan(cfg, order);
   const fail = async (error: string) => {
     const state = { ...(prev || {}), sending: undefined, error, at: new Date().toISOString() };
     await patchPregona(orderId, state);
     return { ok: false as const, error, state };
   };
-  const missing = pregonaMissing(order, link);
-  if (missing.length || !link) return fail(`Falta ${missing.join(', ')}.`);
+  const missing = pregonaMissing(order, plan);
+  if (missing.length || !plan.ok) return fail(`Falta ${missing.join(', ')}.`);
   const idExterno = pregonaExternalId(order);
   await patchPregona(orderId, { ...(prev || {}), idExterno, sending: new Date().toISOString() });
   try {
-    const r = await postSale(cfg, buildSale(cfg, order, link));
-    const state: PregonaState = { idExterno, id: r.id, estado: r.estado, repetida: r.repetida, problemas: r.problemas, storeId: link.storeId, sentAt: new Date().toISOString(), error: null };
+    const r = await postSale(cfg, buildSale(cfg, order, plan));
+    const state: PregonaState = { idExterno, id: r.id, estado: r.estado, repetida: r.repetida, problemas: r.problemas, storeId: plan.storeId, sentAt: new Date().toISOString(), error: null };
     await patchPregona(orderId, state);
     return { ok: true, state };
   } catch (e: any) {

@@ -32,7 +32,13 @@ export async function importShopifyOrder(body: any): Promise<{ kept: boolean; wh
   const ship = body?.shipping_address || body?.billing_address || {};
   const items = (Array.isArray(body?.line_items) ? body.line_items : [])
     .slice(0, 20)
-    .map((li: any) => ({ title: clean([li.title, li.variant_title].filter(Boolean).join(' - '), 120), qty: Math.max(1, Number(li.quantity) || 1) }))
+    .map((li: any) => ({
+      title: clean([li.title, li.variant_title].filter(Boolean).join(' - '), 120),
+      qty: Math.max(1, Number(li.quantity) || 1),
+      price: Math.round(Number(li.price) || 0),
+      productId: li.product_id ? String(li.product_id) : undefined,
+      variantId: li.variant_id ? String(li.variant_id) : undefined,
+    }))
     .filter((li: { title: string }) => li.title);
   if (!items.length) return { kept: false, why: `Pedido ${ref} sin productos.` };
   const phone = phoneOf(body);
@@ -62,6 +68,7 @@ export async function importShopifyOrder(body: any): Promise<{ kept: boolean; wh
     source: 'shopify',
     shopifyId,
     shopifyName: ref,
+    shopifyItems: items,
     utmSource: clean(body?.source_name, 40) === 'web' || !body?.source_name ? 'shopify' : `shopify-${clean(body.source_name, 30)}`,
     createdAt: now,
   };

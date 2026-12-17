@@ -1,7 +1,7 @@
 'use client';
 
-// In the order detail: whether the order is in Pregona (APROBADA / FRENADA and why), the barrio (and optional cédula) when the
-// order lacks them, and the "Enviar a Pregona" button.
+// In the order detail: whether the order is in Pregona (APROBADA / FRENADA and why) and the "Enviar a Pregona" button.
+// Nothing is asked here: the customer's data travel from the order as they are.
 import React, { useEffect, useState } from 'react';
 import { orderOrgHeaders } from '@/lib/inbox-stores';
 import { AlertTriangle, CheckCircle2, Loader2, Send } from 'lucide-react';
@@ -14,29 +14,24 @@ const pregonaConnected = () =>
     .then((d) => Boolean(d?.connected))
     .catch(() => false));
 
-const hasBarrio = (o: OrderItem) => Boolean(o.neighborhood?.trim()) || /(^|,)\s*(barrio\s+\S|b\/)/i.test(o.address || '');
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' }) : '');
 
 export default function PregonaOrderStatus({ order, onSent }: { order: OrderItem; onSent?: () => void }) {
   const [on, setOn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [state, setState] = useState(order.pregona || null);
-  const [doc, setDoc] = useState(order.document || '');
-  const [barrio, setBarrio] = useState(order.neighborhood || '');
   useEffect(() => {
     pregonaConnected().then(setOn);
   }, []);
   useEffect(() => {
     setState(order.pregona || null);
-    setDoc(order.document || '');
-    setBarrio(order.neighborhood || '');
-  }, [order.id, order.pregona, order.document, order.neighborhood]);
+  }, [order.id, order.pregona]);
   if (!on && !state?.id) return null;
 
   const send = async () => {
     setBusy(true);
     try {
-      const res = await fetch(`/api/orders/${order.id}/pregona`, { method: 'POST', headers: { ...orderOrgHeaders(order), 'Content-Type': 'application/json' }, body: JSON.stringify({ document: doc, neighborhood: barrio }) });
+      const res = await fetch(`/api/orders/${order.id}/pregona`, { method: 'POST', headers: { ...orderOrgHeaders(order), 'Content-Type': 'application/json' }, body: '{}' });
       const d = await res.json().catch(() => ({}));
       if (d.success) setState(d.pregona);
       else setState({ ...(state || {}), error: d.error || `HTTP ${res.status}` });
@@ -64,7 +59,6 @@ export default function PregonaOrderStatus({ order, onSent }: { order: OrderItem
 
   const can = order.status !== 'cancelled';
   const frenada = state?.estado === 'FRENADA';
-  const needBarrio = !hasBarrio(order);
   return (
     <div className={`p-3 rounded-xl border space-y-2 ${frenada ? 'bg-red-50/60 border-red-100' : 'bg-amber-50/60 border-amber-100'}`}>
       <div className="flex items-center justify-between gap-2">
@@ -73,7 +67,7 @@ export default function PregonaOrderStatus({ order, onSent }: { order: OrderItem
           {frenada && state?.id && <span className="font-mono font-normal">· {state.id} · FRENADA</span>}
         </span>
         {can && (
-          <button type="button" onClick={send} disabled={busy || (needBarrio && !barrio.trim())} className="h-9 px-3 rounded-lg bg-slate-900 text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50">
+          <button type="button" onClick={send} disabled={busy} className="h-9 px-3 rounded-lg bg-slate-900 text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50">
             {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />} {frenada ? 'Reenviar corregido' : state?.error ? 'Reintentar' : 'Enviar a Pregona'}
           </button>
         )}
@@ -86,22 +80,6 @@ export default function PregonaOrderStatus({ order, onSent }: { order: OrderItem
         </ul>
       ) : null}
       {frenada && <p className="text-[12px] text-slate-600">Corrige el dato (dirección, ciudad, teléfono…) en el pedido y pulsa «Reenviar corregido». O pide a Pregona que la corrija allá.</p>}
-      {can && needBarrio && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          {!(order.document || '').replace(/\D/g, '') && (
-            <label className="text-[12px] text-slate-700">
-              Cédula (opcional)
-              <input inputMode="numeric" value={doc} onChange={(e) => setDoc(e.target.value.replace(/\D/g, '').slice(0, 15))} placeholder="Solo números" className="mt-0.5 block w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-[13px]" />
-            </label>
-          )}
-          {needBarrio && (
-            <label className="text-[12px] text-slate-700">
-              Barrio
-              <input value={barrio} onChange={(e) => setBarrio(e.target.value.slice(0, 120))} placeholder="Ej. Laureles" className="mt-0.5 block w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-[13px]" />
-            </label>
-          )}
-        </div>
-      )}
       <p className="text-[12.5px] text-slate-600">{state?.error ? <span className="text-red-600">{state.error}</span> : !can ? 'Pedido cancelado: no se envía.' : frenada ? null : 'Aún no está en Pregona.'}</p>
     </div>
   );

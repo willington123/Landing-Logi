@@ -29,6 +29,10 @@ export interface PregonaStored {
   fuente: string; // the page's name in Pregona, e.g. SECRET_PREGONA_ALL
   autoSend: PregonaAuto;
   links?: Record<string, PregonaLink>;
+  // Orders without a linked product (Shopify, several names for one item): "if the product says X, send it as Y".
+  rules?: { match: string; link: PregonaLink }[];
+  // Shopify products (product - variant, as Shopify names the order line) → Pregona product. Key: shopifyKey(title).
+  shopifyLinks?: Record<string, { title: string; link: PregonaLink }>;
   connectedAt: string;
 }
 
@@ -50,7 +54,7 @@ export async function pregonaConfig(orgId?: string | null) {
   const s = (await storedIntegrations(org)).pregona;
   const key = s ? decrypt(s.key) : '';
   if (!s || !key) return null;
-  return { ...s, key, links: s.links || {} };
+  return { ...s, key, links: s.links || {}, rules: s.rules || [], shopifyLinks: s.shopifyLinks || {} };
 }
 export type PregonaCfg = NonNullable<Awaited<ReturnType<typeof pregonaConfig>>>;
 
@@ -108,16 +112,82 @@ export function pregonaPhone(phone: string): string | null {
 }
 
 // "Calle 45A # 10-20, Apto 301, Barrio Laureles" → street, complement and neighborhood apart.
-export function splitAddress(address: string, neighborhood?: string | null) {
-  const parts = (address || '').split(',').map((p) => p.trim()).filter(Boolean);
-  let barrio = (neighborhood || '').trim();
-  const rest: string[] = [];
-  for (const p of parts) {
-    const m = /^barrio\s+(.+)$/i.exec(p) || /^b\/\s*(.+)$/i.exec(p);
-    if (m && !barrio) barrio = m[1].trim();
-    else if (!m) rest.push(p);
+// The barrio is never asked again: it comes from the order (field, "Barrio X" anywhere, or the last part of the
+// address that isn't an apartment / house), and the city when the address has nothing else.
+const COMPLEMENT = /^(apto|apartamento|apt|ap|torre|t|casa|cs|interior|int|piso|bloque|bl|local|oficina|of|manzana|mz|lote|etapa|edificio|ed|unidad|porteria)\b/i;
+export function splitAddress(address: string, neighborhood?: string | null, city?: string | null) {
+  let barrio = (neighborhood || '').trim().replace(/^barrio\s+/i, '');
+  let text = (address || '').replace(/\s+/g, ' ').trim();
+  const inline = /(?:^|[\s,])(?:barrio|b\/|brr?\.?)\s+([^,]+)/i.exec(text);
+  if (inline) {
+    if (!barrio) barrio = inline[1].trim();
+    text = (text.slice(0, inline.index) + text.slice(inline.index + inline[0].length)).replace(/\s*,\s*,/g, ',').trim();
   }
-  return { direccion: rest[0] || '', complementos: rest.slice(1).join(', '), barrio };
+  const parts = text.split(',').map((p) => p.trim().replace(/^[-–]\s*/, '')).filter(Boolean);
+  const direccion = parts[0] || '';
+  let rest = parts.slice(1);
+  if (!barrio) {
+    const i = rest.map((p, k) => (COMPLEMENT.test(p) || /\d+\s*$/.test(p) && /^\D{0,4}\d/.test(p) ? -1 : k)).filter((k) => k >= 0).pop();
+    if (i !== undefined) {
+      barrio = rest[i];
+      rest = rest.filter((_, k) => k !== i);
+    }
+  }
+  if (!barrio) barrio = (city || '').replace(/,.*$/, '').trim();
+  return { direccion, complementos: rest.join(', '), barrio };
+}
+
+// The Pregona product for an order: the one linked to its landing / WhatsApp product, else the first name rule
+// found in the product's name (longest rule first: "horse boost x2" before "horse").
+export function pregonaLinkFor(cfg: PregonaRulesCfg, order: OrderItem): PregonaLink | undefined {
+  const direct = order.landingPageId ? cfg.links[order.landingPageId] : undefined;
+  return direct || ruleFor(cfg, `${order.productName} ${order.comboName || ''}`);
+}
+const plainWords = (s: string) => plain(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+export const shopifyKey = (title: string) => plainWords(title).slice(0, 120);
+
+// The lines of a Shopify order (saved since this version; older orders: read back from "2 x Title - Variant, 1 x …").
+export function shopifyLines(order: OrderItem): { title: string; qty: number; price: number }[] {
+  if (order.shopifyItems?.length) return order.shopifyItems.map((i) => ({ title: i.title, qty: Math.max(1, i.qty || 1), price: Math.max(0, i.price || 0) }));
+  if (order.source !== 'shopify') return [];
+  return (order.comboName || '')
+    .split(/,\s(?=\d+\sx\s)/)
+    .map((x) => /^(\d+)\sx\s(.+)$/.exec(x.trim()))
+    .filter((m): m is RegExpExecArray => Boolean(m))
+    .map((m) => ({ title: m[2].trim(), qty: Number(m[1]) || 1, price: 0 }));
+}
+
+type PregonaRulesCfg = { links: Record<string, PregonaLink>; rules: { match: string; link: PregonaLink }[]; shopifyLinks?: Record<string, { title: string; link: PregonaLink }> };
+const ruleFor = (cfg: PregonaRulesCfg, text: string) => {
+  const name = ` ${plainWords(text)} `;
+  return [...cfg.rules].sort((a, b) => b.match.length - a.match.length).find((r) => plainWords(r.match) && name.includes(` ${plainWords(r.match)} `))?.link;
+};
+
+export type PregonaPlan =
+  | { ok: true; storeId: number; storeName: string; items: { id_producto: number; cantidad: number; valor: number }[] }
+  | { ok: false; why: string };
+
+// What the order is in Pregona: its store and lines. Shopify orders go line by line (each Shopify product linked,
+// or a name rule); the rest by the linked landing / product or a name rule. Line values add up to the order total
+// (shipping and discounts go on the first line), because Pregona checks the sum.
+export function pregonaPlan(cfg: PregonaRulesCfg, order: OrderItem): PregonaPlan {
+  const total = Math.max(0, Math.round(Number(order.totalAmount) || 0));
+  const lines = order.landingPageId && cfg.links[order.landingPageId] ? [] : shopifyLines(order);
+  if (lines.length) {
+    const found = lines.map((l) => ({ l, link: cfg.shopifyLinks?.[shopifyKey(l.title)]?.link || ruleFor(cfg, l.title) }));
+    const missing = found.filter((f) => !f.link).map((f) => `«${f.l.title}»`);
+    if (missing.length) return { ok: false, why: `vincular ${missing.join(', ')} con Pregona (Integraciones → Pregona → Productos de Shopify)` };
+    const stores = new Set(found.map((f) => f.link!.storeId));
+    if (stores.size > 1) return { ok: false, why: 'que todos los productos sean de la misma tienda de Pregona (este pedido mezcla tiendas)' };
+    const items = found.map((f) => ({ id_producto: f.link!.productId, cantidad: f.l.qty, valor: f.l.price * f.l.qty }));
+    const sum = items.reduce((n, i) => n + i.valor, 0);
+    if (!sum) items.forEach((i, k) => (i.valor = k === 0 ? total : 0));
+    else if (total) items[0].valor = Math.max(0, items[0].valor + total - sum);
+    return { ok: true, storeId: found[0].link!.storeId, storeName: found[0].link!.storeName, items };
+  }
+  const link = pregonaLinkFor(cfg, order);
+  if (!link) return { ok: false, why: `decir qué producto de Pregona es «${order.productName}» (Integraciones → Pregona: vincúlalo o crea una regla por nombre)` };
+  return { ok: true, storeId: link.storeId, storeName: link.storeName, items: [{ id_producto: link.productId, cantidad: Math.max(1, Math.round(Number(order.units) || 1)), valor: total }] };
 }
 
 // "AAAA-MM-DD HH:MM:SS" in Colombia's time.
@@ -136,24 +206,21 @@ function bogotaTime(iso: string) {
 export const pregonaExternalId = (order: OrderItem) => order.pregona?.idExterno || order.id;
 
 // What's missing for Pregona to take the order (in Spanish, for the team). Empty = ready.
-export function pregonaMissing(order: OrderItem, link?: PregonaLink | null): string[] {
+export function pregonaMissing(order: OrderItem, plan: PregonaPlan): string[] {
   const miss: string[] = [];
-  if (!link) miss.push(`vincular «${order.productName}» con un producto de Pregona (Integraciones → Pregona)`);
+  if (!plan.ok) miss.push(plan.why);
   if (!pregonaPhone(order.phone)) miss.push('un celular de Colombia (10 dígitos, empieza por 3)');
-  const a = splitAddress(order.address, order.neighborhood);
-  if (!a.direccion) miss.push('la dirección');
-  if (!a.barrio) miss.push('el barrio');
+  if (!splitAddress(order.address).direccion) miss.push('la dirección');
   if (!order.city) miss.push('la ciudad');
   return miss;
 }
 
-export function buildSale(cfg: PregonaCfg, order: OrderItem, link: PregonaLink) {
-  const a = splitAddress(order.address, order.neighborhood);
-  const valor = Math.max(0, Math.round(Number(order.totalAmount) || 0));
+export function buildSale(cfg: Pick<PregonaCfg, 'fuente'>, order: OrderItem, plan: Extract<PregonaPlan, { ok: true }>) {
+  const a = splitAddress(order.address, order.neighborhood, order.city);
   return {
     fuente: cfg.fuente,
     id_externo: pregonaExternalId(order),
-    id_tienda: link.storeId,
+    id_tienda: plan.storeId,
     nombre: (order.customerName || '').trim().slice(0, 150),
     celular: pregonaPhone(order.phone) || '',
     ...((order.document || '').replace(/\D/g, '') ? { documento: (order.document || '').replace(/\D/g, '') } : {}), // optional (confirmed with Pregona)
@@ -161,8 +228,8 @@ export function buildSale(cfg: PregonaCfg, order: OrderItem, link: PregonaLink) 
     direccion: a.direccion.slice(0, 300),
     barrio: a.barrio.slice(0, 120),
     ...(a.complementos ? { complementos: a.complementos.slice(0, 200) } : {}),
-    items: [{ id_producto: link.productId, cantidad: Math.max(1, Math.round(Number(order.units) || 1)), valor }],
-    valor_total: valor,
+    items: plan.items,
+    valor_total: plan.items.reduce((n, i) => n + i.valor, 0),
     ...(order.notes?.trim() ? { observaciones: order.notes.trim().slice(0, 250) } : {}),
     ...(bogotaTime(order.createdAt) ? { fecha_creacion: bogotaTime(order.createdAt) } : {}),
   };

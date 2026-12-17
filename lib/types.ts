@@ -282,6 +282,7 @@ export interface OrderItem {
   createdBy?: string | null; // who typed a manual order
   shopifyId?: string; // Shopify order id (orders brought from Shopify)
   shopifyName?: string; // Shopify's order name, e.g. #1042
+  shopifyItems?: { title: string; qty: number; price: number; productId?: string; variantId?: string }[]; // Shopify's lines (title = product - variant)
   utmSource?: string;
   utmCampaign?: string;
   utmContent?: string;
