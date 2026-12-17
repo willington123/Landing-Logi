@@ -10,6 +10,7 @@ import { CallButton } from '@/components/voice/CallButton';
 import DropiOrderStatus from '@/components/orders/DropiOrderStatus';
 import HokoOrderStatus from '@/components/orders/HokoOrderStatus';
 import PregonaOrderStatus from '@/components/orders/PregonaOrderStatus';
+import OrderEditor from '@/components/orders/OrderEditor';
 import ShippingBox, { ShipBadges } from '@/components/orders/ShippingBox';
 import NoveltyBox from '@/components/orders/NoveltyBox';
 import CopyForDropi from '@/components/orders/CopyForDropi';
@@ -599,6 +600,7 @@ export default function OrdersPage() {
 
             <div className="space-y-3 text-xs">
               <OrderStatusActions order={selectedOrder} onChanged={reloadAll} />
+              <OrderEditor order={selectedOrder} onSaved={reloadAll} />
               <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 rounded-xl">
                 <div>
                   <span className="text-slate-500 text-xs font-medium">Cliente</span>
