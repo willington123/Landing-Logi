@@ -585,6 +585,15 @@ export const LIMIT_TIERS: Record<string, number | null> = {
   TIER_UNLIMITED: null, // no limit
 };
 
+// TIER_2K → 2000, TIER_UNLIMITED → null; anything unreadable → undefined.
+export function tierLimit(tier: string | null): number | null | undefined {
+  if (!tier) return undefined;
+  if (tier in LIMIT_TIERS) return LIMIT_TIERS[tier];
+  if (/UNLIMITED/i.test(tier)) return null;
+  const m = /TIER_(\d+)(K)?/i.exec(tier);
+  return m ? Number(m[1]) * (m[2] ? 1000 : 1) : undefined;
+}
+
 export interface NumberHealth {
   displayPhone: string | null;
   verifiedName: string | null;
@@ -615,8 +624,13 @@ export async function numberHealth(): Promise<{ ok: true; health: NumberHealth }
   };
   try {
     const basic = await get('display_phone_number,verified_name,name_status,quality_rating');
-    const extra = await get('messaging_limit_tier,throughput,status').catch(() => ({}) as Record<string, any>);
-    const tier = typeof extra.messaging_limit_tier === 'string' ? extra.messaging_limit_tier : null;
+    const extra = await get('throughput,status').catch(() => ({}) as Record<string, any>);
+    // Meta replaced messaging_limit_tier with whatsapp_business_manager_messaging_limit (limits now belong to
+    // the business portfolio). Ask the new field first and fall back to the old one.
+    const tierOf = (v: any): string | null => (typeof v === 'string' && v ? v : typeof v?.tier === 'string' ? v.tier : null);
+    const now = await get('whatsapp_business_manager_messaging_limit').catch(() => ({}) as Record<string, any>);
+    let tier = tierOf(now.whatsapp_business_manager_messaging_limit);
+    if (!tier) tier = tierOf((await get('messaging_limit_tier').catch(() => ({}) as Record<string, any>)).messaging_limit_tier);
     const hs = await get('health_status').catch(() => ({}) as Record<string, any>);
     const entities: any[] = Array.isArray(hs.health_status?.entities) ? hs.health_status.entities : [];
     const WHERE: Record<string, string> = { PHONE_NUMBER: 'Número', WABA: 'Cuenta de WhatsApp', BUSINESS: 'Portafolio de Meta', APP: 'App de Meta', MESSAGE_TEMPLATE: 'Plantilla' };
@@ -659,7 +673,7 @@ export async function numberHealth(): Promise<{ ok: true; health: NumberHealth }
         nameStatus: basic.name_status || null,
         quality: basic.quality_rating || null,
         tier,
-        limit: tier ? (tier in LIMIT_TIERS ? LIMIT_TIERS[tier] : undefined) : undefined,
+        limit: tierLimit(tier),
         throughput: extra.throughput?.level || null,
         status: extra.status || null,
         canSend: hs.health_status?.can_send_message || null,
