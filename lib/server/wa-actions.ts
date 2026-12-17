@@ -26,6 +26,7 @@ export async function sendOrderConfirmation(order: OrderItem, opts: { currency?:
     product: order.comboName && order.comboName.includes(order.productName) ? order.comboName : `${order.productName} - ${order.comboName}`,
     total: formatMoney(order.totalAmount, opts.currency || 'COP'),
     city: order.city,
+    address: order.address,
   };
   const result = await sendConfirmTemplate(to, vars, order.id, opts.template);
   const body = result.text || `Plantilla de confirmación: ${vars.name}, ${vars.product}, ${vars.total}, ${vars.city}. [Confirmar pedido] [Cancelar]`;
@@ -193,6 +194,15 @@ export async function handleInbound(m: InboundMessage) {
   if (m.intent === 'confirm') {
     await updateOrderStatus(order.id, 'confirmed_by_voice');
     await reply(m.from, `¡Gracias, ${name}! Tu pedido ${order.orderNumber} quedó confirmado. Te avisaremos cuando vaya en camino.`, order.id);
+  } else if (m.intent === 'edit') {
+    // "Actualizar datos": the order stays as it is; a person changes what the customer says.
+    await reply(m.from, `Claro, ${name}. Escríbenos aquí qué dato quieres cambiar de tu pedido ${order.orderNumber} (dirección, ciudad, producto…) y lo corregimos antes de despacharlo.`, order.id);
+    await patchOrderData(order.id, { changeRequestedAt: new Date().toISOString() }).catch(() => {});
+    const { setBotState } = await import('@/lib/server/bot');
+    await setBotState(m.from, { paused: true, pausedAt: new Date().toISOString(), reason: 'handoff', note: `Quiere cambiar datos del pedido ${order.orderNumber}.` }).catch(() => {});
+    await (await import('@/lib/server/push'))
+      .pushToStore({ kind: 'handoff', chatId: m.from, title: `✏️ ${name || 'Un cliente'} quiere cambiar su pedido`, body: `${order.orderNumber}: responde en el chat y usa «Editar pedido».` })
+      .catch(() => {});
   } else {
     await updateOrderStatus(order.id, 'cancelled');
     await reply(m.from, `Listo, ${name}. Cancelamos tu pedido ${order.orderNumber}. Si fue un error, escríbenos por aquí.`, order.id);

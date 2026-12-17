@@ -279,9 +279,14 @@ export function guessVars(body: string, vars: number, columns: string[]): VarSou
     const before = (body.split(`{{${n}}}`)[0] || '').slice(-40).toLowerCase();
     if (n === 1 && /(hola|hi|buen[oa]s?)\W*$/i.test(before)) return { kind: 'name' } as VarSource;
     return (
-      (/direcci[oó]n\W*$/.test(before) && pick(address)) ||
+      // "Dirección: {{3}}", "Producto: {{2}}", "Valor a pagar: {{4}}", "Ciudad: {{5}}" (a label and a colon)…
+      (/(direcci[oó]n|entrega en)\W*$/.test(before) && pick(address)) ||
+      (/(produc\w*|art[ií]culo)\W*$/.test(before) && pick(product)) ||
+      (/(total|valor|precio|monto|pagar|cobro|\$)\W*$/.test(before) && pick(total)) ||
+      (/(ciudad|municipio|destino)\W*$/.test(before) && pick(city)) ||
+      // …or a sentence: "de {{2}}" = product, "por {{3}}" = total, "en {{4}}" = city.
       (/\bde\s*$/.test(before) && pick(product)) ||
-      (/(por|total|valor|precio|\$)\s*$/.test(before) && pick(total)) ||
+      (/\bpor\s*$/.test(before) && pick(total)) ||
       (/\b(en|a|hacia|para)\s*$/.test(before) && pick(city)) ||
       (n === 1 ? ({ kind: 'name' } as VarSource) : null) ||
       (k - 1 < columns.length ? ({ kind: 'col', col: Math.max(0, k - 1) } as VarSource) : ({ kind: 'text', text: '' } as VarSource))
