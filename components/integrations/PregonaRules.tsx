@@ -70,7 +70,7 @@ export default function PregonaRules({ rules, unmatched, catalog, canManage, onS
 
   return (
     <div className="space-y-2">
-      <p className="text-[13px] font-semibold text-slate-900">Reglas por nombre (pedidos de Shopify y nombres repetidos)</p>
+      <p className="text-[13px] font-semibold text-slate-900">Reglas por nombre (nombres repetidos)</p>
       <p className="text-[12px] text-slate-500">
         Si el producto del pedido <b>contiene</b> estas palabras, se envía como el producto de Pregona que elijas. Así «Horse Boost 1», «Horse Boost 2» o «Horse Boost - Pack x3» salen como uno solo. Las unidades del pedido pasan como cantidad.
       </p>

@@ -5,6 +5,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import PregonaBulk from '@/components/integrations/PregonaBulk';
 import PregonaRules from '@/components/integrations/PregonaRules';
+import PregonaShopify, { type ShopifyRow } from '@/components/integrations/PregonaShopify';
 import { groupByStock, sizeLabel } from '@/lib/pregona-catalog';
 import { CheckCircle2, FileSpreadsheet, Link2, Loader2, Search, Send, X } from 'lucide-react';
 
@@ -30,6 +31,7 @@ interface Info {
   products: { id: string; name: string; image: string | null; kind: 'landing' | 'product'; link: Link | null }[];
   rules: { match: string; link: Link }[];
   unmatched: string[];
+  shopify: ShopifyRow[];
 }
 
 async function call<T = any>(url: string, init?: RequestInit): Promise<T> {
@@ -281,6 +283,8 @@ export default function PregonaConnection() {
               ))}
             </div>
           </div>
+
+          <PregonaShopify rows={info.shopify || []} catalog={info.catalog} canManage={info.canManage} onSaved={(msg) => (setNote(msg), load())} />
 
           <PregonaRules rules={info.rules || []} unmatched={info.unmatched || []} catalog={info.catalog} canManage={info.canManage} onSaved={(msg) => (setNote(msg), load())} />
 

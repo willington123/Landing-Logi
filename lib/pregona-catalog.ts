@@ -37,3 +37,26 @@ export function groupByStock(products: PregonaCatProduct[]): PregonaGroup[] {
   }
   return Array.from(map.values());
 }
+
+// How sure we are that two product names are the same: 3 = same name, 2 = every word of one is in the other.
+export function nameScore(a: string, b: string) {
+  const pa = plainText(a);
+  const pb = plainText(b);
+  if (!pa || !pb) return 0;
+  if (pa === pb) return 3;
+  const wa = pa.split(' ').filter((w) => w.length >= 3);
+  const wb = pb.split(' ').filter((w) => w.length >= 3);
+  if (wa.length && wb.length && (wa.every((w) => wb.includes(w)) || wb.every((w) => wa.includes(w)))) return 2;
+  return 0;
+}
+
+// Best Pregona items for a name (any of the item's names counts), only stores that receive sales by API.
+export function suggestFor(name: string, groups: PregonaGroup[], apiStore: (id: number) => boolean, max = 8) {
+  return groups
+    .filter((g) => apiStore(g.storeId))
+    .map((g) => ({ g, s: Math.max(nameScore(name, g.name), ...g.aka.map((a) => nameScore(name, a))) }))
+    .filter((x) => x.s >= 2)
+    .sort((a, b) => b.s - a.s)
+    .slice(0, max)
+    .map((x) => x.g);
+}
