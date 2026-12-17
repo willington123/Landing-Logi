@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import WhatsAppProfile from '@/components/integrations/WhatsAppProfile';
 import DropiConnection from '@/components/integrations/DropiConnection';
 import ShopifyCarts from '@/components/integrations/ShopifyCarts';
+import ShopifyOrders from '@/components/integrations/ShopifyOrders';
 import HokoConnection from '@/components/integrations/HokoConnection';
 import { KeyConnection, ConversionsCard, MetaAdsConnection, VapiConnection, WhatsAppConnection, loadIntegrations, type IntegrationsInfo } from '@/components/integrations/Connections';
 import Sidebar from '@/components/layout/Sidebar';
@@ -663,6 +664,7 @@ export default function IntegrationsPage() {
               {show('meta') && <ConversionsCard info={integ} />}
               {show('envios') && <DropiConnection />}
               {show('envios') && <HokoConnection />}
+              {show('tiendas') && <ShopifyOrders />}
               {show('tiendas') && <ShopifyCarts />}
               {show('voz') && <VapiCard status={vapiStatus} integ={integ} onChanged={reload} />}
             </div>

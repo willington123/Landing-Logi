@@ -17,16 +17,17 @@ const firstName = (name: string) => ((name || '').trim().split(/\s+/)[0] || 'cli
 export const TEST_ORDER_ID = 'prueba';
 
 // Sends the confirmation template for a new order. Never throws.
-export async function sendOrderConfirmation(order: OrderItem, opts: { currency?: string; country?: string }) {
-  if (!(await confirmTemplateEnabled())) return null;
+export async function sendOrderConfirmation(order: OrderItem, opts: { currency?: string; country?: string; template?: { name: string; lang: string } | null }) {
+  if (!opts.template?.name && !(await confirmTemplateEnabled())) return null;
   const to = normalizePhone(order.phone, opts.country);
   const vars = {
     name: firstName(order.customerName),
-    product: `${order.productName} - ${order.comboName}`,
+    // "1 x Horse Boost" already names the product (Shopify orders): don't repeat it.
+    product: order.comboName && order.comboName.includes(order.productName) ? order.comboName : `${order.productName} - ${order.comboName}`,
     total: formatMoney(order.totalAmount, opts.currency || 'COP'),
     city: order.city,
   };
-  const result = await sendConfirmTemplate(to, vars, order.id);
+  const result = await sendConfirmTemplate(to, vars, order.id, opts.template);
   const body = result.text || `Plantilla de confirmación: ${vars.name}, ${vars.product}, ${vars.total}, ${vars.city}. [Confirmar pedido] [Cancelar]`;
   await recordOutbound({ phone: to, name: order.customerName, orderId: order.id, type: 'template', body, result }).catch((e) =>
     console.error('WhatsApp: no se pudo guardar el mensaje enviado', e),

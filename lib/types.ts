@@ -278,8 +278,10 @@ export interface OrderItem {
   notes?: string;
   paymentMethod: PaymentMethodType;
   status: OrderStatus;
-  source?: 'landing' | 'whatsapp_bot' | 'manual' | 'shopify_cart'; // where the order was taken (landing form by default; manual = typed by the team)
+  source?: 'landing' | 'whatsapp_bot' | 'manual' | 'shopify_cart' | 'shopify'; // where the order was taken (landing form by default; manual = typed by the team)
   createdBy?: string | null; // who typed a manual order
+  shopifyId?: string; // Shopify order id (orders brought from Shopify)
+  shopifyName?: string; // Shopify's order name, e.g. #1042
   utmSource?: string;
   utmCampaign?: string;
   utmContent?: string;
