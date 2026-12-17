@@ -143,6 +143,7 @@ const param = (v: string) => ({ type: 'text', text: (v || '-').replace(/[\n\t\r]
 interface TemplateShape {
   vars: number; // {{n}} in the body
   quickReplies: number; // quick-reply buttons (they get the order id)
+  replies: string[]; // their texts, in order
   imageHeader: boolean;
   body: string;
 }
@@ -163,6 +164,7 @@ async function templateShape(c: WaConfig, name: string, lang: string): Promise<T
       shape = {
         vars: nums.length ? Math.max(...nums) : 0,
         quickReplies: buttons.filter((b: any) => b.type === 'QUICK_REPLY').length,
+        replies: buttons.filter((b: any) => b.type === 'QUICK_REPLY').map((b: any) => String(b.text || '')),
         imageHeader: comps.some((x: any) => x.type === 'HEADER' && x.format === 'IMAGE'),
         body,
       };
@@ -181,7 +183,7 @@ async function templateShape(c: WaConfig, name: string, lang: string): Promise<T
 // placed by the words before each {{n}} ("Hola {{1}}" = name, "de {{2}}" = product, "por" = total, "en" = city).
 export async function sendConfirmTemplate(
   to: string,
-  vars: { name: string; product: string; total: string; city: string },
+  vars: { name: string; product: string; total: string; city: string; address?: string },
   orderId: string,
   template?: { name: string; lang: string } | null,
 ): Promise<SendResult & { text?: string }> {
@@ -194,19 +196,32 @@ export async function sendConfirmTemplate(
   if (shape?.imageHeader) return { ok: false, error: `La plantilla «${tplName}» lleva foto: elige otra para confirmar pedidos.` };
   let ordered = tplName === 'pedido_en_proceso' ? [vars.name, vars.product, vars.city, vars.total] : [vars.name, vars.product, vars.total, vars.city];
   if (template?.name && shape) {
-    const cells = [vars.product, vars.total, vars.city];
-    ordered = guessVars(shape.body, shape.vars, ['Producto', 'Total', 'Ciudad']).map((v) => (v.kind === 'name' ? vars.name : v.kind === 'col' ? cells[v.col] || vars.product : v.text || vars.name));
+    const cells = [vars.product, vars.total, vars.city, vars.address || vars.city];
+    ordered = guessVars(shape.body, shape.vars, ['Producto', 'Total', 'Ciudad', 'Dirección']).map((v) => (v.kind === 'name' ? vars.name : v.kind === 'col' ? cells[v.col] || vars.product : v.text || vars.name));
   }
   const values = shape ? ordered.slice(0, shape.vars) : ordered;
-  const buttons = shape ? Math.min(shape.quickReplies, 2) : 2;
   const components: any[] = [];
   if (values.length) components.push({ type: 'body', parameters: values.map(param) });
-  if (buttons >= 1) components.push({ type: 'button', sub_type: 'quick_reply', index: '0', parameters: [{ type: 'payload', payload: `confirm:${orderId}` }] });
-  if (buttons >= 2) components.push({ type: 'button', sub_type: 'quick_reply', index: '1', parameters: [{ type: 'payload', payload: `cancel:${orderId}` }] });
+  // Each button says what it does by its text: "Actualizar datos" must never cancel the order.
+  const actions = shape ? buttonActions(shape.replies) : (['confirm', 'cancel'] as const);
+  actions.forEach((a, i) => components.push({ type: 'button', sub_type: 'quick_reply', index: String(i), parameters: [{ type: 'payload', payload: `${a}:${orderId}` }] }));
   const result = await send({ to, type: 'template', template: { name: tplName, language: { code: lang }, components } }, c);
   // What the customer reads, for the chat.
   const text = shape?.body ? shape.body.replace(/\{\{(\d+)\}\}/g, (_, i) => values[Number(i) - 1] ?? '') : undefined;
   return { ...result, text };
+}
+
+// What each quick-reply button of an order template does, by its text: confirm ("Confirmar", "Sí"), cancel
+// ("Cancelar", "No lo quiero") or anything else = the customer wants to change something ("Actualizar datos").
+export function buttonActions(texts: string[]): ('confirm' | 'cancel' | 'edit')[] {
+  return texts.slice(0, 3).map((raw, i) => {
+    const t = norm(raw);
+    if (!t) return i === 0 ? 'confirm' : 'edit';
+    if (/^(cancel|anular|no\b|ya no)/.test(t)) return 'cancel';
+    if (/(actualiz|modific|cambi|correg|editar|corrijo|otro dato|datos? mal)/.test(t)) return 'edit';
+    if (/^(confirm|si\b|correcto|acepto|listo|ok\b|todo bien|esta bien|de acuerdo)/.test(t) || /confirm/.test(t)) return 'confirm';
+    return 'edit';
+  });
 }
 
 // Appointment reminder template: {{1}} name, {{2}} service, {{3}} when, {{4}} with whom / where.
@@ -324,7 +339,7 @@ export async function fetchMedia(mediaId: string): Promise<{ ok: true; res: Resp
 
 // ---------- webhook parsing ----------
 
-export type Intent = 'confirm' | 'cancel' | null;
+export type Intent = 'confirm' | 'cancel' | 'edit' | null;
 
 export interface InboundMessage {
   waMessageId: string;
@@ -363,8 +378,13 @@ const norm = (v: string) =>
 // Reads a button payload ("confirm:<id>") or a reply text ("Confirmar pedido" / "Cancelar").
 export function detectIntent(payload: string, text: string, isButton: boolean): { intent: Intent; orderId?: string; orderNumber?: string } {
   if (/^(appt|cart)_(confirm|cancel):/.test(payload || '')) return { intent: null }; // appointment and cart buttons (handled apart)
-  const p = /^(confirm|cancel):([\w-]{1,80})$/.exec(payload || '');
-  if (p) return { intent: p[1] as Intent, orderId: p[2] };
+  const p = /^(confirm|cancel|edit):([\w-]{1,80})$/.exec(payload || '');
+  if (p) {
+    // Templates sent before buttons were read by their text gave the 2nd button "cancel" whatever it said:
+    // a tapped "Actualizar datos" never cancels.
+    if (p[1] === 'cancel' && isButton && text && buttonActions([text])[0] !== 'cancel') return { intent: 'edit', orderId: p[2] };
+    return { intent: p[1] as Intent, orderId: p[2] };
+  }
   // The landing's pre-filled message: "Quiero confirmar mi pedido ... *Pedido:* LP-12345 ...".
   const code = /\b(LP-\d{3,8})\b/i.exec(text || '');
   if (!isButton && code) {
@@ -375,8 +395,10 @@ export function detectIntent(payload: string, text: string, isButton: boolean): 
   const confirm = ['confirmar pedido', 'confirmar', 'confirmo', 'confirm'];
   const cancel = ['cancelar', 'cancelar pedido', 'cancel'];
   if (isButton) {
+    // A button without our payload (e.g. a template sent from another tool): only clear wording counts.
     if (t.startsWith('confirm')) return { intent: 'confirm' };
     if (t.startsWith('cancel')) return { intent: 'cancel' };
+    if (/^(actualizar|modificar|cambiar|corregir|editar) (datos|mis datos|pedido|direccion)/.test(t)) return { intent: 'edit' };
   } else {
     // Free text only counts when it is exactly the button wording.
     if (confirm.includes(t)) return { intent: 'confirm' };
