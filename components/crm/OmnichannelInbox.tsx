@@ -21,6 +21,7 @@ import {
   Filter as FilterIcon,
   Hand,
   Loader2,
+  Maximize2,
   Megaphone,
   MessageSquare,
   Search,
@@ -38,6 +39,7 @@ import NewOrderModal from '@/components/orders/NewOrderModal';
 import EmojiPicker from './EmojiPicker';
 import TemplatePicker from './TemplatePicker';
 import ChatAttach from '@/components/crm/ChatAttach';
+import MediaLightbox from '@/components/crm/MediaLightbox';
 import ProductPhotos from '@/components/crm/ProductPhotos';
 import { isCloud } from '@/lib/cloud';
 import type { OrderSummary, WaConversation, WaMessage } from '@/lib/server/wa-store';
@@ -317,14 +319,20 @@ function Ticks({ m }: { m: WaMessage }) {
 // Photo, voice note, video, document or sticker (streamed through /api/whatsapp/media, from the chat's store).
 function MediaView({ m }: { m: WaMessage }) {
   const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
   const media = m.media!;
   const src = media.url || withChatOrg(`/api/whatsapp/media/${media.id}`);
+  const saveAs = (name: string) => media.url || withChatOrg(`/api/whatsapp/media/${media.id}?name=${encodeURIComponent(media.filename || name)}`);
   if (failed) return <p className="text-xs text-slate-500 italic">El archivo ya no está disponible en WhatsApp (se guarda unos 30 días).</p>;
   if (media.kind === 'image' || media.kind === 'sticker')
     return (
-      <a href={src} target="_blank" rel="noreferrer" className="block">
-        <img src={src} alt={media.caption || (m.direction === 'out' ? 'Foto enviada' : 'Foto del cliente')} onError={() => setFailed(true)} className={`rounded-xl ${media.kind === 'sticker' ? 'w-28 h-28 object-contain' : 'max-h-72 w-auto max-w-full object-cover'}`} />
-      </a>
+      <>
+        <button type="button" onClick={() => setOpen(true)} className="block cursor-zoom-in" aria-label="Ver foto en grande">
+          <img src={src} alt={media.caption || (m.direction === 'out' ? 'Foto enviada' : 'Foto del cliente')} onError={() => setFailed(true)} className={`rounded-xl ${media.kind === 'sticker' ? 'w-28 h-28 object-contain' : 'max-h-72 w-auto max-w-full object-cover'}`} />
+        </button>
+        {open && <MediaLightbox item={{ kind: 'image', src, download: saveAs('foto.jpg'), caption: media.caption }} onClose={close} />}
+      </>
     );
   if (media.kind === 'audio') {
     // iPhone (and old Safari) can't play WhatsApp's OGG/Opus: ask for an MP3 copy.
@@ -332,7 +340,16 @@ function MediaView({ m }: { m: WaMessage }) {
     const audioSrc = asMp3 ? withChatOrg(`/api/whatsapp/media/${media.id}?as=mp3`) : src;
     return <audio controls preload="metadata" src={audioSrc} onError={() => setFailed(true)} className="w-64 max-w-full h-10" />;
   }
-  if (media.kind === 'video') return <video controls preload="metadata" src={src} onError={() => setFailed(true)} className="rounded-xl max-h-72 max-w-full" />;
+  if (media.kind === 'video')
+    return (
+      <div className="relative inline-block">
+        <video controls preload="metadata" playsInline src={src} onError={() => setFailed(true)} className="rounded-xl max-h-72 max-w-full" />
+        <button type="button" onClick={() => setOpen(true)} aria-label="Ver video en grande" title="Ver en grande" className="absolute top-2 right-2 rounded-full bg-black/55 p-1.5 text-white hover:bg-black/75">
+          <Maximize2 className="w-4 h-4" />
+        </button>
+        {open && <MediaLightbox item={{ kind: 'video', src, download: saveAs('video.mp4'), caption: media.caption }} onClose={close} />}
+      </div>
+    );
   const name = media.filename || 'documento';
   return (
     <a href={media.url ? src : withChatOrg(`/api/whatsapp/media/${media.id}?name=${encodeURIComponent(name)}`)} target={media.url ? '_blank' : undefined} rel="noreferrer" className="flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 hover:bg-slate-100">
