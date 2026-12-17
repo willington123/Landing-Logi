@@ -311,6 +311,8 @@ export interface OrderItem {
   hoko?: { orderId?: number | string | null; sentAt?: string; error?: string | null; at?: string; sending?: string; courier?: string | null; guide?: string | null; guideState?: number | null; guideStateName?: string | null; updatedAt?: string }; // order sent to Hoko
   inDropi?: { at: string; by?: string | null; ref?: string | null } | null; // marked by hand: the store already uploaded it to Dropi (number optional)
   guideAt?: string; // when the tracking number was saved
+  // Where the shipment is, as the carrier tells it (Pregona's webhook). history: newest first, up to 20.
+  shipStatus?: { stage: import('@/lib/shipping').ShipStage | null; text: string; novelty?: string | null; at: string; source: string; history?: { at: string; text: string; stage: import('@/lib/shipping').ShipStage | null; novelty?: string | null }[] };
   guidePhoto?: string | null; // photo of the shipping label (public URL)
   novelty?: { reason: string; detail?: string; fields?: Record<string, string>; text: string; at: string; by?: string | null; sent?: boolean; error?: string | null } | null; // last delivery problem told to the customer ("Avisar novedad")
   guidePhotoPending?: boolean; // the photo couldn't go yet (24 h window closed): it goes when the customer writes

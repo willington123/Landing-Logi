@@ -1,10 +1,12 @@
 // Custom flows: "when X happens → (if …) → (wait) → do Y". Shared by the panel and the server.
 import type { OrderStatus } from '@/lib/types';
 import type { AppointmentStatus } from '@/lib/agenda';
+import { isShipStage, type ShipStage } from '@/lib/shipping';
 
 export type FlowTrigger =
   | { type: 'order_created' }
   | { type: 'order_status'; status: OrderStatus }
+  | { type: 'shipping_update'; stage: ShipStage }
   | { type: 'message_keyword'; keywords: string[] }
   | { type: 'chat_idle'; hours: number }
   | { type: 'appointment_created' }
@@ -78,6 +80,7 @@ export const statusLabel = (s: string) =>
 export const TRIGGERS: { type: FlowTrigger['type']; label: string; business: 'orders' | 'appointments' | 'both' }[] = [
   { type: 'order_created', label: 'Entra un pedido', business: 'orders' },
   { type: 'order_status', label: 'Un pedido cambia de estado', business: 'orders' },
+  { type: 'shipping_update', label: 'La transportadora actualiza el envío', business: 'orders' },
   { type: 'appointment_created', label: 'Se agenda una cita', business: 'appointments' },
   { type: 'appointment_status', label: 'Una cita cambia de estado', business: 'appointments' },
   { type: 'message_keyword', label: 'Un cliente escribe una palabra clave', business: 'both' },
@@ -116,6 +119,8 @@ export const VARIABLES: { token: string; label: string }[] = [
   { token: '{guia}', label: 'Número de guía' },
   { token: '{transportadora}', label: 'Transportadora' },
   { token: '{estado}', label: 'Estado' },
+  { token: '{estado_envio}', label: 'Estado del envío (transportadora)' },
+  { token: '{novedad}', label: 'Novedad del envío' },
   { token: '{telefono}', label: 'Celular' },
   { token: '{servicio}', label: 'Servicio de la cita' },
   { token: '{fecha_cita}', label: 'Fecha y hora de la cita' },
@@ -172,6 +177,8 @@ function cleanTrigger(t: any): FlowTrigger | string {
       return { type: t.type };
     case 'order_status':
       return isOrderStatus(t.status) ? { type: 'order_status', status: t.status } : 'Elige a qué estado cambia el pedido.';
+    case 'shipping_update':
+      return isShipStage(t.stage) ? { type: 'shipping_update', stage: t.stage } : 'Elige qué cambio del envío.';
     case 'appointment_status':
       return isApptStatus(t.status) ? { type: 'appointment_status', status: t.status } : 'Elige a qué estado cambia la cita.';
     case 'message_keyword': {
@@ -303,6 +310,27 @@ export const RECIPES: FlowRecipe[] = [
     title: 'Aviso de envío con la guía',
     hint: 'Cuando marcas un pedido como enviado, le llega al cliente su número de guía.',
     flow: { name: 'Aviso de envío', trigger: { type: 'order_status', status: 'shipped' }, conditions: [], waitMinutes: 0, actions: [{ type: 'send_template', template: '', lang: 'es', vars: ['{nombre}', '{guia}', '{transportadora}'] }] },
+  },
+  {
+    id: 'ship_guide',
+    business: 'orders',
+    title: 'Guía generada (Pregona)',
+    hint: 'Cuando Pregona avisa que el pedido ya tiene guía, le llega al cliente con la transportadora. Si usas esta, no prendas también «Aviso de envío con la guía».',
+    flow: { name: 'Guía generada', trigger: { type: 'shipping_update', stage: 'guide' }, conditions: [], waitMinutes: 0, actions: [{ type: 'send_template', template: '', lang: 'es', vars: ['{nombre}', '{guia}', '{transportadora}'] }] },
+  },
+  {
+    id: 'ship_delivery',
+    business: 'orders',
+    title: 'Tu pedido sale hoy a entrega (Pregona)',
+    hint: 'Cuando la transportadora lo pone en reparto, le pide al cliente estar pendiente y tener el dinero listo.',
+    flow: { name: 'Pedido en reparto', trigger: { type: 'shipping_update', stage: 'delivery' }, conditions: [], waitMinutes: 0, actions: [{ type: 'send_template', template: '', lang: 'es', vars: ['{nombre}', '{producto}', '{total}'] }] },
+  },
+  {
+    id: 'ship_novelty',
+    business: 'orders',
+    title: 'Novedad en el envío (Pregona)',
+    hint: 'Cuando la transportadora reporta una novedad, le avisa al cliente con el motivo para que responda y no se devuelva.',
+    flow: { name: 'Novedad en el envío', trigger: { type: 'shipping_update', stage: 'novelty' }, conditions: [], waitMinutes: 0, actions: [{ type: 'send_template', template: '', lang: 'es', vars: ['{nombre}', '{novedad}', '{guia}'] }] },
   },
   {
     id: 'review',

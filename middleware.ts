@@ -13,6 +13,8 @@ const PUBLIC_PREFIXES = [
   '/api/meta/webhook',
   '/api/shopify/webhook/',
   '/api/hoko/webhook/',
+  '/api/pregona/webhook/',
+  '/api/pregona/pedidos/',
   '/api/vapi/webhook',
   '/api/cron/',
   '/api/billing/wompi/webhook',

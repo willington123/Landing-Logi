@@ -1,0 +1,164 @@
+// Pregona ↔ Konnexa, the calls Pregona makes to us (it doesn't sign them: the store's secret goes with each call):
+// - GET  /api/pregona/pedidos/<org>  → whether an order is confirmed (Pregona reads it before dispatching).
+// - POST /api/pregona/webhook/<org>  → the carrier's status of a sale: guide generated, in transit, novelty, delivered…
+// A shipping update saves the guide and the status, moves the order forward and starts the store's flows
+// ("El envío cambia" → WhatsApp to the customer).
+import { randomBytes, timingSafeEqual } from 'crypto';
+import { db, patchOrderData, updateOrderStatus } from '@/lib/server/db';
+import { STAGE_STATUS, shipStageLabel, shipStageOf, type ShipStage } from '@/lib/shipping';
+import { statusLabel } from '@/lib/flows';
+import type { OrderItem, OrderStatus } from '@/lib/types';
+
+export const newPregonaHookKey = () => randomBytes(24).toString('base64url');
+
+const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+export const hookKeyOk = (given: string, stored?: string) => Boolean(stored && given && same(given, stored));
+
+const clean = (v: unknown, max: number) =>
+  String(v ?? '')
+    .replace(/[\u0000-\u001f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max);
+
+// ---------- reading an order ----------
+
+// What Pregona reads: our status in its words. CONFIRMADO = the customer confirmed, it can be dispatched.
+const STATE: Record<OrderStatus, string> = {
+  pending_call: 'PENDIENTE',
+  retry_scheduled: 'PENDIENTE',
+  calling: 'PENDIENTE',
+  needs_review: 'PENDIENTE',
+  unanswered: 'PENDIENTE',
+  confirmed_by_voice: 'CONFIRMADO',
+  shipped: 'ENVIADO',
+  delivered: 'ENTREGADO',
+  returned: 'DEVUELTO',
+  cancelled: 'CANCELADO',
+} as Record<OrderStatus, string>;
+
+export function pregonaOrderView(o: OrderItem) {
+  const estado = STATE[o.status] || 'PENDIENTE';
+  return {
+    id_externo: o.pregona?.idExterno || o.id,
+    id_pregona: o.pregona?.id || null,
+    pedido: o.orderNumber,
+    estado,
+    confirmado: ['CONFIRMADO', 'ENVIADO', 'ENTREGADO', 'DEVUELTO'].includes(estado),
+    confirmado_en: o.confirmedAt || null,
+    cancelado: estado === 'CANCELADO',
+    guia: o.trackingNumber || null,
+    transportadora: o.carrier || null,
+  };
+}
+
+const read = (rows: { data: unknown; status: string }[] | null) => (rows || []).map((r) => ({ ...(r.data as OrderItem), status: r.status as OrderStatus }));
+
+// By id_externo ("ord-…", our order id unless an older send used another one). Parts of a split sale ("…-1") too.
+export async function findByExterno(idExterno: string): Promise<OrderItem | null> {
+  const id = clean(idExterno, 100);
+  if (!/^[\w.-]{1,100}$/.test(id)) return null;
+  const tries = Array.from(new Set([id, id.replace(/-\d{1,2}$/, '')]));
+  for (const x of tries) {
+    const { data } = await (await db()).from('orders').select('data, status').eq('id', x).limit(1);
+    const hit = read(data)[0];
+    if (hit) return hit;
+    const { data: d2 } = await (await db()).from('orders').select('data, status').eq('data->pregona->>idExterno', x).limit(1);
+    const hit2 = read(d2)[0];
+    if (hit2) return hit2;
+  }
+  return null;
+}
+
+// Several at once (?ids=a,b,c), or the last orders sent to Pregona.
+export async function pregonaOrders(ids: string[]): Promise<OrderItem[]> {
+  if (ids.length) {
+    const out: OrderItem[] = [];
+    for (const id of ids.slice(0, 100)) {
+      const o = await findByExterno(id);
+      if (o) out.push(o);
+    }
+    return out;
+  }
+  const { data } = await (await db()).from('orders').select('data, status').not('data->pregona', 'is', null).order('created_at', { ascending: false }).limit(200);
+  return read(data);
+}
+
+// ---------- shipping updates ----------
+
+const pick = (b: any, keys: string[], max: number) => {
+  for (const k of keys) {
+    const v = b?.[k];
+    if (v !== undefined && v !== null && String(v).trim()) return clean(v, max);
+  }
+  return '';
+};
+
+const RANK: Partial<Record<OrderStatus, number>> = { shipped: 1, delivered: 2, returned: 2 };
+
+// Body: { id_externo, guia, transportadora, estado, novedad?, fecha? } (a few other spellings are accepted too).
+// Returns what was done, for the log in Integraciones.
+export async function pregonaShippingUpdate(body: any): Promise<{ ok: boolean; status: number; result: string }> {
+  const idExterno = pick(body, ['id_externo', 'idExterno', 'external_id', 'pedido', 'order_id'], 100);
+  if (!idExterno) return { ok: false, status: 400, result: 'Falta id_externo.' };
+  const estado = pick(body, ['estado', 'estado_transportadora', 'status', 'estado_guia'], 120);
+  const novedad = pick(body, ['novedad', 'detalle_novedad', 'novelty'], 300);
+  const guia = pick(body, ['guia', 'numero_guia', 'guide', 'tracking'], 60);
+  const transportadora = pick(body, ['transportadora', 'carrier', 'courier'], 60);
+  if (!estado && !guia && !novedad) return { ok: false, status: 400, result: `${idExterno}: falta estado, guía o novedad.` };
+  const order = await findByExterno(idExterno);
+  if (!order) return { ok: false, status: 404, result: `${idExterno}: no está en Konnexa.` };
+
+  const stage: ShipStage | null = shipStageOf(estado, novedad) || (guia && !order.trackingNumber ? 'guide' : null);
+  const now = new Date().toISOString();
+  const text = estado || (stage ? shipStageLabel(stage) : 'Actualización');
+  const prev = order.shipStatus;
+  // The same update twice (Pregona retries): nothing to do.
+  if (prev && prev.text === text && (prev.novelty || '') === novedad && (!guia || guia === order.trackingNumber))
+    return { ok: true, status: 200, result: `Pedido ${order.orderNumber}: sin cambios (${text}).` };
+  const entry = { at: now, text, stage, novelty: novedad || null };
+  const newGuide = guia && guia !== order.trackingNumber;
+  await patchOrderData(order.id, {
+    shipStatus: { stage, text, novelty: novedad || null, at: now, source: 'pregona', history: [entry, ...(prev?.history || [])].slice(0, 20) },
+    ...(newGuide ? { trackingNumber: guia, guideAt: now } : {}),
+    ...(transportadora && (newGuide || !order.carrier) ? { carrier: transportadora } : {}),
+    ...(stage === 'novelty' ? { novelty: { reason: 'carrier', text: novedad || text, at: now, by: 'Pregona', sent: false, fields: { novelty: novedad || text, guide: guia || order.trackingNumber || '', carrier: transportadora || order.carrier || '' } } } : {}),
+  });
+  // Move the order forward only (never back from delivered to shipped). Its own flows run here ("Aviso de envío").
+  const target = stage ? STAGE_STATUS[stage] : null;
+  let moved = '';
+  if (target && order.status !== 'cancelled' && target !== order.status && (RANK[target] || 0) > (RANK[order.status] || 0)) {
+    await updateOrderStatus(order.id, target);
+    moved = ` → pedido ${statusLabel(target)}`;
+  }
+  // "El envío cambia" flows (guide generated, in transit, novelty…): the customer hears about it.
+  if (stage) {
+    const fresh = { ...order, status: target && moved ? target : order.status, shipStatus: { stage, text, novelty: novedad || null, at: now, source: 'pregona' }, trackingNumber: guia || order.trackingNumber, carrier: transportadora || order.carrier } as OrderItem;
+    await (await import('@/lib/server/flows')).emitFlowEvent({ type: 'shipping_update', order: fresh, stage, key: stage === 'novelty' ? (novedad || text).slice(0, 80) : '' });
+  }
+  return { ok: true, status: 200, result: `Pedido ${order.orderNumber}: ${text}${guia ? ` · guía ${guia}` : ''}${novedad ? ` · novedad: ${novedad}` : ''}${moved}.` };
+}
+
+// ---------- who is calling ----------
+
+// The store exists and the call carries its secret (Authorization: Bearer <llave>, or ?k=<llave>).
+export async function pregonaCaller(req: Request, orgId: string): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  const org = String(orgId || '');
+  if (!/^[\w-]{1,80}$/.test(org)) return { ok: false, status: 404, error: 'tienda no encontrada' };
+  const { rawDb } = await import('@/lib/server/supabase');
+  const { data } = await rawDb().from('organizations').select('id').eq('id', org).maybeSingle();
+  if (!data) return { ok: false, status: 404, error: 'tienda no encontrada' };
+  const { storedIntegrations } = await import('@/lib/server/integrations');
+  const s = (await storedIntegrations(org)).pregona;
+  const auth = req.headers.get('authorization') || '';
+  const given = (/^Bearer\s+(\S+)$/i.exec(auth)?.[1] || new URL(req.url).searchParams.get('k') || '').trim();
+  if (!s?.hookKey) return { ok: false, status: 403, error: 'Pregona no está conectado en esta tienda' };
+  if (!hookKeyOk(given, s.hookKey)) return { ok: false, status: 401, error: 'llave no válida' };
+  return { ok: true };
+}
+
+// Last calls received, to check the setup from Integraciones → Pregona.
+export async function notePregonaHook(result: string) {
+  const { updateIntegrations } = await import('@/lib/server/integrations');
+  await updateIntegrations((st) => (st.pregona ? { ...st, pregona: { ...st.pregona, hookLog: [{ at: new Date().toISOString(), result: result.slice(0, 300) }, ...(st.pregona.hookLog || [])].slice(0, 15) } } : st)).catch(() => {});
+}

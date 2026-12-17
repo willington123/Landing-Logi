@@ -1,6 +1,7 @@
 'use client';
 
 // "Mis flujos": the store's own automations (when X → if … → wait → do Y), with recipes, a test button and the run log.
+import { SHIP_STAGES, shipStageLabel, type ShipStage } from '@/lib/shipping';
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ChevronDown, Loader2, Pencil, Play, Plus, Trash2, X, XCircle, Zap } from 'lucide-react';
 import {
@@ -62,6 +63,8 @@ function triggerText(t: FlowTrigger): string {
       return 'Entra un pedido';
     case 'order_status':
       return `Un pedido pasa a ${statusLabel(t.status)}`;
+    case 'shipping_update':
+      return `El envío pasa a ${shipStageLabel(t.stage)}`;
     case 'appointment_created':
       return 'Se agenda una cita';
     case 'appointment_status':
@@ -126,6 +129,8 @@ function defaultTrigger(type: FlowTrigger['type']): FlowTrigger {
   switch (type) {
     case 'order_status':
       return { type, status: 'shipped' };
+    case 'shipping_update':
+      return { type, stage: 'guide' };
     case 'appointment_status':
       return { type, status: 'cancelled' };
     case 'message_keyword':
@@ -244,6 +249,18 @@ function Editor({
                   {statusOptions.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {f.trigger.type === 'shipping_update' && (
+              <label className="block">
+                <span className={label}>Pasa a (lo avisa Pregona)</span>
+                <select value={f.trigger.stage} onChange={(e) => set({ trigger: { type: 'shipping_update', stage: e.target.value as ShipStage } })} className={`mt-1 ${input}`}>
+                  {SHIP_STAGES.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label} — {s.hint}
                     </option>
                   ))}
                 </select>

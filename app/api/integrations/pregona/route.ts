@@ -6,6 +6,8 @@ import { db, listLandings, listOrders } from '@/lib/server/db';
 import { getProducts } from '@/lib/server/products';
 import { currentOrgId, currentRole } from '@/lib/server/tenant';
 import { fail, failFrom, ok } from '@/lib/server/http';
+import { newPregonaHookKey } from '@/lib/server/pregona-hook';
+import { publicBaseUrl } from '@/lib/server/vapi';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -25,12 +27,14 @@ async function readCatalog(): Promise<PregonaCatalog | null> {
 }
 
 // Pregona of the current store: connection, auto-send, the Excel's stores and products, each Konnexa product with its link.
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const orgId = await currentOrgId();
     const role = await currentRole();
     const canManage = role === 'owner' || role === 'admin';
-    const s = (await storedIntegrations(orgId)).pregona;
+    let s = (await storedIntegrations(orgId)).pregona;
+    // Stores connected before the webhook existed get its key the first time a manager opens the card.
+    if (canManage && s?.key && !s.hookKey) s = (await updateIntegrations((st) => (st.pregona && !st.pregona.hookKey ? { ...st, pregona: { ...st.pregona, hookKey: newPregonaHookKey() } } : st))).pregona;
     const [landings, products, catalog, orders] = await Promise.all([
       listLandings().catch(() => []),
       getProducts().catch(() => []),
@@ -59,6 +63,16 @@ export async function GET() {
       canManage,
       connected: Boolean(s?.key),
       fuente: s?.fuente || null,
+      // Pregona → Konnexa (only managers see the key: it opens these two addresses).
+      hook:
+        canManage && s?.hookKey
+          ? {
+              key: s.hookKey,
+              ordersUrl: `${publicBaseUrl(req.nextUrl.origin)}/api/pregona/pedidos/${orgId}`,
+              webhookUrl: `${publicBaseUrl(req.nextUrl.origin)}/api/pregona/webhook/${orgId}`,
+              log: s.hookLog || [],
+            }
+          : null,
       autoSend: s?.autoSend || 'off',
       catalog,
       rules: s?.rules || [],
@@ -96,13 +110,21 @@ export async function PUT(req: NextRequest) {
       await updateIntegrations((s) => ({
         ...s,
         pregona: {
+          ...(s.pregona || {}), // a new key keeps the links, rules and the webhook key
           key: seal(key),
           fuente: fuente || s.pregona?.fuente || 'SECRET_PREGONA_ALL',
           autoSend: autoSend || s.pregona?.autoSend || 'off',
           links: s.pregona?.links || {},
+          hookKey: s.pregona?.hookKey || newPregonaHookKey(),
           connectedAt: new Date().toISOString(),
         },
       }));
+      return ok();
+    }
+    // A new webhook key (the old one stops working): { newHookKey: true }.
+    if (b.newHookKey) {
+      const cur = await updateIntegrations((s) => (s.pregona ? { ...s, pregona: { ...s.pregona, hookKey: newPregonaHookKey(), hookLog: [] } } : s));
+      if (!cur.pregona) return fail('Conecta Pregona primero.', 400);
       return ok();
     }
     // Name rules, all at once: { rules: [{ match, link }] }.
@@ -124,7 +146,7 @@ export async function PUT(req: NextRequest) {
           else delete shopifyLinks[shopifyKey(x.title)];
         }
       }
-      return { ...s, pregona: { ...s.pregona, ...(fuente ? { fuente } : {}), ...(autoSend ? { autoSend } : {}), ...(rules ? { rules } : {}), ...(shop ? { shopifyLinks } : {}) } };
+      return { ...s, pregona: { ...s.pregona, hookKey: s.pregona.hookKey || newPregonaHookKey(), ...(fuente ? { fuente } : {}), ...(autoSend ? { autoSend } : {}), ...(rules ? { rules } : {}), ...(shop ? { shopifyLinks } : {}) } };
     });
     if (!cur.pregona) return fail('Conecta Pregona primero.', 400);
     return ok();
