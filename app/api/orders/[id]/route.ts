@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { cloudEnabled, patchOrderData, updateOrderAddress, updateOrderCustomer, updateOrderStatus } from '@/lib/server/db';
+import { cloudEnabled, editOrder, patchOrderData, updateOrderAddress, updateOrderCustomer, updateOrderStatus } from '@/lib/server/db';
 import type { OrderStatus } from '@/lib/types';
 import { getAgents, myAgent } from '@/lib/server/crm-store';
 import { getUser } from '@/lib/server/accounts';
 import { sessionUserId } from '@/lib/server/tenant';
+import { sellables } from '@/lib/server/products';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,6 +31,34 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
         : null;
       await patchOrderData(params.id, { inDropi });
       return NextResponse.json({ success: true, inDropi });
+    }
+    // "Editar pedido": { edit: { customerName, phone, department, city, address, notes, productId?, offerName?, units, totalAmount } }
+    if (status === undefined && body.edit && typeof body.edit === 'object') {
+      const clean = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+      const e = body.edit;
+      const customerName = clean(e.customerName, 80);
+      const phone = clean(e.phone, 30).replace(/[^\d+\s()-]/g, '');
+      const digits = phone.replace(/\D/g, '');
+      const address = clean(e.address, 240);
+      const city = clean(e.city, 80);
+      const units = Math.round(Number(e.units));
+      const totalAmount = Math.round(Number(String(e.totalAmount ?? '').replace(/[^\d]/g, '')));
+      const bad = (error: string) => NextResponse.json({ success: false, error }, { status: 400 });
+      if (customerName.length < 2) return bad('Escribe el nombre del cliente.');
+      if (digits.length < 7 || digits.length > 15) return bad('El teléfono no es válido. Escribe los 10 dígitos del celular.');
+      if (address.length < 6 || !city) return bad('Escribe la dirección completa y la ciudad.');
+      if (!(units >= 1 && units <= 99)) return bad('Las unidades van de 1 a 99.');
+      if (!(totalAmount >= 0) || totalAmount > 100_000_000) return bad('Escribe el total a cobrar (solo números).');
+      let product: { id: string; name: string; offerName: string } | null = null;
+      if (e.productId) {
+        const p = (await sellables(200)).find((l) => l.id === String(e.productId));
+        if (!p) return bad('Ese producto ya no existe o no está publicado.');
+        const offer = (p.combos || []).find((c) => c.units === units);
+        product = { id: p.id, name: p.productName || p.title, offerName: clean(e.offerName, 60) || offer?.name || `${units} ${units === 1 ? 'unidad' : 'unidades'}` };
+      }
+      const r = await editOrder(params.id, { customerName, phone, department: clean(e.department, 80), city, address, notes: clean(e.notes, 300), product, units, totalAmount });
+      if (!r) return NextResponse.json({ success: false, error: 'Pedido no encontrado.' }, { status: 404 });
+      return NextResponse.json({ success: true, order: r.order, phoneChanged: r.phoneChanged });
     }
     // Customer data correction (from Mensajes): { customer: { customerName, phone, address, city, department? } }
     if (status === undefined && body.customer && typeof body.customer === 'object') {

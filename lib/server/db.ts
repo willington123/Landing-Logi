@@ -324,6 +324,39 @@ export async function updateOrderCustomer(id: string, fields: { customerName: st
   return { order: data, phoneChanged };
 }
 
+// "Editar pedido" (team): customer data, notes, product, units and total. Returns null when the order isn't there.
+export interface OrderEdit {
+  customerName: string;
+  phone: string;
+  department: string;
+  city: string;
+  address: string;
+  notes: string;
+  product?: { id: string; name: string; offerName: string } | null; // another product (landing or WhatsApp product)
+  units: number;
+  totalAmount: number;
+}
+export async function editOrder(id: string, e: OrderEdit) {
+  const r = await updateOrderCustomer(id, { customerName: e.customerName, phone: e.phone, address: e.address, city: e.city, department: e.department });
+  if (!r) return null;
+  const cur = r.order;
+  const productChanged = Boolean(e.product && e.product.id !== cur.landingPageId);
+  const unitsChanged = e.units !== cur.units;
+  const data: OrderItem = {
+    ...cur,
+    notes: e.notes || undefined,
+    units: e.units,
+    totalAmount: e.totalAmount,
+    ...(e.product && (productChanged || unitsChanged) ? { comboName: e.product.offerName } : !e.product && unitsChanged ? { comboName: `${e.units} ${e.units === 1 ? 'unidad' : 'unidades'}` } : {}),
+    // A new product replaces the Shopify lines (the order is now that product).
+    ...(productChanged && e.product ? { landingPageId: e.product.id, productName: e.product.name, shopifyItems: undefined } : {}),
+    editedAt: new Date().toISOString(),
+  };
+  const { error } = await (await db()).from('orders').update({ data }).eq('id', id);
+  if (error) throw new Error(error.message);
+  return { order: data, phoneChanged: r.phoneChanged };
+}
+
 // Deletes orders for good. WhatsApp conversations keep their messages; their order link is cleared.
 export async function deleteOrders(ids: string[]): Promise<number> {
   const { data, error } = await (await db()).from('orders').delete().in('id', ids).select('id');

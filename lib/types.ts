@@ -295,6 +295,7 @@ export interface OrderItem {
   callNotes?: string; // what the AI call or a call error reported
   previousAddress?: string;
   previousPhone?: string;
+  editedAt?: string; // last time the team edited the order ("Editar pedido")
   correctedAt?: string; // last time the customer corrected the order in the chat (assistant) // phone before the team corrected it (e.g. the number had no WhatsApp)
   confirmedVia?: string; // 'whatsapp' when the customer confirmed by WhatsApp
   whatsappFrom?: string;
