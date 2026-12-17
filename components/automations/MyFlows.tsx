@@ -1,6 +1,7 @@
 'use client';
 
 // "Mis flujos": the store's own automations (when X → if … → wait → do Y), with recipes, a test button and the run log.
+import { ORIGIN_LABEL, type Origin } from '@/lib/order-filters';
 import { SHIP_STAGES, shipStageLabel, type ShipStage } from '@/lib/shipping';
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ChevronDown, Loader2, Pencil, Play, Plus, Trash2, X, XCircle, Zap } from 'lucide-react';
@@ -99,7 +100,7 @@ function actionText(a: FlowAction, tags: Named[], agents: Named[]): string {
 
 function conditionText(c: FlowCondition): string {
   const f = CONDITION_FIELDS.find((x) => x.id === c.field);
-  const v = f?.kind === 'status' ? statusLabel(c.value) : f?.kind === 'bool' ? (c.value === 'si' ? 'sí' : 'no') : f?.kind === 'number' ? `$${Number(c.value).toLocaleString('es-CO')}` : `"${c.value}"`;
+  const v = f?.kind === 'origin' ? ORIGIN_LABEL[c.value as Origin] || c.value : f?.kind === 'status' ? statusLabel(c.value) : f?.kind === 'bool' ? (c.value === 'si' ? 'sí' : 'no') : f?.kind === 'number' ? `$${Number(c.value).toLocaleString('es-CO')}` : `"${c.value}"`;
   const op = { is: 'es', is_not: 'no es', gt: 'es mayor que', lt: 'es menor que', contains: 'contiene' }[c.op];
   return `${f?.label || c.field} ${op} ${v}`;
 }
@@ -337,6 +338,15 @@ function Editor({
                         </option>
                       ))}
                     </select>
+                  ) : fd.kind === 'origin' ? (
+                    <select value={c.value} onChange={(e) => setCond(i, { ...c, value: e.target.value })} className={input}>
+                      <option value="">Elige…</option>
+                      {(Object.keys(ORIGIN_LABEL) as Origin[]).map((k) => (
+                        <option key={k} value={k}>
+                          {ORIGIN_LABEL[k]}
+                        </option>
+                      ))}
+                    </select>
                   ) : fd.kind === 'bool' ? (
                     <select value={c.value} onChange={(e) => setCond(i, { ...c, value: e.target.value })} className={input}>
                       <option value="">Elige…</option>
@@ -405,6 +415,11 @@ function Editor({
                           <VarChips onPick={(t) => setAction(i, { ...a, vars: a.vars.map((x, j) => (j === k ? `${x}${t}` : x)) })} />
                         </label>
                       ))}
+                      <label className="block">
+                        <span className={label}>Si el cliente escribió en las últimas 24 h, mandar este texto en vez de la plantilla (gratis) — opcional</span>
+                        <textarea value={a.textIfOpen || ''} rows={2} maxLength={2000} onChange={(e) => setAction(i, { ...a, textIfOpen: e.target.value })} className="mt-1 w-full text-[13px] border border-slate-200 rounded-lg px-3 py-2 bg-white" placeholder="Hola {nombre}, ¿confirmamos tu pedido {pedido}?" />
+                        <VarChips onPick={(t) => setAction(i, { ...a, textIfOpen: `${a.textIfOpen || ''}${t}` })} />
+                      </label>
                     </>
                   )}
                   {(a.type === 'send_text' || a.type === 'notify_team') && (

@@ -9,6 +9,7 @@ import { formatWhen, type Appointment } from '@/lib/agenda';
 import { statusLabel, webhookUrlError, type Flow, type FlowAction, type FlowCondition, type FlowLogItem, type FlowStats } from '@/lib/flows';
 import type { OrderItem } from '@/lib/types';
 import type { ShipStage } from '@/lib/shipping';
+import { orderOrigin } from '@/lib/order-filters';
 
 const FLOWS = 'flows';
 const JOBS = 'flow_jobs';
@@ -278,6 +279,12 @@ function conditionOk(c: FlowCondition, ctx: Ctx): boolean {
     case 'status':
       actual = ctx.appt?.status || o?.status || '';
       break;
+    case 'pending':
+      actual = Boolean(o && ['pending_call', 'retry_scheduled', 'calling', 'needs_review', 'unanswered'].includes(o.status));
+      break;
+    case 'origin':
+      actual = o ? orderOrigin(o) : '';
+      break;
     case 'product':
       actual = o ? `${o.productName} ${o.comboName || ''}` : '';
       break;
@@ -322,6 +329,14 @@ async function doAction(a: FlowAction, ctx: Ctx, flow: Flow): Promise<{ ok: bool
   switch (a.type) {
     case 'send_template': {
       if (!ctx.phone) return { ok: false, error: 'No hay celular del cliente.' };
+      // The customer wrote in the last 24 h: the free text goes instead of the (paid) template.
+      const lastIn = ctx.conv?.last_inbound_at ? new Date(ctx.conv.last_inbound_at).getTime() : 0;
+      if (a.textIfOpen && Date.now() - lastIn < 24 * 3600000 - 5 * 60000) {
+        const body = fill(a.textIfOpen, ctx);
+        const result = await sendText(ctx.phone, body);
+        await recordOutbound({ phone: ctx.phone, name: ctx.name, orderId: ctx.order?.id, type: 'text', body, result, auto: true }).catch(() => {});
+        return result.ok ? { ok: true } : { ok: false, error: result.error };
+      }
       const vars = a.vars.map((v) => fill(v, ctx));
       const result = await sendTemplate(ctx.phone, { name: a.template, lang: a.lang }, vars);
       await recordOutbound({ phone: ctx.phone, name: ctx.name, orderId: ctx.order?.id, type: 'template', body: `[${a.template}] ${vars.join(' · ')}`, result, auto: true }).catch(() => {});
