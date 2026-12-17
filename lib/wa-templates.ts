@@ -185,3 +185,13 @@ export const CART_PRESET = {
   examples: ['Laura', 'Bálsamo Rosa', '$79.900', 'Medellín'],
   buttons: ['Confirmar pedido', 'No, gracias'],
 };
+
+// Follow-ups for orders still unconfirmed (utility), sent by the "Retoma 1/2/3" automations at 3 h, 12 h and 23 h:
+// {{1}} name, {{2}} product, {{3}} total. The buttons have no payload: their text is read ("Confirmar pedido"
+// confirms the customer's pending order, "Cambiar datos" hands the chat to a person, "Cancelar pedido" cancels).
+const RETOMA_BASE = { language: 'es', category: 'UTILITY' as const, examples: ['Laura', 'Faja moldeadora - 2 unidades', '$129.900'], buttons: ['Confirmar pedido', 'Cambiar datos', 'Cancelar pedido'] };
+export const RETOMA_PRESETS = [
+  { ...RETOMA_BASE, name: 'retoma_pedido_1', body: 'Hola {{1}} 👋 Tu pedido de {{2}} por {{3}} está pendiente de confirmación. ¿Lo despachamos? Pagas al recibir 🚚' },
+  { ...RETOMA_BASE, name: 'retoma_pedido_2', body: 'Hola {{1}}, seguimos guardando tu pedido de {{2}} por {{3}} 📦 Solo falta tu confirmación para enviarlo. ¿Lo confirmas?' },
+  { ...RETOMA_BASE, name: 'retoma_pedido_3', body: 'Hola {{1}}, hoy es el último día para confirmar tu pedido de {{2}} por {{3}}. Si no lo confirmas, lo liberamos. ¿Te lo enviamos?' },
+];
