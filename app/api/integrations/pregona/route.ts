@@ -14,6 +14,11 @@ const handle = (e: any) => (e instanceof Forbidden ? fail(e.message, 403) : e in
 const MODES: PregonaAuto[] = ['off', 'created', 'confirmed'];
 const FUENTE = /^[A-Z0-9_]{2,60}$/;
 
+const cleanLink = (l: any): PregonaLink | null =>
+  l && Number(l.storeId) > 0 && Number(l.productId) > 0
+    ? { storeId: Math.round(Number(l.storeId)), storeName: String(l.storeName || '').slice(0, 120), productId: Math.round(Number(l.productId)), name: String(l.name || '').slice(0, 160), size: l.size ? String(l.size).slice(0, 40) : null }
+    : null;
+
 async function readCatalog(): Promise<PregonaCatalog | null> {
   const { data } = await (await db()).from('settings').select('data').eq('id', 'pregona_catalog').maybeSingle();
   return (data?.data as PregonaCatalog) || null;
@@ -87,13 +92,22 @@ export async function PATCH(req: NextRequest) {
   try {
     await requireManager();
     const b = await req.json().catch(() => ({}));
+    // Several at once (automatic linking by name): { links: [{ productId, link }] }.
+    if (Array.isArray(b.links)) {
+      const list = (b.links as any[]).slice(0, 200).map((x) => ({ id: String(x?.productId || ''), link: cleanLink(x?.link) })).filter((x) => /^[\w-]{1,80}$/.test(x.id) && x.link);
+      const cur = await updateIntegrations((s) => {
+        if (!s.pregona) return s;
+        const links = { ...(s.pregona.links || {}) };
+        for (const x of list) links[x.id] = x.link!;
+        return { ...s, pregona: { ...s.pregona, links } };
+      });
+      if (!cur.pregona) return fail('Conecta Pregona primero.', 400);
+      return ok({ linked: list.length });
+    }
     const id = String(b.productId || '');
     if (!/^[\w-]{1,80}$/.test(id)) return fail('Producto no válido.', 400);
     const l = b.link;
-    const link: PregonaLink | null =
-      l && Number(l.storeId) > 0 && Number(l.productId) > 0
-        ? { storeId: Math.round(Number(l.storeId)), storeName: String(l.storeName || '').slice(0, 120), productId: Math.round(Number(l.productId)), name: String(l.name || '').slice(0, 160), size: l.size ? String(l.size).slice(0, 40) : null }
-        : null;
+    const link = cleanLink(l);
     if (l && !link) return fail('Escribe el ID de la tienda y el ID del producto en Pregona (solo números).', 400);
     const cur = await updateIntegrations((s) => {
       if (!s.pregona) return s;
