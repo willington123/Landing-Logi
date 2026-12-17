@@ -1,0 +1,131 @@
+import { NextRequest } from 'next/server';
+import { seal, storedIntegrations, updateIntegrations } from '@/lib/server/integrations';
+import { Forbidden, requireManager } from '@/lib/server/integrations-api';
+import { PregonaError, checkPregonaKey, parseCatalog, type PregonaAuto, type PregonaCatalog, type PregonaLink } from '@/lib/server/pregona';
+import { db, listLandings } from '@/lib/server/db';
+import { getProducts } from '@/lib/server/products';
+import { currentOrgId, currentRole } from '@/lib/server/tenant';
+import { fail, failFrom, ok } from '@/lib/server/http';
+
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
+const handle = (e: any) => (e instanceof Forbidden ? fail(e.message, 403) : e instanceof PregonaError ? fail(e.message, 400) : failFrom(e));
+const MODES: PregonaAuto[] = ['off', 'created', 'confirmed'];
+const FUENTE = /^[A-Z0-9_]{2,60}$/;
+
+async function readCatalog(): Promise<PregonaCatalog | null> {
+  const { data } = await (await db()).from('settings').select('data').eq('id', 'pregona_catalog').maybeSingle();
+  return (data?.data as PregonaCatalog) || null;
+}
+
+// Pregona of the current store: connection, auto-send, the Excel's stores and products, each Konnexa product with its link.
+export async function GET() {
+  try {
+    const orgId = await currentOrgId();
+    const role = await currentRole();
+    const canManage = role === 'owner' || role === 'admin';
+    const s = (await storedIntegrations(orgId)).pregona;
+    const [landings, products, catalog] = await Promise.all([listLandings().catch(() => []), getProducts().catch(() => []), canManage ? readCatalog().catch(() => null) : null]);
+    return ok({
+      canManage,
+      connected: Boolean(s?.key),
+      fuente: s?.fuente || null,
+      autoSend: s?.autoSend || 'off',
+      catalog,
+      products: [
+        ...landings.map((l) => ({ id: l.id, name: l.productName || l.title, image: l.mainImage || null, kind: 'landing', link: s?.links?.[l.id] || null })),
+        ...products.map((p) => ({ id: p.id, name: p.name, image: p.image || null, kind: 'product', link: s?.links?.[p.id] || null })),
+      ],
+    });
+  } catch (e) {
+    return handle(e);
+  }
+}
+
+// { key, fuente } connects (the key is checked first); { autoSend } / { fuente } change settings; { disconnect: true }.
+export async function PUT(req: NextRequest) {
+  try {
+    await requireManager();
+    const b = await req.json().catch(() => ({}));
+    if (b.disconnect) {
+      await updateIntegrations((s) => {
+        const { pregona: _gone, ...rest } = s;
+        return rest;
+      });
+      return ok();
+    }
+    const fuente = b.fuente !== undefined ? String(b.fuente).trim().toUpperCase() : undefined;
+    if (fuente !== undefined && !FUENTE.test(fuente)) return fail('La «fuente» va en mayúsculas, con letras, números o _ (la que te dio Pregona).', 400);
+    const autoSend = MODES.includes(b.autoSend) ? (b.autoSend as PregonaAuto) : undefined;
+    const key = String(b.key ?? '').trim();
+    if (key) {
+      if (key.length < 8 || key.length > 500 || /\s/.test(key)) return fail('La llave no parece válida. Cópiala completa, sin espacios.', 400);
+      await checkPregonaKey(key);
+      await updateIntegrations((s) => ({
+        ...s,
+        pregona: {
+          key: seal(key),
+          fuente: fuente || s.pregona?.fuente || 'SECRET_PREGONA_ALL',
+          autoSend: autoSend || s.pregona?.autoSend || 'off',
+          links: s.pregona?.links || {},
+          connectedAt: new Date().toISOString(),
+        },
+      }));
+      return ok();
+    }
+    const cur = await updateIntegrations((s) => (s.pregona ? { ...s, pregona: { ...s.pregona, ...(fuente ? { fuente } : {}), ...(autoSend ? { autoSend } : {}) } } : s));
+    if (!cur.pregona) return fail('Conecta Pregona primero.', 400);
+    return ok();
+  } catch (e) {
+    return handle(e);
+  }
+}
+
+// Link a Konnexa product to a Pregona product: { productId, link: PregonaLink | null }.
+export async function PATCH(req: NextRequest) {
+  try {
+    await requireManager();
+    const b = await req.json().catch(() => ({}));
+    const id = String(b.productId || '');
+    if (!/^[\w-]{1,80}$/.test(id)) return fail('Producto no válido.', 400);
+    const l = b.link;
+    const link: PregonaLink | null =
+      l && Number(l.storeId) > 0 && Number(l.productId) > 0
+        ? { storeId: Math.round(Number(l.storeId)), storeName: String(l.storeName || '').slice(0, 120), productId: Math.round(Number(l.productId)), name: String(l.name || '').slice(0, 160), size: l.size ? String(l.size).slice(0, 40) : null }
+        : null;
+    if (l && !link) return fail('Escribe el ID de la tienda y el ID del producto en Pregona (solo números).', 400);
+    const cur = await updateIntegrations((s) => {
+      if (!s.pregona) return s;
+      const links = { ...(s.pregona.links || {}) };
+      if (link) links[id] = link;
+      else delete links[id];
+      return { ...s, pregona: { ...s.pregona, links } };
+    });
+    if (!cur.pregona) return fail('Conecta Pregona primero.', 400);
+    return ok();
+  } catch (e) {
+    return handle(e);
+  }
+}
+
+// Upload Pregona's Excel (Tiendas y Productos): the file's bytes as the body, its name in ?name=.
+export async function POST(req: NextRequest) {
+  try {
+    await requireManager();
+    const buf = Buffer.from(await req.arrayBuffer());
+    if (!buf.length) return fail('Elige el Excel que te mandó Pregona.', 400);
+    if (buf.length > 8 * 1024 * 1024) return fail('El archivo es muy grande (máximo 8 MB).', 400);
+    let catalog: PregonaCatalog;
+    try {
+      catalog = parseCatalog(buf, req.nextUrl.searchParams.get('name'));
+    } catch (e: any) {
+      return fail(e instanceof PregonaError ? e.message : 'No pudimos leer el Excel. Súbelo como .xlsx, tal como te lo mandó Pregona.', 400);
+    }
+    const { error } = await (await db()).from('settings').upsert({ id: 'pregona_catalog', data: catalog });
+    if (error) throw new Error(error.message);
+    return ok({ stores: catalog.stores.length, products: catalog.products.length });
+  } catch (e) {
+    return handle(e);
+  }
+}

@@ -6,6 +6,7 @@ import DropiConnection from '@/components/integrations/DropiConnection';
 import ShopifyCarts from '@/components/integrations/ShopifyCarts';
 import ShopifyOrders from '@/components/integrations/ShopifyOrders';
 import HokoConnection from '@/components/integrations/HokoConnection';
+import PregonaConnection from '@/components/integrations/PregonaConnection';
 import { KeyConnection, ConversionsCard, MetaAdsConnection, VapiConnection, WhatsAppConnection, loadIntegrations, type IntegrationsInfo } from '@/components/integrations/Connections';
 import Sidebar from '@/components/layout/Sidebar';
 import Header from '@/components/layout/Header';
@@ -540,7 +541,7 @@ const CATEGORIES: [string, string][] = [
   ['ia', 'IA (Claude)'],
   ['meta', 'Meta: anuncios y conversiones'],
   ['tiktok', 'TikTok'],
-  ['envios', 'Envíos: Dropi y Hoko'],
+  ['envios', 'Envíos: Dropi, Hoko y Pregona'],
   ['tiendas', 'Shopify'],
   ['voz', 'Llamadas IA'],
 ];
@@ -583,7 +584,7 @@ export default function IntegrationsPage() {
           <div className="flex flex-col gap-3">
             <div>
               <p className="text-sm text-slate-500 max-w-3xl">
-                Conecta las cuentas de tu tienda: WhatsApp, Claude, Meta, Dropi, Hoko, Shopify y llamadas con IA. Las claves se guardan cifradas. El píxel de Meta se configura en cada landing o en Configuración.
+                Conecta las cuentas de tu tienda: WhatsApp, Claude, Meta, Dropi, Hoko, Pregona, Shopify y llamadas con IA. Las claves se guardan cifradas. El píxel de Meta se configura en cada landing o en Configuración.
               </p>
               <a href="/integrations/guia" className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-[13px] font-semibold text-sky-900 hover:bg-sky-100">
                 📘 Guía paso a paso para conectar todo
@@ -667,6 +668,7 @@ export default function IntegrationsPage() {
               {show('meta') && <ConversionsCard info={integ} />}
               {show('envios') && <DropiConnection />}
               {show('envios') && <HokoConnection />}
+              {show('envios') && <PregonaConnection />}
               {show('tiendas') && <ShopifyOrders />}
               {show('tiendas') && <ShopifyCarts />}
               {show('voz') && <VapiCard status={vapiStatus} integ={integ} onChanged={reload} />}

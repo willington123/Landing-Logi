@@ -63,6 +63,7 @@ export interface StoredIntegrations {
   // Dropi: token of the store in Dropi, whether confirmed orders go there on their own, and the product of each landing.
   dropi?: { token: string; domain?: string | null; autoSend: boolean; links?: Record<string, import('@/lib/server/dropi').DropiLink>; connectedAt: string };
   hoko?: import('@/lib/server/hoko').HokoStored;
+  pregona?: import('@/lib/server/pregona').PregonaStored;
   social?: {
     pages: { id: string; name: string; token: string; picture?: string | null; ig?: { id: string; username: string } | null; active: boolean }[];
     connectedAt: string;
