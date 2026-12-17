@@ -278,7 +278,7 @@ export default function PregonaConnection() {
           <div className="rounded-xl bg-amber-50/70 border border-amber-100 p-3 text-[12.5px] text-amber-900 space-y-1">
             <b>Antes de vender de verdad</b>
             <p>1. Pregona pide hacer pruebas juntos: avísales, envía uno o dos pedidos de prueba y luego cancélalos.</p>
-            <p>2. Pregona necesita la <b>cédula</b> y el <b>barrio</b> de quien recibe. Si un pedido no los tiene, en el pedido aparecen las casillas para escribirlos y reenviar.</p>
+            <p>2. Pregona necesita el <b>barrio</b> de quien recibe (la cédula es opcional). Si un pedido no tiene barrio, en el pedido aparece la casilla para escribirlo y enviar.</p>
           </div>
         </>
       )}

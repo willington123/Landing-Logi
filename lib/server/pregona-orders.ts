@@ -15,7 +15,7 @@ const patchPregona = (id: string, state: PregonaState, extra: Record<string, unk
 
 export type PregonaSendResult = { ok: true; state: PregonaState; already?: boolean } | { ok: false; error: string; state?: PregonaState };
 
-// Missing data typed in the order (cédula, barrio) is saved on the order first.
+// Missing data typed in the order (barrio, and the optional cédula) is saved on the order first.
 export async function sendOrderToPregona(orderId: string, fix: { document?: string; neighborhood?: string } = {}): Promise<PregonaSendResult> {
   const cfg = await pregonaConfig();
   if (!cfg) return { ok: false, error: 'Conecta Pregona primero (Integraciones → Pregona).' };

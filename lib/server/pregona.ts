@@ -139,7 +139,6 @@ export const pregonaExternalId = (order: OrderItem) => order.pregona?.idExterno 
 export function pregonaMissing(order: OrderItem, link?: PregonaLink | null): string[] {
   const miss: string[] = [];
   if (!link) miss.push(`vincular «${order.productName}» con un producto de Pregona (Integraciones → Pregona)`);
-  if (!(order.document || '').replace(/\D/g, '')) miss.push('la cédula del cliente');
   if (!pregonaPhone(order.phone)) miss.push('un celular de Colombia (10 dígitos, empieza por 3)');
   const a = splitAddress(order.address, order.neighborhood);
   if (!a.direccion) miss.push('la dirección');
@@ -157,7 +156,7 @@ export function buildSale(cfg: PregonaCfg, order: OrderItem, link: PregonaLink) 
     id_tienda: link.storeId,
     nombre: (order.customerName || '').trim().slice(0, 150),
     celular: pregonaPhone(order.phone) || '',
-    documento: (order.document || '').replace(/\D/g, ''),
+    ...((order.document || '').replace(/\D/g, '') ? { documento: (order.document || '').replace(/\D/g, '') } : {}), // optional (confirmed with Pregona)
     ciudad: pregonaCity(order.city, order.department),
     direccion: a.direccion.slice(0, 300),
     barrio: a.barrio.slice(0, 120),

@@ -1,6 +1,6 @@
 'use client';
 
-// In the order detail: whether the order is in Pregona (APROBADA / FRENADA and why), the cédula and barrio when the
+// In the order detail: whether the order is in Pregona (APROBADA / FRENADA and why), the barrio (and optional cédula) when the
 // order lacks them, and the "Enviar a Pregona" button.
 import React, { useEffect, useState } from 'react';
 import { orderOrgHeaders } from '@/lib/inbox-stores';
@@ -64,7 +64,6 @@ export default function PregonaOrderStatus({ order, onSent }: { order: OrderItem
 
   const can = order.status !== 'cancelled';
   const frenada = state?.estado === 'FRENADA';
-  const needDoc = !(order.document || '').replace(/\D/g, '');
   const needBarrio = !hasBarrio(order);
   return (
     <div className={`p-3 rounded-xl border space-y-2 ${frenada ? 'bg-red-50/60 border-red-100' : 'bg-amber-50/60 border-amber-100'}`}>
@@ -74,7 +73,7 @@ export default function PregonaOrderStatus({ order, onSent }: { order: OrderItem
           {frenada && state?.id && <span className="font-mono font-normal">· {state.id} · FRENADA</span>}
         </span>
         {can && (
-          <button type="button" onClick={send} disabled={busy || (needDoc && !doc.replace(/\D/g, '')) || (needBarrio && !barrio.trim())} className="h-9 px-3 rounded-lg bg-slate-900 text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50">
+          <button type="button" onClick={send} disabled={busy || (needBarrio && !barrio.trim())} className="h-9 px-3 rounded-lg bg-slate-900 text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50">
             {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />} {frenada ? 'Reenviar corregido' : state?.error ? 'Reintentar' : 'Enviar a Pregona'}
           </button>
         )}
@@ -87,11 +86,11 @@ export default function PregonaOrderStatus({ order, onSent }: { order: OrderItem
         </ul>
       ) : null}
       {frenada && <p className="text-[12px] text-slate-600">Corrige el dato (dirección, ciudad, teléfono…) en el pedido y pulsa «Reenviar corregido». O pide a Pregona que la corrija allá.</p>}
-      {can && (needDoc || needBarrio) && (
+      {can && needBarrio && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          {needDoc && (
+          {!(order.document || '').replace(/\D/g, '') && (
             <label className="text-[12px] text-slate-700">
-              Cédula de quien recibe
+              Cédula (opcional)
               <input inputMode="numeric" value={doc} onChange={(e) => setDoc(e.target.value.replace(/\D/g, '').slice(0, 15))} placeholder="Solo números" className="mt-0.5 block w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-[13px]" />
             </label>
           )}
