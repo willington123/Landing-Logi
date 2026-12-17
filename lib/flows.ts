@@ -12,7 +12,7 @@ export type FlowTrigger =
   | { type: 'appointment_created' }
   | { type: 'appointment_status'; status: AppointmentStatus };
 
-export type ConditionField = 'status' | 'product' | 'total' | 'city' | 'department' | 'fromAd' | 'service';
+export type ConditionField = 'status' | 'pending' | 'origin' | 'product' | 'total' | 'city' | 'department' | 'fromAd' | 'service';
 export type ConditionOp = 'is' | 'is_not' | 'gt' | 'lt' | 'contains';
 export interface FlowCondition {
   field: ConditionField;
@@ -21,7 +21,7 @@ export interface FlowCondition {
 }
 
 export type FlowAction =
-  | { type: 'send_template'; template: string; lang: string; vars: string[] }
+  | { type: 'send_template'; template: string; lang: string; vars: string[]; textIfOpen?: string } // textIfOpen: free text instead, if the customer wrote in the last 24 h
   | { type: 'send_text'; text: string }
   | { type: 'ai_call' }
   | { type: 'set_status'; status: OrderStatus }
@@ -98,8 +98,10 @@ export const ACTIONS: { type: FlowAction['type']; label: string; needsOrder?: bo
   { type: 'webhook', label: 'Enviar los datos a otra app (Make, Zapier, n8n…)' },
 ];
 
-export const CONDITION_FIELDS: { id: ConditionField; label: string; kind: 'text' | 'number' | 'status' | 'bool'; business: 'orders' | 'appointments' | 'both' }[] = [
+export const CONDITION_FIELDS: { id: ConditionField; label: string; kind: 'text' | 'number' | 'status' | 'bool' | 'origin'; business: 'orders' | 'appointments' | 'both' }[] = [
   { id: 'status', label: 'Estado actual', kind: 'status', business: 'both' },
+  { id: 'pending', label: 'Sigue sin confirmar', kind: 'bool', business: 'orders' },
+  { id: 'origin', label: 'Origen del pedido', kind: 'origin', business: 'orders' },
   { id: 'product', label: 'Producto', kind: 'text', business: 'orders' },
   { id: 'total', label: 'Valor del pedido', kind: 'number', business: 'orders' },
   { id: 'city', label: 'Ciudad', kind: 'text', business: 'orders' },
@@ -132,7 +134,10 @@ export const WAIT_OPTIONS: { minutes: number; label: string }[] = [
   { minutes: 30, label: '30 minutos' },
   { minutes: 60, label: '1 hora' },
   { minutes: 120, label: '2 horas' },
+  { minutes: 180, label: '3 horas' },
   { minutes: 360, label: '6 horas' },
+  { minutes: 720, label: '12 horas' },
+  { minutes: 1380, label: '23 horas (antes de que cierre la ventana de 24 h)' },
   { minutes: 1440, label: '1 día' },
   { minutes: 2880, label: '2 días' },
   { minutes: 4320, label: '3 días' },
@@ -205,7 +210,8 @@ function cleanAction(a: any): FlowAction | string {
       const vars = (Array.isArray(a.vars) ? a.vars : []).slice(0, 10).map((v: unknown) => str(v, 300));
       const empty = vars.findIndex((v: string) => !v);
       if (empty >= 0) return `Completa la variable {{${empty + 1}}} de la plantilla.`;
-      return { type: 'send_template', template, lang: str(a.lang, 12) || 'es', vars };
+      const textIfOpen = str(a.textIfOpen, 2000);
+      return { type: 'send_template', template, lang: str(a.lang, 12) || 'es', vars, ...(textIfOpen ? { textIfOpen } : {}) };
     }
     case 'send_text': {
       const text = str(a.text, 2000);
@@ -302,6 +308,54 @@ export const RECIPES: FlowRecipe[] = [
       conditions: [],
       waitMinutes: 30,
       actions: [{ type: 'send_template', template: 'pedido_en_proceso', lang: 'es', vars: ['{nombre}', '{producto}', '{ciudad}', '{total}'] }],
+    },
+  },
+  {
+    id: 'retoma_1',
+    business: 'orders',
+    title: 'Retoma 1: sin confirmar a las 3 h (Shopify)',
+    hint: 'Si el pedido de Shopify sigue sin confirmar 3 h después de entrar, le escribe al cliente. Si el cliente escribió en las últimas 24 h va un texto gratis; si no, la plantilla. Quita la condición de origen para usarlo con todos los pedidos.',
+    flow: {
+      name: 'Retoma 1 (3 h)',
+      trigger: { type: 'order_created' },
+      conditions: [
+        { field: 'pending', op: 'is', value: 'si' },
+        { field: 'origin', op: 'is', value: 'shopify' },
+      ],
+      waitMinutes: 180,
+      actions: [{ type: 'send_template', template: '', lang: 'es', vars: ['{nombre}', '{producto}', '{total}'], textIfOpen: 'Hola {nombre} 👋 Seguimos con tu pedido {pedido} de {producto} por {total}. ¿Lo despachamos hoy? Responde *CONFIRMO* o dinos qué quieres cambiar.' }],
+    },
+  },
+  {
+    id: 'retoma_2',
+    business: 'orders',
+    title: 'Retoma 2: sin confirmar a las 12 h (Shopify)',
+    hint: 'Si el pedido de Shopify sigue sin confirmar 12 h después de entrar, le escribe al cliente. Si el cliente escribió en las últimas 24 h va un texto gratis; si no, la plantilla. Quita la condición de origen para usarlo con todos los pedidos.',
+    flow: {
+      name: 'Retoma 2 (12 h)',
+      trigger: { type: 'order_created' },
+      conditions: [
+        { field: 'pending', op: 'is', value: 'si' },
+        { field: 'origin', op: 'is', value: 'shopify' },
+      ],
+      waitMinutes: 720,
+      actions: [{ type: 'send_template', template: '', lang: 'es', vars: ['{nombre}', '{producto}', '{total}'], textIfOpen: 'Hola {nombre}, tu pedido {pedido} sigue apartado 📦 Solo falta tu confirmación para enviarlo. ¿Lo despachamos? Responde *CONFIRMO*.' }],
+    },
+  },
+  {
+    id: 'retoma_3',
+    business: 'orders',
+    title: 'Retoma 3: sin confirmar a las 23 h (Shopify)',
+    hint: 'Si el pedido de Shopify sigue sin confirmar 23 h después de entrar, le escribe al cliente. Si el cliente escribió en las últimas 24 h va un texto gratis; si no, la plantilla. Quita la condición de origen para usarlo con todos los pedidos.',
+    flow: {
+      name: 'Retoma 3 (23 h)',
+      trigger: { type: 'order_created' },
+      conditions: [
+        { field: 'pending', op: 'is', value: 'si' },
+        { field: 'origin', op: 'is', value: 'shopify' },
+      ],
+      waitMinutes: 1380,
+      actions: [{ type: 'send_template', template: '', lang: 'es', vars: ['{nombre}', '{producto}', '{total}'], textIfOpen: '{nombre}, es el último aviso: si no confirmamos tu pedido {pedido} hoy, se libera. ¿Te lo enviamos? Responde *CONFIRMO* 🙌' }],
     },
   },
   {
