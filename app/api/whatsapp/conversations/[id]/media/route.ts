@@ -87,15 +87,17 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       return NextResponse.json({ success: false, code: 'outside_window', error: 'Han pasado más de 24 horas desde el último mensaje del cliente. WhatsApp solo permite escribirle con una plantilla aprobada.' }, { status: 409 });
 
     let link = publicFileUrl(path);
-    // Audio (recorded here or uploaded) goes as a WhatsApp voice note: converted to OGG/Opus.
-    if (kind === 'audio' && !/\.ogg$/i.test(path)) {
+    let voice: Buffer | undefined;
+    // Audio (recorded here or uploaded, an .ogg too: it can be stereo or Vorbis) goes as a WhatsApp voice note:
+    // always converted to mono OGG/Opus, and those bytes go straight to WhatsApp.
+    if (kind === 'audio') {
       const { toVoiceNote } = await import('@/lib/server/product-media');
-      const { data } = await toVoiceNote(await downloadFile(path));
-      link = await uploadPublicFile(`chat/${org}/${params.id}`, data, 'audio/ogg', 'ogg');
+      voice = (await toVoiceNote(await downloadFile(path))).data;
+      link = await uploadPublicFile(`chat/${org}/${params.id}`, voice, 'audio/ogg', 'ogg');
     }
     const caption = String(b.caption || '').trim().slice(0, 1024);
     const filename = String(b.filename || '').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 120);
-    const result = await sendMedia(params.id, kind, link, { caption, filename });
+    const result = await sendMedia(params.id, kind, link, { caption, filename, data: voice });
     const body = caption ? `${LABEL[kind]}: ${caption}` : kind === 'document' && filename ? `📄 ${filename}` : LABEL[kind];
     await recordOutbound({ phone: params.id, type: kind, body, result, by: await whoAmI(), payload: { type: kind, [kind]: { link, ...(caption && kind !== 'audio' ? { caption } : {}), ...(filename ? { filename } : {}) } } });
     if (!result.ok) return NextResponse.json({ success: false, error: `WhatsApp rechazó el archivo: ${result.error}` }, { status: 502 });

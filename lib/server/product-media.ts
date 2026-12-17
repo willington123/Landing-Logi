@@ -84,13 +84,14 @@ export async function toMp3(input: Buffer): Promise<Buffer> {
 }
 
 // Any audio (mp3, m4a, ogg, webm from the panel's recorder…) → OGG/Opus mono, the format WhatsApp plays as a voice note.
+// 32 kbps for speech: WhatsApp shows the play button only up to 512 KB (about 2 minutes at this rate).
 export async function toVoiceNote(input: Buffer): Promise<{ data: Buffer; seconds: number | null }> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'vn-'));
   const src = path.join(dir, `in-${randomUUID()}`);
   const out = path.join(dir, 'out.ogg');
   try {
     await fs.writeFile(src, input);
-    const r = await run(ffmpegPath(), ['-hide_banner', '-nostdin', '-y', '-i', src, '-vn', '-t', String(MAX_AUDIO_SECONDS), '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '64k', '-vbr', 'on', '-compression_level', '5', '-application', 'audio', '-f', 'ogg', out]);
+    const r = await run(ffmpegPath(), ['-hide_banner', '-nostdin', '-y', '-i', src, '-vn', '-t', String(MAX_AUDIO_SECONDS), '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '32k', '-vbr', 'on', '-compression_level', '10', '-application', 'voip', '-f', 'ogg', out]);
     if (r.code !== 0) throw userError('No pudimos leer ese audio. Prueba con un mp3, m4a u ogg.');
     const m = /Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/.exec(r.err);
     const total = m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : null;
