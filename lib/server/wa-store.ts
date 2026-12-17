@@ -252,7 +252,42 @@ export async function listConversations(limit = 200, include: string[] = []) {
     rows.push(...((more || []) as WaConversation[]));
   }
   const orders = await orderSummaries(Array.from(new Set(rows.map((r) => r.order_id).filter(Boolean) as string[])));
-  return rows.map((r) => ({ ...r, order: (r.order_id && orders[r.order_id]) || null }));
+  const out = rows.map((r) => ({ ...r, order: (r.order_id && orders[r.order_id]) || null }));
+  // Chats that would show as "Por retomar" (we wrote last, quiet 2–24 h) but have no linked order: the customer
+  // may have bought from a landing, Shopify or another chat. Attach their latest order so they aren't chased again.
+  const now = Date.now();
+  const loose = out.filter((r) => {
+    if (r.order || !r.last_inbound_at || !r.last_message_at || r.last_message_at <= r.last_inbound_at) return false;
+    const quiet = now - new Date(r.last_inbound_at).getTime();
+    return quiet >= 2 * 3600_000 && quiet < 24 * 3600_000;
+  });
+  if (loose.length) {
+    const found = await latestOrdersFor(loose.map((r) => r.id)).catch(() => ({}) as Record<string, OrderSummary>);
+    for (const r of loose) if (found[r.id]) r.order = found[r.id];
+  }
+  return out;
+}
+
+// Newest order (last 60 days, not cancelled) of each phone, matched like samePhone.
+export async function latestOrdersFor(phones: string[]): Promise<Record<string, OrderSummary>> {
+  if (!phones.length) return {};
+  // Only the phone fields, so this stays light even with many orders.
+  const { data, error } = await (await db())
+    .from('orders')
+    .select('id, phone:data->>phone, from:data->>whatsappFrom, prev:data->>previousPhone, to:data->whatsapp->>to')
+    .gte('created_at', new Date(Date.now() - 60 * 86400_000).toISOString())
+    .neq('status', 'cancelled')
+    .order('created_at', { ascending: false })
+    .limit(3000);
+  if (error) throw new Error(error.message);
+  const out: Record<string, string> = {};
+  for (const r of (data || []) as any[]) {
+    const o = { phone: r.phone || '', whatsappFrom: r.from || undefined, previousPhone: r.prev || undefined, whatsapp: r.to ? { to: r.to } : undefined } as any;
+    for (const ph of phones) if (!out[ph] && samePhone(o, ph)) out[ph] = r.id;
+  }
+  const ids = Array.from(new Set(Object.values(out)));
+  const sums = await orderSummaries(ids);
+  return Object.fromEntries(Object.entries(out).filter(([, id]) => sums[id]).map(([ph, id]) => [ph, sums[id]]));
 }
 
 export async function getConversationWithOrder(id: string) {

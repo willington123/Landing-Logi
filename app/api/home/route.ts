@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { cloudEnabled, db } from '@/lib/server/db';
-import { samePhone } from '@/lib/server/wa-store';
+import { latestOrdersFor } from '@/lib/server/wa-store';
 import { chatScope, getAgents, getAssignments, getConversationAds, getConversationTags, getTags, myAgent } from '@/lib/server/crm-store';
 import { botConfigured, getBotSettings, getBotStatesSettled } from '@/lib/server/bot';
 import { followUpsSent } from '@/lib/server/followup';
@@ -74,10 +74,9 @@ export async function GET(req: NextRequest) {
       (c: any) => c.last_message_at && c.last_message_at > c.last_inbound_at && !states[c.id]?.paused && visible(c.id),
     );
     if (retakeRows.length) {
-      // Already ordered from a landing or another chat.
-      const { data: recent } = await d.from('orders').select('data').gte('created_at', new Date(now - 2 * 86400_000).toISOString()).limit(1000);
-      const orders = (recent || []).map((r: any) => r.data as OrderItem);
-      retakeRows = retakeRows.filter((c: any) => !orders.some((o) => samePhone(o as any, c.id)));
+      // Already ordered from a landing, Shopify or another chat (or the chat has its order linked).
+      const bought = await latestOrdersFor(retakeRows.filter((c: any) => !c.order_id).map((c: any) => c.id));
+      retakeRows = retakeRows.filter((c: any) => !c.order_id && !bought[c.id]);
     }
 
     // Conversation rows and linked orders for the lists.
