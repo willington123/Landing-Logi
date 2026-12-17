@@ -3,7 +3,7 @@
 // "Avisos en este dispositivo": notices on the phone or computer even with Konnexa closed.
 import React, { useEffect, useState } from 'react';
 import { Bell, BellOff, BellRing, Loader2, X } from 'lucide-react';
-import { disablePush, enablePush, pushState, type PushMode, type PushState } from '@/lib/push-client';
+import { disablePush, enablePush, pushState, testPush, type PushMode, type PushState } from '@/lib/push-client';
 
 const HIDE_KEY = 'konnexa_push_banner_hidden';
 
@@ -25,7 +25,29 @@ function usePush() {
       setBusy(false);
     }
   };
-  return { state, busy, error, on: (mode: PushMode = 'all') => run(() => enablePush(mode)), off: () => run(disablePush) };
+  const [tested, setTested] = useState(false);
+  const test = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await testPush();
+      setTested(true);
+      setTimeout(() => setTested(false), 6000);
+    } catch (e: any) {
+      setError(e?.message || 'No se pudo enviar el aviso de prueba.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return {
+    state,
+    busy,
+    error,
+    tested,
+    test,
+    on: (mode: PushMode = state?.mode || 'all', orders = state?.orders !== false) => run(() => enablePush(mode, orders)),
+    off: () => run(disablePush),
+  };
 }
 
 const HELP: Record<string, string> = {
@@ -36,7 +58,7 @@ const HELP: Record<string, string> = {
 
 // Row for a settings menu (Mensajes → Filtros avanzados).
 export function PushAlertsRow() {
-  const { state, busy, error, on, off } = usePush();
+  const { state, busy, error, tested, test, on, off } = usePush();
   if (!state) return null;
   const icon = busy ? <Loader2 className="w-4 h-4 text-slate-400 animate-spin" /> : state.status === 'on' ? <BellRing className="w-4 h-4 text-emerald-600" /> : <BellOff className="w-4 h-4 text-slate-400" />;
   if (HELP[state.status])
@@ -55,6 +77,17 @@ export function PushAlertsRow() {
           <option value="all">Cada mensaje que espera a una persona</option>
           <option value="handoff">Solo cuando la IA pide un asesor</option>
         </select>
+      )}
+      {state.status === 'on' && (
+        <label className="ml-6 flex items-center gap-2 text-[12px] text-slate-700">
+          <input type="checkbox" checked={state.orders !== false} onChange={(e) => on(state.mode, e.target.checked)} disabled={busy} className="rounded border-slate-300" />
+          💰 Avisarme de cada pedido nuevo
+        </label>
+      )}
+      {state.status === 'on' && (
+        <button type="button" onClick={test} disabled={busy} className="ml-6 h-8 px-3 rounded-lg border border-slate-200 bg-white text-[12px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+          {tested ? '✓ Enviado: mira tu celular' : 'Probar aviso'}
+        </button>
       )}
       {error && <p className="ml-6 text-[12px] text-red-600">{error}</p>}
     </div>
@@ -83,7 +116,7 @@ export function PushAlertsBanner() {
     <div className="px-4 py-2.5 border-b border-blue-100 bg-blue-50/70 flex items-center gap-3 text-[13px] text-blue-950">
       <Bell className="w-4 h-4 shrink-0 text-brand-blue" />
       <p className="flex-1 min-w-0">
-        {state.status === 'ios-install' ? HELP['ios-install'] : 'Recibe un aviso en este dispositivo cuando un cliente necesite a una persona, aunque Konnexa esté cerrado.'}
+        {state.status === 'ios-install' ? HELP['ios-install'] : 'Recibe un aviso en este dispositivo con cada pedido nuevo y cuando un cliente necesite a una persona, aunque Konnexa esté cerrado.'}
         {error && <span className="block text-red-600">{error}</span>}
       </p>
       {state.status === 'off' && (

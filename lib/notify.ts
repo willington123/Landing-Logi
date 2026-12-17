@@ -31,6 +31,12 @@ export function playHandoffSound() {
   playTones([660, 880, 1175], 0.16);
 }
 
+// A new order: a bright "cha-ching" (quick rising notes and a high ring), different from chats.
+export function playOrderSound() {
+  playTones([1047, 1319, 1568, 2093], 0.09);
+  setTimeout(() => playTones([2637, 2093, 2637], 0.07), 420);
+}
+
 function playTones(freqs: number[], step: number) {
   try {
     const AC = window.AudioContext || (window as any).webkitAudioContext;

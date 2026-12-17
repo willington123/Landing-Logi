@@ -10,6 +10,7 @@ import LandingWizardModal from '@/components/landings/LandingWizardModal';
 import TeamSettings from '@/components/account/TeamSettings';
 import StoreLogo from '@/components/account/StoreLogo';
 import DomainsCard from '@/components/account/DomainsCard';
+import { PushAlertsRow } from '@/components/layout/PushAlerts';
 import {
   Settings,
   Store,
@@ -186,6 +187,17 @@ export default function SettingsPage() {
                     Servientrega, Coordinadora, Interrapidísimo, Envía
                   </p>
                 </div>
+              </div>
+            </div>
+
+            {/* Notices on this phone/computer */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-3">
+              <div className="border-b border-slate-100 pb-3">
+                <h3 className="text-[15px] font-semibold text-slate-900">🔔 Avisos en este celular o computador</h3>
+                <p className="text-xs text-slate-500 mt-1">Te llega un aviso llamativo con cada pedido nuevo y cuando un cliente necesita a una persona, aunque Konnexa esté cerrado. Actívalo en cada celular donde quieras recibirlos.</p>
+              </div>
+              <div className="text-[13px]">
+                <PushAlertsRow />
               </div>
             </div>
 

@@ -24,13 +24,13 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// Body: { subscription, mode: 'all' | 'handoff' }
+// Body: { subscription, mode: 'all' | 'handoff', orders?: boolean }
 export async function POST(req: NextRequest) {
   try {
     const uid = await user();
     const b = await req.json().catch(() => ({}));
-    await saveDevice(uid, b.subscription, b.mode === 'handoff' ? 'handoff' : 'all', req.headers.get('user-agent') || '');
-    return ok({ subscribed: true, mode: b.mode === 'handoff' ? 'handoff' : 'all' });
+    await saveDevice(uid, b.subscription, b.mode === 'handoff' ? 'handoff' : 'all', req.headers.get('user-agent') || '', b.orders !== false);
+    return ok({ subscribed: true, mode: b.mode === 'handoff' ? 'handoff' : 'all', orders: b.orders !== false });
   } catch (e: any) {
     return e?.status === 400 || e?.status === 401 ? fail(e.message, e.status) : failFrom(e);
   }

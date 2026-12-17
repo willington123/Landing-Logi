@@ -94,6 +94,11 @@ export default function OrdersPage() {
   const [filters, setFilters] = useState<OrderFilters>(EMPTY_FILTERS);
   const [landingNames, setLandingNames] = useState<Record<string, string>>({});
   const [searchQuery, setSearchQuery] = useState('');
+  // /orders?q=<número> (from the "Nuevo pedido" notice) opens with that order searched.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get('q');
+    if (q) setSearchQuery(q.slice(0, 60));
+  }, []);
   const [selectedOrder, setSelectedOrder] = useState<OrderItem | null>(null);
   const [bulkMsg, setBulkMsg] = useState<string | null>(null);
   const [dropiBulk, setDropiBulk] = useState(false);

@@ -12,6 +12,7 @@ export interface PushDevice {
   endpoint: string;
   keys: { p256dh: string; auth: string };
   mode: PushMode;
+  orders?: boolean; // new orders too (on unless turned off)
   ua: string;
   at: string;
 }
@@ -49,7 +50,7 @@ const readSubs = async () => (await readRow<Subs>('push_subs')) || {};
 const validSub = (s: any) =>
   typeof s?.endpoint === 'string' && /^https:\/\/[\w.-]+\//.test(s.endpoint) && s.endpoint.length < 1000 && typeof s?.keys?.p256dh === 'string' && typeof s?.keys?.auth === 'string' && s.keys.p256dh.length < 200 && s.keys.auth.length < 100;
 
-export async function saveDevice(userId: string, sub: any, mode: PushMode, ua: string) {
+export async function saveDevice(userId: string, sub: any, mode: PushMode, ua: string, orders = true) {
   if (!validSub(sub)) throw Object.assign(new Error('Este navegador no entregó una suscripción válida.'), { status: 400 });
   const all = await readSubs();
   // A device belongs to whoever signed in on it last.
@@ -58,7 +59,7 @@ export async function saveDevice(userId: string, sub: any, mode: PushMode, ua: s
     if (!all[uid].length) delete all[uid];
   }
   const mine = all[userId] || [];
-  mine.push({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, mode: mode === 'handoff' ? 'handoff' : 'all', ua: ua.slice(0, 120), at: new Date().toISOString() });
+  mine.push({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, mode: mode === 'handoff' ? 'handoff' : 'all', orders, ua: ua.slice(0, 120), at: new Date().toISOString() });
   all[userId] = mine.slice(-MAX_DEVICES);
   await writeRow('push_subs', all);
 }
@@ -72,11 +73,11 @@ export async function removeDevice(userId: string, endpoint: string) {
 export async function deviceState(userId: string, endpoint: string | null) {
   const mine = (await readSubs())[userId] || [];
   const d = endpoint ? mine.find((x) => x.endpoint === endpoint) : null;
-  return { subscribed: Boolean(d), mode: d?.mode || 'all', devices: mine.length };
+  return { subscribed: Boolean(d), mode: d?.mode || 'all', orders: d?.orders !== false, devices: mine.length };
 }
 
 export interface PushNotice {
-  kind: 'handoff' | 'message';
+  kind: 'handoff' | 'message' | 'order';
   chatId: string;
   title: string;
   body: string;
@@ -93,6 +94,48 @@ async function recipients(orgId: string, chatId: string): Promise<string[]> {
   return members.filter((m) => m.role !== 'member' || !restricted.has(m.userId)).map((m) => m.userId);
 }
 
+interface Payload {
+  kind: PushNotice['kind'] | 'test';
+  title: string;
+  body: string;
+  url: string;
+  tag: string;
+}
+
+// Sends one notice to the given devices; forgets the ones the phone unsubscribed. Returns how many got it.
+async function deliver(targets: PushDevice[], p: Payload): Promise<number> {
+  if (!targets.length) return 0;
+  const k = await vapid();
+  const payload = JSON.stringify({ ...p, title: p.title.slice(0, 80), body: p.body.replace(/\s+/g, ' ').slice(0, 160) });
+  const gone: string[] = [];
+  let sent = 0;
+  await Promise.all(
+    targets.map(async (d) => {
+      try {
+        await webpush.sendNotification({ endpoint: d.endpoint, keys: d.keys }, payload, {
+          vapidDetails: { subject: 'mailto:soporte@konnexa.lat', publicKey: k.publicKey, privateKey: k.privateKey },
+          TTL: 3600,
+          urgency: 'high',
+          timeout: 8000,
+        });
+        sent++;
+      } catch (e: any) {
+        if (e?.statusCode === 404 || e?.statusCode === 410) gone.push(d.endpoint); // the device unsubscribed
+        else console.error('Aviso push: no se pudo enviar', e?.statusCode || e?.message || e);
+      }
+    }),
+  );
+  if (gone.length) {
+    const fresh = await readSubs();
+    for (const uid of Object.keys(fresh)) {
+      fresh[uid] = fresh[uid].filter((d) => !gone.includes(d.endpoint));
+      if (!fresh[uid].length) delete fresh[uid];
+    }
+    await writeRow('push_subs', fresh);
+  }
+  return sent;
+}
+
 // Never throws: a notice that can't be sent must not break the reply to the customer.
 export async function pushToStore(n: PushNotice, orgId = requestOrgSync()): Promise<number> {
   try {
@@ -100,42 +143,28 @@ export async function pushToStore(n: PushNotice, orgId = requestOrgSync()): Prom
     const all = await readSubs();
     if (!Object.keys(all).length) return 0;
     const users = (await recipients(orgId, n.chatId)).filter((u) => all[u]?.length);
-    if (!users.length) return 0;
-    const k = await vapid();
-    const payload = JSON.stringify({ title: n.title.slice(0, 80), body: n.body.replace(/\s+/g, ' ').slice(0, 160), url: `/crm?c=${encodeURIComponent(n.chatId)}`, tag: `chat-${n.chatId}` });
-    const gone: string[] = [];
-    let sent = 0;
-    await Promise.all(
-      users.flatMap((u) =>
-        all[u]
-          .filter((d) => n.kind === 'handoff' || d.mode === 'all')
-          .map(async (d) => {
-            try {
-              await webpush.sendNotification({ endpoint: d.endpoint, keys: d.keys }, payload, {
-                vapidDetails: { subject: 'mailto:soporte@konnexa.lat', publicKey: k.publicKey, privateKey: k.privateKey },
-                TTL: 3600,
-                urgency: 'high',
-                timeout: 8000,
-              });
-              sent++;
-            } catch (e: any) {
-              if (e?.statusCode === 404 || e?.statusCode === 410) gone.push(d.endpoint); // the device unsubscribed
-              else console.error('Aviso push: no se pudo enviar', e?.statusCode || e?.message || e);
-            }
-          }),
-      ),
-    );
-    if (gone.length) {
-      const fresh = await readSubs();
-      for (const uid of Object.keys(fresh)) {
-        fresh[uid] = fresh[uid].filter((d) => !gone.includes(d.endpoint));
-        if (!fresh[uid].length) delete fresh[uid];
-      }
-      await writeRow('push_subs', fresh);
-    }
-    return sent;
+    const targets = users.flatMap((u) => all[u].filter((d) => (n.kind === 'order' ? d.orders !== false : n.kind === 'handoff' || d.mode === 'all')));
+    const url = n.kind === 'order' ? `/orders?q=${encodeURIComponent(n.chatId)}` : `/crm?c=${encodeURIComponent(n.chatId)}`;
+    return await deliver(targets, { kind: n.kind, title: n.title, body: n.body, url, tag: `${n.kind === 'order' ? 'order' : 'chat'}-${n.chatId}` });
   } catch (e) {
     console.error('Aviso push', e);
     return 0;
   }
+}
+
+// A new order (landing, Shopify, the assistant…): "💰 ¡Nuevo pedido! $129.900". Orders typed by the team don't
+// notify. Waits at most 4 s so the customer's checkout never hangs on it.
+export async function pushNewOrder(order: { orderNumber: string; customerName: string; productName: string; comboName?: string; totalAmount: number; city?: string; source?: string }) {
+  if (order.source === 'manual') return 0;
+  const money = '$' + new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 }).format(Number(order.totalAmount) || 0);
+  const product = order.comboName && order.comboName.includes(order.productName) ? order.comboName : [order.productName, order.comboName].filter(Boolean).join(' · ');
+  const from = order.source === 'shopify' ? ' (Shopify)' : order.source === 'whatsapp_bot' ? ' (WhatsApp)' : '';
+  const send = pushToStore({ kind: 'order', chatId: order.orderNumber, title: `💰 ¡Nuevo pedido! ${money}`, body: `${order.customerName || 'Cliente'} · ${product}${order.city ? ` · ${order.city}` : ''}${from}` });
+  return Promise.race([send, new Promise<number>((r) => setTimeout(() => r(0), 4000))]);
+}
+
+// "Probar aviso": a sample order notice to this person's own devices.
+export async function pushTest(userId: string): Promise<number> {
+  const mine = (await readSubs())[userId] || [];
+  return deliver(mine, { kind: 'test', title: '💰 ¡Nuevo pedido! $129.900', body: 'Así te llegan los pedidos: Laura Gómez · Crema facial x2 · Medellín', url: '/orders', tag: 'konnexa-test' });
 }
