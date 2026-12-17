@@ -56,7 +56,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
         const offer = (p.combos || []).find((c) => c.units === units);
         product = { id: p.id, name: p.productName || p.title, offerName: clean(e.offerName, 60) || offer?.name || `${units} ${units === 1 ? 'unidad' : 'unidades'}` };
       }
-      const r = await editOrder(params.id, { customerName, phone, department: clean(e.department, 80), city, address, notes: clean(e.notes, 300), product, units, totalAmount });
+      const r = await editOrder(params.id, { customerName, phone, department: clean(e.department, 80), city, address, notes: clean(e.notes, 300), document: String(e.document ?? '').replace(/\D/g, '').slice(0, 10), product, units, totalAmount });
       if (!r) return NextResponse.json({ success: false, error: 'Pedido no encontrado.' }, { status: 404 });
       return NextResponse.json({ success: true, order: r.order, phoneChanged: r.phoneChanged });
     }

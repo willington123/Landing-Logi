@@ -33,6 +33,7 @@ export default function OrderEditor({ order, onSaved }: { order: OrderItem; onSa
     city: order.city || '',
     address: order.address || '',
     notes: order.notes || '',
+    document: order.document || '',
   });
   const [f, setF] = useState(init);
   useEffect(() => {
@@ -89,6 +90,7 @@ export default function OrderEditor({ order, onSaved }: { order: OrderItem; onSa
             city: f.city,
             address: f.address,
             notes: f.notes,
+            document: f.document,
             units: Number(f.units),
             totalAmount: Number(digits(f.total)),
             ...(productChanged || (f.productId && offer) ? { productId: f.productId, offerName: offer?.name || '' } : {}),
@@ -200,6 +202,10 @@ export default function OrderEditor({ order, onSaved }: { order: OrderItem; onSa
             <label className={`${label} block`}>
               Dirección (con barrio)
               <input value={f.address} onChange={(e) => set('address', e.target.value)} placeholder="Calle 10 # 43-20, Apto 301, Barrio Laureles" className={input} />
+            </label>
+            <label className={`${label} block`}>
+              Cédula (opcional: 5 a 10 números, no el celular; si no la sabes, déjala vacía)
+              <input inputMode="numeric" value={f.document} onChange={(e) => set('document', digits(e.target.value).slice(0, 10))} className={input} />
             </label>
             <label className={`${label} block`}>
               Notas
