@@ -332,6 +332,7 @@ export interface OrderEdit {
   city: string;
   address: string;
   notes: string;
+  document?: string; // cédula ('' clears it)
   product?: { id: string; name: string; offerName: string } | null; // another product (landing or WhatsApp product)
   units: number;
   totalAmount: number;
@@ -345,6 +346,7 @@ export async function editOrder(id: string, e: OrderEdit) {
   const data: OrderItem = {
     ...cur,
     notes: e.notes || undefined,
+    ...(e.document !== undefined ? { document: e.document || undefined } : {}),
     units: e.units,
     totalAmount: e.totalAmount,
     ...(e.product && (productChanged || unitsChanged) ? { comboName: e.product.offerName } : !e.product && unitsChanged ? { comboName: `${e.units} ${e.units === 1 ? 'unidad' : 'unidades'}` } : {}),

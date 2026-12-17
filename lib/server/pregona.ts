@@ -114,7 +114,7 @@ export function pregonaPhone(phone: string): string | null {
 // "Calle 45A # 10-20, Apto 301, Barrio Laureles" → street, complement and neighborhood apart.
 // The barrio is never asked again: it comes from the order (field, "Barrio X" anywhere, or the last part of the
 // address that isn't an apartment / house), and the city when the address has nothing else.
-const COMPLEMENT = /^(apto|apartamento|apt|ap|torre|t|casa|cs|interior|int|piso|bloque|bl|local|oficina|of|manzana|mz|lote|etapa|edificio|ed|unidad|porteria)\b/i;
+const COMPLEMENT = /^(apto|apartamento|apt|ap|torre|t|casa|cs|interior|int|piso|bloque|bl|local|oficina|of|manzana|mz|lote|etapa|edificio|ed|unidad|porteria|conjunto|conj|urbanizacion|urbanización|urb|condominio|residencial)\b/i;
 export function splitAddress(address: string, neighborhood?: string | null, city?: string | null) {
   let barrio = (neighborhood || '').trim().replace(/^barrio\s+/i, '');
   let text = (address || '').replace(/\s+/g, ' ').trim();
@@ -215,6 +215,13 @@ export function pregonaMissing(order: OrderItem, plan: PregonaPlan): string[] {
   return miss;
 }
 
+// Pregona takes a cédula of 5 to 10 digits that isn't the phone; anything else is left out (it's optional).
+export function pregonaDocument(order: OrderItem): string {
+  const d = (order.document || '').replace(/\D/g, '');
+  const phone = (order.phone || '').replace(/\D/g, '').replace(/^57(?=3\d{9}$)/, '');
+  return d.length >= 5 && d.length <= 10 && d !== phone && !phone.endsWith(d) ? d : '';
+}
+
 export function buildSale(cfg: Pick<PregonaCfg, 'fuente'>, order: OrderItem, plan: Extract<PregonaPlan, { ok: true }>) {
   const a = splitAddress(order.address, order.neighborhood, order.city);
   return {
@@ -223,7 +230,7 @@ export function buildSale(cfg: Pick<PregonaCfg, 'fuente'>, order: OrderItem, pla
     id_tienda: plan.storeId,
     nombre: (order.customerName || '').trim().slice(0, 150),
     celular: pregonaPhone(order.phone) || '',
-    ...((order.document || '').replace(/\D/g, '') ? { documento: (order.document || '').replace(/\D/g, '') } : {}), // optional (confirmed with Pregona)
+    ...(pregonaDocument(order) ? { documento: pregonaDocument(order) } : {}), // optional: only a valid cédula is sent
     ciudad: pregonaCity(order.city, order.department),
     direccion: a.direccion.slice(0, 300),
     barrio: a.barrio.slice(0, 120),

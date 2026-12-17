@@ -73,13 +73,20 @@ export default function PregonaOrderStatus({ order, onSent }: { order: OrderItem
         )}
       </div>
       {frenada && state?.problemas?.length ? (
-        <ul className="text-[12.5px] text-red-700 list-disc pl-5">
-          {state.problemas.map((p, i) => (
-            <li key={i}>{p}</li>
-          ))}
+        <ul className="text-[12.5px] list-disc pl-5 space-y-0.5">
+          {state.problemas.map((p, i) =>
+            /^la huella/i.test(p) ? (
+              // Pregona's customer score: information, not a reason to fix.
+              <li key={i} className="text-emerald-700">
+                {p.replace(/^La Huella:\s*green,?/i, 'Huella del cliente: buena,')} <span className="text-slate-500">(dato informativo, no hay que corregirlo)</span>
+              </li>
+            ) : (
+              <li key={i} className="text-red-700">{p}</li>
+            ),
+          )}
         </ul>
       ) : null}
-      {frenada && <p className="text-[12px] text-slate-600">Corrige el dato (dirección, ciudad, teléfono…) en el pedido y pulsa «Reenviar corregido». O pide a Pregona que la corrija allá.</p>}
+      {frenada && <p className="text-[12px] text-slate-600">Toca «Editar pedido» arriba, corrige el dato (dirección, ciudad, cédula…) y luego pulsa «Reenviar corregido». O pide a Pregona que la corrija allá.</p>}
       <p className="text-[12.5px] text-slate-600">{state?.error ? <span className="text-red-600">{state.error}</span> : !can ? 'Pedido cancelado: no se envía.' : frenada ? null : 'Aún no está en Pregona.'}</p>
     </div>
   );
