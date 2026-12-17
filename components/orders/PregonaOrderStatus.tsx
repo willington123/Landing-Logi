@@ -54,6 +54,30 @@ export default function PregonaOrderStatus({ order, onSent }: { order: OrderItem
           </span>
         </span>
         {cancel && !cancel.cancelled && <p className="text-[12.5px] text-red-600">No se pudo cancelar en Pregona: {cancel.reason}</p>}
+        {order.shipStatus && (
+          <div className="pt-1 space-y-0.5">
+            <p className="text-[12.5px] text-slate-800">
+              🚚 Envío: <b>{order.shipStatus.text}</b>
+              {order.trackingNumber && <span> · guía {order.trackingNumber}</span>}
+              {order.carrier && <span> · {order.carrier}</span>}
+              <span className="text-slate-500"> · {when(order.shipStatus.at)}</span>
+            </p>
+            {order.shipStatus.novelty && <p className="text-[12.5px] text-amber-800">Novedad: {order.shipStatus.novelty}</p>}
+            {(order.shipStatus.history || []).length > 1 && (
+              <details className="text-[12px] text-slate-600">
+                <summary className="cursor-pointer">Historial del envío</summary>
+                <ul className="mt-1 space-y-0.5">
+                  {order.shipStatus.history!.map((h, i) => (
+                    <li key={i}>
+                      {when(h.at)} · {h.text}
+                      {h.novelty ? ` · ${h.novelty}` : ''}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </div>
+        )}
       </div>
     );
 

@@ -2,6 +2,7 @@
 
 // Integraciones → Pregona: the private key Pregona gives, when orders go on their own, Pregona's Excel of stores and
 // products, and each Konnexa product linked to its product (and size) in Pregona.
+import PregonaHook, { type PregonaHookInfo } from '@/components/integrations/PregonaHook';
 import React, { useEffect, useMemo, useState } from 'react';
 import PregonaBulk from '@/components/integrations/PregonaBulk';
 import PregonaRules from '@/components/integrations/PregonaRules';
@@ -32,6 +33,7 @@ interface Info {
   rules: { match: string; link: Link }[];
   unmatched: string[];
   shopify: ShopifyRow[];
+  hook: PregonaHookInfo | null;
 }
 
 async function call<T = any>(url: string, init?: RequestInit): Promise<T> {
@@ -287,6 +289,8 @@ export default function PregonaConnection() {
           <PregonaShopify rows={info.shopify || []} catalog={info.catalog} canManage={info.canManage} onSaved={(msg) => (setNote(msg), load())} />
 
           <PregonaRules rules={info.rules || []} unmatched={info.unmatched || []} catalog={info.catalog} canManage={info.canManage} onSaved={(msg) => (setNote(msg), load())} />
+
+          {info.hook && <PregonaHook hook={info.hook} onChanged={(msg) => (setNote(msg), load())} />}
 
           <div className="rounded-xl bg-amber-50/70 border border-amber-100 p-3 text-[12.5px] text-amber-900 space-y-1">
             <b>Antes de vender de verdad</b>

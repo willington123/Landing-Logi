@@ -8,6 +8,7 @@ import { formatMoney } from '@/lib/whatsapp-link';
 import { formatWhen, type Appointment } from '@/lib/agenda';
 import { statusLabel, webhookUrlError, type Flow, type FlowAction, type FlowCondition, type FlowLogItem, type FlowStats } from '@/lib/flows';
 import type { OrderItem } from '@/lib/types';
+import type { ShipStage } from '@/lib/shipping';
 
 const FLOWS = 'flows';
 const JOBS = 'flow_jobs';
@@ -63,6 +64,7 @@ export interface FlowSubject {
 export type FlowEvent =
   | { type: 'order_created'; order: OrderItem }
   | { type: 'order_status'; order: OrderItem; from?: string }
+  | { type: 'shipping_update'; order: OrderItem; stage: ShipStage; key: string } // key: what makes a new notice (a new novelty)
   | { type: 'message'; phone: string; text: string; name?: string }
   | { type: 'appointment_created'; appt: Appointment }
   | { type: 'appointment_status'; appt: Appointment; from?: string };
@@ -92,6 +94,8 @@ function matches(flow: Flow, ev: FlowEvent): boolean {
       return t.type === 'order_created';
     case 'order_status':
       return t.type === 'order_status' && t.status === ev.order.status && ev.from !== ev.order.status;
+    case 'shipping_update':
+      return t.type === 'shipping_update' && t.stage === ev.stage;
     case 'appointment_created':
       return t.type === 'appointment_created';
     case 'appointment_status':
@@ -108,6 +112,7 @@ function subjectOf(ev: FlowEvent): FlowSubject {
   switch (ev.type) {
     case 'order_created':
     case 'order_status':
+    case 'shipping_update':
       return { orderId: ev.order.id, name: ev.order.customerName };
     case 'appointment_created':
     case 'appointment_status':
@@ -124,6 +129,8 @@ function doneKey(flow: Flow, ev: FlowEvent): string {
       return `${flow.id}:o:${ev.order.id}`;
     case 'order_status':
       return `${flow.id}:o:${ev.order.id}:${ev.order.status}`;
+    case 'shipping_update':
+      return `${flow.id}:o:${ev.order.id}:ship:${ev.stage}:${ev.key}`;
     case 'appointment_created':
       return `${flow.id}:a:${ev.appt.id}`;
     case 'appointment_status':
@@ -254,6 +261,8 @@ export function fill(text: string, ctx: Ctx): string {
     guia: o?.trackingNumber || '',
     transportadora: o?.carrier || '',
     estado: statusLabel(a?.status || o?.status || ''),
+    estado_envio: o?.shipStatus?.text || '',
+    novedad: o?.shipStatus?.novelty || o?.novelty?.text || '',
     telefono: ctx.phone ? `+${ctx.phone}` : '',
     servicio: a?.serviceName || '',
     fecha_cita: a?.when || '',

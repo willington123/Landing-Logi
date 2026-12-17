@@ -34,6 +34,9 @@ export interface PregonaStored {
   // Shopify products (product - variant, as Shopify names the order line) → Pregona product. Key: shopifyKey(title).
   shopifyLinks?: Record<string, { title: string; link: PregonaLink }>;
   connectedAt: string;
+  // Pregona → Konnexa: the secret Pregona sends to read order states and to post shipping updates (it doesn't sign).
+  hookKey?: string;
+  hookLog?: { at: string; result: string }[]; // last calls received
 }
 
 // Pregona's Excel, saved per store (settings "pregona_catalog").
