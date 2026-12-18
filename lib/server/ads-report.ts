@@ -3,7 +3,7 @@ import { db } from '@/lib/server/db';
 import { getConversationAds } from '@/lib/server/crm-store';
 import { adCreatives, adInsights } from '@/lib/server/meta-ads';
 import type { AdsConfig } from '@/lib/server/integrations';
-import type { OrderItem } from '@/lib/types';
+import { isVoidStatus, type OrderItem } from '@/lib/types';
 
 export type AdRange = 'today' | 'yesterday' | '7d' | '14d' | '30d' | '90d' | 'month' | 'lastmonth' | 'custom';
 export const AD_RANGES: AdRange[] = ['today', 'yesterday', '7d', '14d', '30d', '90d', 'month', 'lastmonth', 'custom'];
@@ -156,7 +156,7 @@ export async function buildAdsReport(cfg: AdsConfig, range: AdRange, dates = ran
       r.confirmed++;
       r.revenue += Number(o.totalAmount) || 0;
     }
-    if (o.status === 'cancelled') r.cancelled++;
+    if (isVoidStatus(o.status)) r.cancelled++;
   }
   for (const a of Object.values(chatAds)) {
     if (a?.id && a.at >= fromIso && a.at <= toIso) row(a.id).chats++;

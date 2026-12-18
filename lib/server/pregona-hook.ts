@@ -7,7 +7,7 @@ import { randomBytes, timingSafeEqual } from 'crypto';
 import { db, patchOrderData, updateOrderStatus } from '@/lib/server/db';
 import { STAGE_STATUS, shipStageLabel, shipStageOf, type ShipStage } from '@/lib/shipping';
 import { statusLabel } from '@/lib/flows';
-import type { OrderItem, OrderStatus } from '@/lib/types';
+import { isVoidStatus, type OrderItem, type OrderStatus } from '@/lib/types';
 
 export const newPregonaHookKey = () => randomBytes(24).toString('base64url');
 
@@ -35,6 +35,7 @@ const STATE: Record<OrderStatus, string> = {
   delivered: 'ENTREGADO',
   returned: 'DEVUELTO',
   cancelled: 'CANCELADO',
+  duplicate: 'CANCELADO',
 } as Record<OrderStatus, string>;
 
 export function pregonaOrderView(o: OrderItem) {
@@ -175,7 +176,7 @@ export async function applyShippingUpdate(order: OrderItem, f: ShippingFields, f
   // Move the order forward only (never back from delivered to shipped). Its own flows run here ("Aviso de envío").
   const target = stage ? STAGE_STATUS[stage] : null;
   let moved = '';
-  if (target && order.status !== 'cancelled' && target !== order.status && (RANK[target] || 0) > (RANK[order.status] || 0)) {
+  if (target && !isVoidStatus(order.status) && target !== order.status && (RANK[target] || 0) > (RANK[order.status] || 0)) {
     await updateOrderStatus(order.id, target);
     moved = ` → pedido ${statusLabel(target)}`;
   }

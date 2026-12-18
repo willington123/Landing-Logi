@@ -4,7 +4,7 @@
 // many selected orders at once (e.g. the carrier's delivery report). Uses PATCH /api/orders/[id] { status }, so
 // the store's automations for that status run as usual.
 import React, { useState } from 'react';
-import { CheckCircle2, Loader2, PackageCheck, RotateCcw, Truck, XCircle } from 'lucide-react';
+import { CheckCircle2, Copy, Loader2, PackageCheck, RotateCcw, Truck, XCircle } from 'lucide-react';
 import { orderOrgHeaders } from '@/lib/inbox-stores';
 import type { OrderItem, OrderStatus } from '@/lib/types';
 
@@ -15,6 +15,7 @@ export const SETTABLE: { id: OrderStatus; label: string }[] = [
   { id: 'delivered', label: 'Entregado' },
   { id: 'returned', label: 'Devuelto' },
   { id: 'cancelled', label: 'Cancelado' },
+  { id: 'duplicate', label: 'Duplicado' },
 ];
 const label = (s: OrderStatus) => SETTABLE.find((x) => x.id === s)?.label || s;
 const PENDING: OrderStatus[] = ['pending_call', 'retry_scheduled', 'calling', 'needs_review', 'unanswered'];
@@ -32,8 +33,9 @@ function nextSteps(s: OrderStatus): { id: OrderStatus; text: string; icon: React
   const deliver = { id: 'delivered' as const, text: 'Entregado', icon: <PackageCheck className="w-3.5 h-3.5" />, cls: 'bg-green-600 hover:bg-green-700 text-white' };
   const ret = { id: 'returned' as const, text: 'Devuelto', icon: <RotateCcw className="w-3.5 h-3.5" />, cls: 'bg-orange-50 hover:bg-orange-100 text-orange-800 ring-1 ring-inset ring-orange-200' };
   const cancel = { id: 'cancelled' as const, text: 'Cancelar', icon: <XCircle className="w-3.5 h-3.5" />, cls: 'bg-white border border-slate-200 text-slate-700 hover:bg-red-50 hover:text-red-700' };
-  if (PENDING.includes(s)) return [confirm, cancel];
-  if (s === 'confirmed_by_voice') return [ship, cancel];
+  const dup = { id: 'duplicate' as const, text: 'Duplicado', icon: <Copy className="w-3.5 h-3.5" />, cls: 'col-span-2 bg-white border border-slate-200 text-slate-600 hover:bg-slate-50' };
+  if (PENDING.includes(s)) return [confirm, cancel, dup];
+  if (s === 'confirmed_by_voice') return [ship, cancel, dup];
   if (s === 'shipped') return [deliver, ret];
   return [];
 }
@@ -44,8 +46,8 @@ export function OrderStatusActions({ order, onChanged }: { order: OrderItem; onC
   const [ask, setAsk] = useState<OrderStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const run = async (s: OrderStatus) => {
-    // Cancelling or returning asks once.
-    if ((s === 'cancelled' || s === 'returned') && ask !== s) return setAsk(s);
+    // Cancelling, returning or marking as duplicate asks once.
+    if ((s === 'cancelled' || s === 'returned' || s === 'duplicate') && ask !== s) return setAsk(s);
     setBusy(s);
     setError(null);
     try {

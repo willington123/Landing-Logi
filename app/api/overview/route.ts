@@ -65,7 +65,7 @@ export async function GET(req: NextRequest) {
         ads: Boolean(integ.metaAds?.accountId || integ.metaAds?.accounts?.length),
         orders: mine.length,
         confirmed: confirmed.length,
-        cancelled: mine.filter((x) => x.status === 'cancelled').length,
+        cancelled: mine.filter((x) => x.status === 'cancelled' || x.status === 'duplicate').length,
         revenue: confirmed.reduce((n, x) => n + (Number(x.total) || 0), 0),
         fromAds: mine.filter((x) => x.adId).length,
       };

@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
     ]);
     // Product names of recent orders that Pregona wouldn't know (Shopify orders, unlinked products): rule ideas.
     const cfg = { links: s?.links || {}, rules: s?.rules || [], shopifyLinks: s?.shopifyLinks || {} };
-    const live = orders.filter((o) => o.status !== 'cancelled');
+    const live = orders.filter((o) => o.status !== 'cancelled' && o.status !== 'duplicate');
     const unmatched = Array.from(new Set(live.filter((o) => o.productName && o.source !== 'shopify' && !pregonaPlan(cfg, o).ok).map((o) => o.productName.trim()))).slice(0, 15);
     // Shopify products seen in recent orders (product - variant), most ordered first, plus the ones already linked.
     const seen = new Map<string, { key: string; title: string; orders: number }>();

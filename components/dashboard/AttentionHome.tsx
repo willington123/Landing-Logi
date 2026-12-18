@@ -39,6 +39,7 @@ const ORDER_LABEL: Record<string, string> = {
   calling: 'Llamando',
   confirmed_by_voice: 'Confirmado',
   cancelled: 'Cancelado',
+  duplicate: 'Duplicado',
   shipped: 'En camino',
   delivered: 'Entregado',
   returned: 'Devuelto',

@@ -65,7 +65,7 @@ export default function ShippingBox({ order, onChanged }: { order: OrderItem; on
   }, [order.id]);
 
   const apiDropi = order.dropi?.orderId;
-  const cancelled = order.status === 'cancelled';
+  const cancelled = order.status === 'cancelled' || order.status === 'duplicate';
 
   const saveDropi = async (on: boolean) => {
     setDropiBusy(true);
@@ -111,7 +111,7 @@ export default function ShippingBox({ order, onChanged }: { order: OrderItem; on
       const d = await call<Preview>(`/api/orders/${order.id}/guide?carrier=${encodeURIComponent(carrier)}&tracking=${encodeURIComponent(tracking.trim())}`, { headers: orderOrgHeaders(order) });
       setPreview(d);
       setMessage(d.message);
-      setMarkShipped(!['shipped', 'delivered', 'returned', 'cancelled'].includes(order.status));
+      setMarkShipped(!['shipped', 'delivered', 'returned', 'cancelled', 'duplicate'].includes(order.status));
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -198,7 +198,7 @@ export default function ShippingBox({ order, onChanged }: { order: OrderItem; on
             </button>
           </div>
         )}
-        {!inDropi && !apiDropi && !askRef && <p className="text-[12px] text-slate-400">{cancelled ? 'Pedido cancelado.' : 'Márcalo cuando lo subas a Dropi, así sabes cuáles faltan.'}</p>}
+        {!inDropi && !apiDropi && !askRef && <p className="text-[12px] text-slate-400">{cancelled ? (order.status === 'duplicate' ? 'Pedido duplicado.' : 'Pedido cancelado.') : 'Márcalo cuando lo subas a Dropi, así sabes cuáles faltan.'}</p>}
       </div>
 
       {/* Tracking number */}
@@ -295,7 +295,7 @@ export default function ShippingBox({ order, onChanged }: { order: OrderItem; on
                 </p>
               </div>
             )}
-            {!['shipped', 'delivered', 'returned', 'cancelled'].includes(order.status) && (
+            {!['shipped', 'delivered', 'returned', 'cancelled', 'duplicate'].includes(order.status) && (
               <label className="flex items-center gap-2 text-[12.5px] text-slate-700">
                 <input type="checkbox" checked={markShipped} onChange={(e) => setMarkShipped(e.target.checked)} className="w-4 h-4 accent-brand-blue" />
                 Marcar el pedido como <b>Enviado</b>

@@ -27,6 +27,7 @@ export const BOARD_COLUMNS: BoardColumn[] = [
   { id: 'delivered', label: 'Entregados', statuses: ['delivered'], target: 'delivered', tone: 'bg-green-600' },
   { id: 'returned', label: 'Devueltos', statuses: ['returned'], target: 'returned', tone: 'bg-orange-500' },
   { id: 'cancelled', label: 'Cancelados', statuses: ['cancelled'], target: 'cancelled', tone: 'bg-red-500' },
+  { id: 'duplicate', label: 'Duplicados', statuses: ['duplicate'], target: 'duplicate', tone: 'bg-slate-400' },
 ];
 
 const PAGE = 40; // cards shown per column before "Ver más"

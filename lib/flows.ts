@@ -67,6 +67,7 @@ export const ORDER_STATUS_OPTIONS: { id: OrderStatus; label: string }[] = [
   { id: 'delivered', label: 'Entregado' },
   { id: 'returned', label: 'Devuelto' },
   { id: 'cancelled', label: 'Cancelado' },
+  { id: 'duplicate', label: 'Duplicado' },
 ];
 export const APPT_STATUS_OPTIONS: { id: AppointmentStatus; label: string }[] = [
   { id: 'confirmed', label: 'Confirmada' },

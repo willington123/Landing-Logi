@@ -116,7 +116,7 @@ export function CustomerPanel({
   };
 
   const delivered = (history || []).filter((o) => o.status === 'delivered');
-  const cancelled = (history || []).filter((o) => o.status === 'cancelled').length;
+  const cancelled = (history || []).filter((o) => o.status === 'cancelled' || o.status === 'duplicate').length;
   const h3 = 'text-xs font-semibold uppercase tracking-wide text-slate-400';
 
   return (

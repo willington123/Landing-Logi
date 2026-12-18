@@ -40,6 +40,7 @@ import {
   Trash2,
   Loader2,
   Plus,
+  Copy,
 } from 'lucide-react';
 import { downloadOrdersExcel } from '@/lib/orders-export';
 import { OrderFilterBar } from '@/components/orders/OrderFilterBar';
@@ -322,6 +323,13 @@ export default function OrdersPage() {
           <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/15">
             <XCircle className="w-3.5 h-3.5 text-red-600" />
             <span>Cancelado</span>
+          </span>
+        );
+      case 'duplicate':
+        return (
+          <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-500/15">
+            <Copy className="w-3.5 h-3.5 text-slate-500" />
+            <span>Duplicado</span>
           </span>
         );
       default:

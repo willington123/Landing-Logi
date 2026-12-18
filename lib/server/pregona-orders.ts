@@ -2,7 +2,7 @@
 // and cancelling them there when the order is cancelled in Konnexa.
 import { db, patchOrderData } from '@/lib/server/db';
 import { PregonaError, buildSale, cancelSale, postSale, pregonaConfig, pregonaExternalId, pregonaMissing, pregonaPlan } from '@/lib/server/pregona';
-import type { OrderItem } from '@/lib/types';
+import { isVoidStatus, type OrderItem } from '@/lib/types';
 
 const CONFIRMED = new Set(['confirmed_by_voice', 'shipped', 'delivered']);
 type PregonaState = NonNullable<OrderItem['pregona']>;
@@ -35,7 +35,7 @@ export async function sendOrderToPregona(orderId: string, fix: { document?: stri
   // An approved sale isn't updated by sending it again: changes are made in Pregona.
   if (prev?.estado === 'APROBADA') return { ok: true, state: prev, already: true };
   if (prev?.sending && Date.now() - new Date(prev.sending).getTime() < 90_000) return { ok: false, error: 'Este pedido se está enviando a Pregona. Espera un momento.' };
-  if (order.status === 'cancelled') return { ok: false, error: 'El pedido está cancelado.' };
+  if (isVoidStatus(order.status)) return { ok: false, error: order.status === 'duplicate' ? 'El pedido está marcado como duplicado.' : 'El pedido está cancelado.' };
   const plan = pregonaPlan(cfg, order);
   const fail = async (error: string) => {
     const state = { ...(prev || {}), sending: undefined, error, at: new Date().toISOString() };
@@ -59,8 +59,8 @@ export async function sendOrderToPregona(orderId: string, fix: { document?: stri
 // Called after an order is created or changes status. Never throws.
 export async function autoPregona(order: OrderItem, from?: string) {
   try {
-    if (order.status === 'cancelled') {
-      if (from && from !== 'cancelled' && order.pregona?.id && !order.pregona.cancel?.cancelled) await cancelInPregona(order);
+    if (isVoidStatus(order.status)) {
+      if (from && !isVoidStatus(from) && order.pregona?.id && !order.pregona.cancel?.cancelled) await cancelInPregona(order);
       return;
     }
     if (order.pregona?.id || order.pregona?.estado) return; // already there (APROBADA or FRENADA: fixed by hand)

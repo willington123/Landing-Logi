@@ -1,8 +1,8 @@
 // Pedidos: filters, status tabs and the summary above the table.
-import type { OrderItem, OrderStatus } from '@/lib/types';
+import { isVoidStatus, type OrderItem, type OrderStatus } from '@/lib/types';
 
 export type DateRange = 'all' | 'today' | 'yesterday' | '7d' | '30d' | 'month' | 'lastMonth' | 'custom';
-export type StatusTab = 'all' | 'pending' | 'review' | 'unanswered' | 'confirmed' | 'shipped' | 'delivered' | 'returned' | 'cancelled';
+export type StatusTab = 'all' | 'pending' | 'review' | 'unanswered' | 'confirmed' | 'shipped' | 'delivered' | 'returned' | 'cancelled' | 'duplicate';
 export type WaFilter = '' | 'sent' | 'failed' | 'waiting' | 'confirmed_wa' | 'none';
 export type Origin = 'shopify' | 'shopify_cart' | 'landing' | 'whatsapp_bot' | 'manual';
 export type OriginFilter = '' | Origin;
@@ -54,6 +54,7 @@ export const STATUS_TABS: { id: StatusTab; label: string; statuses: OrderStatus[
   { id: 'delivered', label: 'Entregados', statuses: ['delivered'] },
   { id: 'returned', label: 'Devueltos', statuses: ['returned'] },
   { id: 'cancelled', label: 'Cancelados', statuses: ['cancelled'] },
+  { id: 'duplicate', label: 'Duplicados', statuses: ['duplicate'] },
 ];
 
 export const WA_LABEL: Record<Exclude<WaFilter, ''>, string> = {
@@ -143,13 +144,13 @@ export const inTab = (o: OrderItem, tab: StatusTab) => tab === 'all' || (STATUS_
 
 export function summarize(list: OrderItem[]) {
   const total = list.length;
-  const cancelled = list.filter((o) => o.status === 'cancelled').length;
+  const cancelled = list.filter((o) => isVoidStatus(o.status)).length;
   const confirmed = list.filter((o) => ['confirmed_by_voice', 'shipped', 'delivered', 'returned'].includes(o.status)).length;
   const delivered = list.filter((o) => o.status === 'delivered');
   const pending = list.filter((o) => PENDING.includes(o.status)).length;
   return {
     total,
-    value: list.filter((o) => o.status !== 'cancelled').reduce((n, o) => n + (o.totalAmount || 0), 0),
+    value: list.filter((o) => !isVoidStatus(o.status)).reduce((n, o) => n + (o.totalAmount || 0), 0),
     deliveredValue: delivered.reduce((n, o) => n + (o.totalAmount || 0), 0),
     delivered: delivered.length,
     pending,

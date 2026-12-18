@@ -277,7 +277,7 @@ export async function latestOrdersFor(phones: string[]): Promise<Record<string, 
     .from('orders')
     .select('id, phone:data->>phone, from:data->>whatsappFrom, prev:data->>previousPhone, to:data->whatsapp->>to')
     .gte('created_at', new Date(Date.now() - 60 * 86400_000).toISOString())
-    .neq('status', 'cancelled')
+    .not('status', 'in', '(cancelled,duplicate)')
     .order('created_at', { ascending: false })
     .limit(3000);
   if (error) throw new Error(error.message);

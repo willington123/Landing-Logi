@@ -1,5 +1,6 @@
 // "Seguimiento": one message to customers who stopped answering without ordering.
 // Sent inside WhatsApp's free 24 h window (no paid template), written by Claude from the chat.
+import { isVoidStatus } from '@/lib/types';
 import { db, listOrders } from '@/lib/server/db';
 import { getAutoSettings, getConversationAds, addNote } from '@/lib/server/crm-store';
 import { botConfigured, chatHistory, getBotSettings, getBotStates, writeFollowUp } from '@/lib/server/bot';
@@ -120,7 +121,7 @@ export async function followUpStats(now = new Date()): Promise<{ sent: number; r
   const since = new Date(now.getTime() - 30 * 86400000).toISOString();
   const sent = Object.entries(await readMarks()).filter(([, m]) => m.sent && m.at >= since);
   if (!sent.length) return { sent: 0, recovered: 0, revenue: 0 };
-  const orders = (await listOrders(1000)).filter((o) => o.createdAt >= since && o.status !== 'cancelled');
+  const orders = (await listOrders(1000)).filter((o) => o.createdAt >= since && !isVoidStatus(o.status));
   let recovered = 0;
   let revenue = 0;
   for (const [phone, m] of sent) {
