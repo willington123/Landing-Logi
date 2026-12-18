@@ -121,22 +121,38 @@ export async function pregonaShippingUpdate(body: any): Promise<{ ok: boolean; s
   const order = await findByExterno(idExterno);
   if (!order) return { ok: false, status: 404, result: `${idExterno}: no está en Konnexa.` };
 
-  const stage: ShipStage | null = shipStageOf(estado, novedad) || (guia && !order.trackingNumber ? 'guide' : null);
+  return applyShippingUpdate(order, { estado, novedad, guia, transportadora, urlGuia }, { source: 'pregona', by: 'Pregona' });
+}
+
+export interface ShippingFields {
+  estado: string;
+  novedad: string;
+  guia: string;
+  transportadora: string;
+  urlGuia: string;
+  stage?: ShipStage | null; // when the sender already says what kind of change it is (LogiGho's event type)
+}
+
+// One carrier update on one order (Pregona, LogiGho): save the guide, its link and the status, move the order
+// forward and start the "El envío cambia" flows. Repeats change nothing.
+export async function applyShippingUpdate(order: OrderItem, f: ShippingFields, from: { source: string; by: string }): Promise<{ ok: boolean; status: number; result: string }> {
+  const { estado, novedad, guia, transportadora, urlGuia } = f;
+  const stage: ShipStage | null = f.stage || shipStageOf(estado, novedad) || (guia && !order.trackingNumber ? 'guide' : null);
   const now = new Date().toISOString();
   const text = estado || (stage ? shipStageLabel(stage) : 'Actualización');
   const prev = order.shipStatus;
-  // The same update twice (Pregona retries): nothing to do.
+  // The same update twice (the sender retries): nothing to do.
   const newUrl = Boolean(urlGuia && urlGuia !== order.trackingUrl);
   if (prev && prev.text === text && (prev.novelty || '') === novedad && (!guia || guia === order.trackingNumber) && !newUrl)
     return { ok: true, status: 200, result: `Pedido ${order.orderNumber}: sin cambios (${text}).` };
   const entry = { at: now, text, stage, novelty: novedad || null };
   const newGuide = guia && guia !== order.trackingNumber;
   await patchOrderData(order.id, {
-    shipStatus: { stage, text, novelty: novedad || null, at: now, source: 'pregona', history: [entry, ...(prev?.history || [])].slice(0, 20) },
+    shipStatus: { stage, text, novelty: novedad || null, at: now, source: from.source, history: [entry, ...(prev?.history || [])].slice(0, 20) },
     ...(newGuide ? { trackingNumber: guia, guideAt: now } : {}),
     ...(newUrl ? { trackingUrl: urlGuia } : {}),
     ...(transportadora && (newGuide || !order.carrier) ? { carrier: transportadora } : {}),
-    ...(stage === 'novelty' ? { novelty: { reason: 'carrier', text: novedad || text, at: now, by: 'Pregona', sent: false, fields: { novelty: novedad || text, guide: guia || order.trackingNumber || '', carrier: transportadora || order.carrier || '' } } } : {}),
+    ...(stage === 'novelty' ? { novelty: { reason: 'carrier', text: novedad || text, at: now, by: from.by, sent: false, fields: { novelty: novedad || text, guide: guia || order.trackingNumber || '', carrier: transportadora || order.carrier || '' } } } : {}),
   });
   // Move the order forward only (never back from delivered to shipped). Its own flows run here ("Aviso de envío").
   const target = stage ? STAGE_STATUS[stage] : null;
@@ -147,7 +163,7 @@ export async function pregonaShippingUpdate(body: any): Promise<{ ok: boolean; s
   }
   // "El envío cambia" flows (guide generated, in transit, novelty…): the customer hears about it.
   if (stage) {
-    const fresh = { ...order, status: target && moved ? target : order.status, shipStatus: { stage, text, novelty: novedad || null, at: now, source: 'pregona' }, trackingNumber: guia || order.trackingNumber, trackingUrl: urlGuia || order.trackingUrl, carrier: transportadora || order.carrier } as OrderItem;
+    const fresh = { ...order, status: target && moved ? target : order.status, shipStatus: { stage, text, novelty: novedad || null, at: now, source: from.source }, trackingNumber: guia || order.trackingNumber, trackingUrl: urlGuia || order.trackingUrl, carrier: transportadora || order.carrier } as OrderItem;
     await (await import('@/lib/server/flows')).emitFlowEvent({ type: 'shipping_update', order: fresh, stage, key: stage === 'novelty' ? (novedad || text).slice(0, 80) : '' });
   }
   return { ok: true, status: 200, result: `Pedido ${order.orderNumber}: ${text}${guia ? ` · guía ${guia}` : ''}${newUrl ? ' · link de la guía' : ''}${novedad ? ` · novedad: ${novedad}` : ''}${moved}.` };

@@ -64,6 +64,8 @@ export interface StoredIntegrations {
   dropi?: { token: string; domain?: string | null; autoSend: boolean; links?: Record<string, import('@/lib/server/dropi').DropiLink>; connectedAt: string };
   hoko?: import('@/lib/server/hoko').HokoStored;
   pregona?: import('@/lib/server/pregona').PregonaStored;
+  // LogiGho: the carrier's status of each guide (signed webhooks, key encrypted).
+  logigho?: import('@/lib/server/logigho').LogiGhoStored;
   // Zadarma: phone calls made by a person (callback to the team's line, then to the customer).
   zadarma?: import('@/lib/server/zadarma').ZadarmaStored;
   social?: {
