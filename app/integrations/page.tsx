@@ -7,6 +7,7 @@ import ShopifyCarts from '@/components/integrations/ShopifyCarts';
 import ShopifyOrders from '@/components/integrations/ShopifyOrders';
 import HokoConnection from '@/components/integrations/HokoConnection';
 import PregonaConnection from '@/components/integrations/PregonaConnection';
+import LogiGhoConnection from '@/components/integrations/LogiGhoConnection';
 import ZadarmaConnection from '@/components/integrations/ZadarmaConnection';
 import { KeyConnection, ConversionsCard, MetaAdsConnection, VapiConnection, WhatsAppConnection, loadIntegrations, type IntegrationsInfo } from '@/components/integrations/Connections';
 import Sidebar from '@/components/layout/Sidebar';
@@ -670,6 +671,7 @@ export default function IntegrationsPage() {
               {show('envios') && <DropiConnection />}
               {show('envios') && <HokoConnection />}
               {show('envios') && <PregonaConnection />}
+              {show('envios') && <LogiGhoConnection />}
               {show('tiendas') && <ShopifyOrders />}
               {show('tiendas') && <ShopifyCarts />}
               {show('voz') && <VapiCard status={vapiStatus} integ={integ} onChanged={reload} />}
