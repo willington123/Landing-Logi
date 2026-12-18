@@ -30,9 +30,11 @@ export async function sendOrderConfirmation(order: OrderItem, opts: { currency?:
   };
   const result = await sendConfirmTemplate(to, vars, order.id, opts.template);
   const body = result.text || `Plantilla de confirmación: ${vars.name}, ${vars.product}, ${vars.total}, ${vars.city}. [Confirmar pedido] [Cancelar]`;
-  await recordOutbound({ phone: to, name: order.customerName, orderId: order.id, type: 'template', body, result }).catch((e) =>
-    console.error('WhatsApp: no se pudo guardar el mensaje enviado', e),
-  );
+  // Saved in the chat; a failed save is tried once more (otherwise the chat would start without the confirmation).
+  const save = () => recordOutbound({ phone: to, name: order.customerName, orderId: order.id, type: 'template', body, result });
+  await save()
+    .catch(() => new Promise((r) => setTimeout(r, 1500)).then(save))
+    .catch((e) => console.error('WhatsApp: no se pudo guardar el mensaje enviado', e));
   return { ok: result.ok, to, messageId: result.messageId, error: result.error, at: new Date().toISOString() };
 }
 

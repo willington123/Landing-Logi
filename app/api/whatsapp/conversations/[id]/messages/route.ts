@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cloudEnabled } from '@/lib/server/db';
-import { getConversationWithOrder, listMessages, recordOutbound } from '@/lib/server/wa-store';
+import { getConversationWithOrder, listMessages, recordOutbound, restoreConfirmation } from '@/lib/server/wa-store';
 import { insideServiceWindow, sendText, whatsappEnabled } from '@/lib/server/whatsapp';
 import { getBotSettings, setBotState } from '@/lib/server/bot';
 import { assertCanSeeChat, getAgents, myAgent, othersOnChat } from '@/lib/server/crm-store';
@@ -30,7 +30,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     await assertCanSeeChat(params.id);
     const conversation = await getConversationWithOrder(params.id);
     if (!conversation) return NextResponse.json({ success: false, error: 'Conversación no encontrada.' }, { status: 404 });
-    const messages = await listMessages(params.id);
+    let messages = await listMessages(params.id);
+    if (await restoreConfirmation(params.id, conversation.order_id, messages).catch(() => false)) messages = await listMessages(params.id);
     const others = await othersOnChat(params.id).catch(() => []);
     return NextResponse.json({ success: true, conversation, messages, canReply: insideServiceWindow(conversation.last_inbound_at), others });
   } catch (e: any) {
