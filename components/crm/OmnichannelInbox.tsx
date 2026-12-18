@@ -526,6 +526,16 @@ export default function OmnichannelInbox() {
     const f = new URLSearchParams(window.location.search).get('f') || '';
     return (ADV.map((a) => a.id) as string[]).includes(f) ? (f as Adv) : '';
   });
+  // Coming from a link inside Konnexa (Pedidos → "Ir al chat"), the address may not be updated yet when the state
+  // above is first read: read the link again once the page is shown.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const c = (q.get('c') || '').trim();
+    if (c) setWanted({ id: CHAT_ID_RE.test(c) ? c : c.replace(/\D/g, ''), org: q.get('org') || '' });
+    const f = q.get('f') || '';
+    if (f === 'handoff') setFocus('help');
+    else if ((ADV.map((a) => a.id) as string[]).includes(f)) setAdv(f as Adv);
+  }, []);
   const [tagFilter, setTagFilter] = useState(''); // tag name (stores have their own tags)
   const [adFilter, setAdFilter] = useState(''); // ad id ('none' = didn't come from an ad)
   const [channel, setChannel] = useState<'' | ChatChannel>('');
