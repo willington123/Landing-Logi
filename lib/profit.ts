@@ -1,6 +1,7 @@
 // "Rentabilidad": ad spend (Meta automatic + manual), tools and fixed costs, budgets per product, partners'
 // contributions, and the profit of the period: projected (confirmed × delivery rate) and real (delivered vs returned).
 // Shared by the page and the server; the math lives in computeProfit so it can be tested on its own.
+import { isVoidStatus } from '@/lib/types';
 
 export type ExpenseKind = 'ads' | 'tool' | 'fixed';
 export const EXPENSE_KINDS: { id: ExpenseKind; label: string; hint: string }[] = [
@@ -318,7 +319,7 @@ export function computeProfit(input: { since: string; until: string; orders: Pro
     add(lines, (l) => {
       l.orders++;
       if (PENDING.has(o.status)) l.pending++;
-      if (o.status === 'cancelled') l.cancelled++;
+      if (isVoidStatus(o.status)) l.cancelled++;
       if (CONFIRMED.has(o.status)) {
         l.confirmed++;
         l.confirmedRevenue += value;

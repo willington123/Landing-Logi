@@ -2,7 +2,7 @@
 // guide updates Hoko posts back: tracking number, courier and the order's status.
 import { db, patchOrderData, updateOrderStatus } from '@/lib/server/db';
 import { GUIDE_STATES, HokoError, createHokoOrder, hokoConfig, hokoOrderDetail } from '@/lib/server/hoko';
-import type { OrderItem, OrderStatus } from '@/lib/types';
+import { isVoidStatus, type OrderItem, type OrderStatus } from '@/lib/types';
 
 const SENDABLE = new Set(['confirmed_by_voice', 'shipped', 'delivered']);
 type HokoState = NonNullable<OrderItem['hoko']>;
@@ -23,7 +23,7 @@ export async function sendOrderToHoko(orderId: string, opts: { force?: boolean }
   const prev = order.hoko;
   if (prev?.orderId && !opts.force) return { ok: true, hokoOrderId: prev.orderId, already: true };
   if (prev?.sending && Date.now() - new Date(prev.sending).getTime() < 90_000) return { ok: false, error: 'Este pedido se está enviando a Hoko. Espera un momento.' };
-  if (order.status === 'cancelled') return { ok: false, error: 'El pedido está cancelado.' };
+  if (isVoidStatus(order.status)) return { ok: false, error: order.status === 'duplicate' ? 'El pedido está marcado como duplicado.' : 'El pedido está cancelado.' };
   const link = order.landingPageId ? cfg.links[order.landingPageId] : undefined;
   const fail = async (error: string) => {
     await patchHoko(orderId, { ...(prev || {}), sending: undefined, error, at: new Date().toISOString() });

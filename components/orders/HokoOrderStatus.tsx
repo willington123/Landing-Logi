@@ -48,7 +48,7 @@ export default function HokoOrderStatus({ order, onSent }: { order: OrderItem; o
         </span>
       </div>
     );
-  const can = order.status !== 'cancelled';
+  const can = order.status !== 'cancelled' && order.status !== 'duplicate';
   return (
     <div className="p-3 rounded-xl bg-amber-50/60 border border-amber-100 space-y-2">
       <div className="flex items-center justify-between gap-2">

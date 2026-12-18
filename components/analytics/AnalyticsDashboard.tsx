@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { ShoppingBag, TrendingUp, Receipt, CheckCircle2, XCircle, Package, Eye, BarChart3, ExternalLink } from 'lucide-react';
 import { logiStore } from '@/lib/store';
 import { CLOUD_SYNC_EVENT } from '@/lib/cloud';
-import type { LandingPageConfig, OrderItem, OrderStatus } from '@/lib/types';
+import { isVoidStatus, type LandingPageConfig, type OrderItem, type OrderStatus } from '@/lib/types';
 
 type Range = 'today' | '7d' | '30d' | 'all';
 const RANGES: { id: Range; label: string; days: number | null }[] = [
@@ -27,6 +27,7 @@ const STATUS_LABEL: Record<OrderStatus, string> = {
   shipped: 'Enviado',
   delivered: 'Entregado',
   returned: 'Devuelto',
+  duplicate: 'Duplicado',
 };
 const STATUS_COLOR: Record<OrderStatus, string> = {
   pending_call: 'bg-amber-400',
@@ -39,6 +40,7 @@ const STATUS_COLOR: Record<OrderStatus, string> = {
   shipped: 'bg-teal-500',
   delivered: 'bg-green-600',
   returned: 'bg-orange-500',
+  duplicate: 'bg-slate-300',
 };
 const CONFIRMED: OrderStatus[] = ['confirmed_by_voice', 'shipped', 'delivered', 'returned'];
 
@@ -70,11 +72,11 @@ export default function AnalyticsDashboard() {
     return orders.filter((o) => new Date(o.createdAt) >= start);
   }, [orders, range]);
 
-  const active = filtered.filter((o) => o.status !== 'cancelled');
+  const active = filtered.filter((o) => !isVoidStatus(o.status));
   const revenue = active.reduce((s, o) => s + (o.totalAmount || 0), 0);
   const units = active.reduce((s, o) => s + (o.units || 0), 0);
   const confirmed = filtered.filter((o) => CONFIRMED.includes(o.status)).length;
-  const cancelled = filtered.filter((o) => o.status === 'cancelled').length;
+  const cancelled = filtered.filter((o) => isVoidStatus(o.status)).length;
   const totalViews = landings.reduce((s, l) => s + (l.viewsCount || 0), 0);
 
   // Orders per day (last 14 days, or since the range start if shorter)
@@ -92,7 +94,7 @@ export default function AnalyticsDashboard() {
       const day = days.find((x) => x.key === k);
       if (day) {
         day.count += 1;
-        if (o.status !== 'cancelled') day.amount += o.totalAmount || 0;
+        if (!isVoidStatus(o.status)) day.amount += o.totalAmount || 0;
       }
     });
     return days;
@@ -109,7 +111,7 @@ export default function AnalyticsDashboard() {
     return landings
       .map((l) => {
         const lo = filtered.filter((o) => o.landingPageId === l.id);
-        const la = lo.filter((o) => o.status !== 'cancelled');
+        const la = lo.filter((o) => !isVoidStatus(o.status));
         return { l, orders: lo.length, revenue: la.reduce((s, o) => s + o.totalAmount, 0), views: l.viewsCount || 0 };
       })
       .sort((a, b) => b.revenue - a.revenue || b.views - a.views);
@@ -123,7 +125,7 @@ export default function AnalyticsDashboard() {
       const k = `${source}|${campaign}`;
       const row = m.get(k) || { source, campaign, orders: 0, revenue: 0, confirmed: 0 };
       row.orders += 1;
-      if (o.status !== 'cancelled') row.revenue += o.totalAmount || 0;
+      if (!isVoidStatus(o.status)) row.revenue += o.totalAmount || 0;
       if (CONFIRMED.includes(o.status)) row.confirmed += 1;
       m.set(k, row);
     });

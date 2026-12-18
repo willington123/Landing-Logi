@@ -63,7 +63,7 @@ export default function DashboardPage() {
   }, []);
 
   const totalRevenue = orders
-    .filter((o) => o.status !== 'cancelled')
+    .filter((o) => o.status !== 'cancelled' && o.status !== 'duplicate')
     .reduce((sum, o) => sum + o.totalAmount, 0);
 
   const confirmedOrdersCount = orders.filter((o) => o.status === 'confirmed_by_voice').length;
@@ -76,6 +76,7 @@ export default function DashboardPage() {
     pending_call: { label: 'Por llamar', cls: 'bg-amber-50 text-amber-700 ring-amber-600/15', Icon: Clock },
     needs_review: { label: 'Revisar', cls: 'bg-blue-50 text-blue-700 ring-blue-600/15', Icon: AlertCircle },
     cancelled: { label: 'Cancelado', cls: 'bg-slate-100 text-slate-600 ring-slate-500/15', Icon: AlertCircle },
+    duplicate: { label: 'Duplicado', cls: 'bg-slate-100 text-slate-500 ring-slate-500/15', Icon: AlertCircle },
   };
 
   const stats = [

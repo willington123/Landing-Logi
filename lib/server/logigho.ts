@@ -91,7 +91,7 @@ export async function findOrderForGuide(guia: string, refs: string[], phone: str
       .from('orders')
       .select('data, status')
       .gte('created_at', new Date(Date.now() - 30 * 86400_000).toISOString())
-      .neq('status', 'cancelled')
+      .not('status', 'in', '(cancelled,duplicate)')
       .order('created_at', { ascending: false })
       .limit(1500);
     const mine = read(data).filter((o) => samePhone(o, ph) && (!o.trackingNumber || o.trackingNumber === guia));

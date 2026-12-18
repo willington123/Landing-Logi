@@ -84,7 +84,7 @@ export default function PregonaOrderStatus({ order, onSent }: { order: OrderItem
       </div>
     );
 
-  const can = order.status !== 'cancelled';
+  const can = order.status !== 'cancelled' && order.status !== 'duplicate';
   const frenada = state?.estado === 'FRENADA';
   return (
     <div className={`p-3 rounded-xl border space-y-2 ${frenada ? 'bg-red-50/60 border-red-100' : 'bg-amber-50/60 border-amber-100'}`}>
