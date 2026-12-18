@@ -544,6 +544,7 @@ const CATEGORIES: [string, string][] = [
   ['meta', 'Meta: anuncios y conversiones'],
   ['tiktok', 'TikTok'],
   ['envios', 'Envíos: Dropi, Hoko y Pregona'],
+  ['logigho', 'LogiGho'],
   ['tiendas', 'Shopify'],
   ['voz', 'Llamadas'],
 ];
@@ -571,6 +572,11 @@ export default function IntegrationsPage() {
   const [isNew, setIsNew] = useState(false);
   useEffect(() => setIsNew(new URLSearchParams(window.location.search).has('nueva')), []);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  // A link can open one tab: /integrations?tab=logigho
+  useEffect(() => {
+    const tab = new URLSearchParams(window.location.search).get('tab');
+    if (tab && CATEGORIES.some(([id]) => id === tab)) setSelectedCategory(tab);
+  }, []);
 
   const show = (cat: string) => selectedCategory === 'all' || selectedCategory === cat;
 
@@ -586,7 +592,7 @@ export default function IntegrationsPage() {
           <div className="flex flex-col gap-3">
             <div>
               <p className="text-sm text-slate-500 max-w-3xl">
-                Conecta las cuentas de tu tienda: WhatsApp, Claude, Meta, Dropi, Hoko, Pregona, Shopify y llamadas con IA. Las claves se guardan cifradas. El píxel de Meta se configura en cada landing o en Configuración.
+                Conecta las cuentas de tu tienda: WhatsApp, Claude, Meta, Dropi, Hoko, Pregona, LogiGho, Shopify y llamadas. Las claves se guardan cifradas. El píxel de Meta se configura en cada landing o en Configuración.
               </p>
               <a href="/integrations/guia" className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-[13px] font-semibold text-sky-900 hover:bg-sky-100">
                 📘 Guía paso a paso para conectar todo
@@ -671,7 +677,7 @@ export default function IntegrationsPage() {
               {show('envios') && <DropiConnection />}
               {show('envios') && <HokoConnection />}
               {show('envios') && <PregonaConnection />}
-              {show('envios') && <LogiGhoConnection />}
+              {show('logigho') && <LogiGhoConnection />}
               {show('tiendas') && <ShopifyOrders />}
               {show('tiendas') && <ShopifyCarts />}
               {show('voz') && <VapiCard status={vapiStatus} integ={integ} onChanged={reload} />}
