@@ -66,8 +66,6 @@ export interface StoredIntegrations {
   pregona?: import('@/lib/server/pregona').PregonaStored;
   // LogiGho: the carrier's status of each guide (signed webhooks, key encrypted).
   logigho?: import('@/lib/server/logigho').LogiGhoStored;
-  // Zadarma: phone calls made by a person (callback to the team's line, then to the customer).
-  zadarma?: import('@/lib/server/zadarma').ZadarmaStored;
   social?: {
     pages: { id: string; name: string; token: string; picture?: string | null; ig?: { id: string; username: string } | null; active: boolean }[];
     connectedAt: string;
