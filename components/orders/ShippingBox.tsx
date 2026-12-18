@@ -211,6 +211,11 @@ export default function ShippingBox({ order, onChanged }: { order: OrderItem; on
             <p className="text-[13px] text-slate-700">
               {saved.carrier || 'Transportadora'} · <span className="font-mono font-semibold">{saved.trackingNumber}</span>
               {saved.guideAt && <span className="text-slate-400 text-[12px]"> · {when(saved.guideAt)}</span>}
+              {order.trackingUrl && saved.trackingNumber === (order.trackingNumber || '') && (
+                <a href={order.trackingUrl} target="_blank" rel="noreferrer" className="ml-1.5 text-[12.5px] font-medium text-sky-700 hover:underline whitespace-nowrap">
+                  Ver guía ↗
+                </a>
+              )}
             </p>
             {savedPhoto && (
               <a href={savedPhoto} target="_blank" rel="noreferrer" title="Ver la foto de la guía" className="shrink-0">

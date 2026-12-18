@@ -301,6 +301,7 @@ export interface OrderItem {
   whatsappFrom?: string;
   carrier?: string | null; // transportadora, set when marked as shipped
   trackingNumber?: string | null; // número de guía
+  trackingUrl?: string | null; // link de la guía (Pregona: url_guia)
   shippedAt?: string; // address before the customer corrected it on the call
   whatsapp?: { ok: boolean; to?: string; messageId?: string; error?: string; at: string }; // confirmation template result
   waFallbackAt?: string | null; // when to send the template if the customer hasn't written (mode "customer writes first")

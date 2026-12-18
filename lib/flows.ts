@@ -119,6 +119,7 @@ export const VARIABLES: { token: string; label: string }[] = [
   { token: '{ciudad}', label: 'Ciudad' },
   { token: '{direccion}', label: 'Dirección' },
   { token: '{guia}', label: 'Número de guía' },
+  { token: '{link_guia}', label: 'Link de la guía' },
   { token: '{transportadora}', label: 'Transportadora' },
   { token: '{estado}', label: 'Estado' },
   { token: '{estado_envio}', label: 'Estado del envío (transportadora)' },
