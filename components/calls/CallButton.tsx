@@ -34,8 +34,11 @@ const waitFor = async (ok: () => boolean, ms: number) => {
 };
 
 const w = () => window as any;
-// The web phone is connected to Zadarma (JsSIP registered) and can dial.
-const phoneReady = () => Boolean(w().zdrmWPhI?.apiWidget && w().zdrmWebPhone?.webPhoneUA?.isRegistered?.() && document.getElementById('zdrm-webphone-phonenumber-input'));
+// What the web phone says when it can't work (e.g. its WebRTC integration is off).
+const widgetError = () => (document.querySelector('.zdrm-webrtc-error')?.textContent || '').trim().slice(0, 200);
+// The web phone is set up for the line and can dial. Zadarma v9 connects the line (JsSIP) only when dialing,
+// so "ready" is: started for a SIP line, its number box exists and it shows no error.
+const phoneReady = () => Boolean(w().zdrmWPhI?.apiWidget && w().zdrmWebPhone?.sipId && document.getElementById('zdrm-webphone-phonenumber-input') && !widgetError());
 
 // Zadarma's web phone, once per page (and per line). Its loader adds more scripts on its own, so wait for them.
 let phoneFor: string | null = null;
@@ -97,7 +100,9 @@ export default function CallButton({
       }
       await openWebPhone(headers);
       // Straight from the browser when the web phone connects; otherwise Zadarma rings the team's line first (callback).
-      const direct = (await waitFor(phoneReady, 12000)) && dial(digits);
+      // A moment after it's set up, Zadarma checks the key and the line: give it time to show an error.
+      const ready = (await waitFor(phoneReady, 12000)) && (await sleep(1200), true);
+      const direct = ready && dial(digits);
       const res = await fetch('/api/calls/zadarma', {
         method: 'POST',
         cache: 'no-store',
@@ -108,7 +113,7 @@ export default function CallButton({
       if (!res.ok || !d.success) throw Object.assign(new Error(d.error || `HTTP ${res.status}`), { setup: d.code === 'not_connected' });
       setMode(direct ? 'direct' : 'callback');
       // Why the web phone didn't connect, as Zadarma shows it (e.g. its WebRTC integration is off).
-      setPhoneError(direct ? '' : (document.querySelector('.zdrm-webrtc-error')?.textContent || '').trim().slice(0, 200));
+      setPhoneError(direct ? '' : widgetError());
       setStage('ringing');
     } catch (e: any) {
       setStage('idle');
