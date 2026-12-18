@@ -9,8 +9,8 @@ import { Loader2, Phone, X } from 'lucide-react';
 
 type Stage = 'idle' | 'starting' | 'ringing';
 
-const LIB = 'https://my.zadarma.com/webphoneWebRTCWidget/v8/js/loader-phone-lib.js?v=23';
-const FN = 'https://my.zadarma.com/webphoneWebRTCWidget/v8/js/loader-phone-fn.js?v=23';
+const LIB = 'https://my.zadarma.com/webphoneWebRTCWidget/v9/js/loader-phone-lib.js?sub_v=3';
+const FN = 'https://my.zadarma.com/webphoneWebRTCWidget/v9/js/loader-phone-fn.js?sub_v=2';
 
 const loadScript = (src: string) =>
   new Promise<void>((resolve, reject) => {
@@ -48,7 +48,7 @@ async function openWebPhone(headers?: Record<string, string>) {
   await loadScript(FN);
   const loaded = await waitFor(() => typeof w().zadarmaWidgetFn === 'function' && typeof w().zdrmWebrtcPhoneInterface === 'function' && typeof w().ZadarmaWebphoneAPI === 'function', 15000);
   if (!loaded) throw new Error('El teléfono web de Zadarma no terminó de cargar. Revisa el internet e intenta de nuevo.');
-  w().zadarmaWidgetFn(d.key, d.sip, 'rounded', 'es', true, "{right:'10px',bottom:'5px'}");
+  w().zadarmaWidgetFn(d.key, d.sip, 'rounded', 'es', true, { right: '10px', bottom: '5px' });
   phoneFor = d.sip;
 }
 
