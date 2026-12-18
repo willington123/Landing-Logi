@@ -12,6 +12,7 @@ export interface PregonaHookInfo {
   ordersUrl: string;
   webhookUrl: string;
   log: { at: string; result: string }[];
+  lastReadAt?: string | null;
 }
 
 const when = (iso: string) => new Date(iso).toLocaleString('es-CO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -133,6 +134,15 @@ export default function PregonaHook({ hook, onChanged }: { hook: PregonaHookInfo
       </div>
 
       <div>
+        <p className="text-[12px] text-slate-600 mb-2">
+          {hook.lastReadAt ? (
+            <>
+              Pregona revisó tus pedidos por última vez: <b>{when(hook.lastReadAt)}</b>.
+            </>
+          ) : (
+            'Pregona todavía no ha revisado tus pedidos con esta llave.'
+          )}
+        </p>
         <p className="text-[11.5px] font-medium text-slate-500">Últimos avisos recibidos</p>
         {hook.log.length ? (
           <ul className="mt-1 space-y-0.5 text-[12px] text-slate-700">

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { runWithOrg } from '@/lib/server/tenant';
-import { findByExterno, pregonaCaller, pregonaOrderView, pregonaOrders } from '@/lib/server/pregona-hook';
+import { findByExterno, notePregonaRead, pregonaCaller, pregonaOrderView, pregonaOrders } from '@/lib/server/pregona-hook';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -12,6 +12,7 @@ export async function GET(req: NextRequest, { params }: { params: { orgId: strin
   if (!who.ok) return NextResponse.json({ ok: false, error: who.error }, { status: who.status });
   return runWithOrg(params.orgId, async () => {
     try {
+      await notePregonaRead();
       const one = (req.nextUrl.searchParams.get('id_externo') || '').trim();
       if (one) {
         const o = await findByExterno(one);

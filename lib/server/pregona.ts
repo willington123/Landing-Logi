@@ -36,7 +36,8 @@ export interface PregonaStored {
   connectedAt: string;
   // Pregona → Konnexa: the secret Pregona sends to read order states and to post shipping updates (it doesn't sign).
   hookKey?: string;
-  hookLog?: { at: string; result: string }[]; // last calls received
+  hookLog?: { at: string; result: string }[]; // last calls received (and rejected ones)
+  lastReadAt?: string; // last time Pregona read our orders with the right key
 }
 
 // Pregona's Excel, saved per store (settings "pregona_catalog").

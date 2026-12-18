@@ -71,6 +71,7 @@ export async function GET(req: NextRequest) {
               ordersUrl: `${publicBaseUrl(req.nextUrl.origin)}/api/pregona/pedidos/${orgId}`,
               webhookUrl: `${publicBaseUrl(req.nextUrl.origin)}/api/pregona/webhook/${orgId}`,
               log: s.hookLog || [],
+              lastReadAt: s.lastReadAt || null,
             }
           : null,
       autoSend: s?.autoSend || 'off',
@@ -123,7 +124,7 @@ export async function PUT(req: NextRequest) {
     }
     // A new webhook key (the old one stops working): { newHookKey: true }.
     if (b.newHookKey) {
-      const cur = await updateIntegrations((s) => (s.pregona ? { ...s, pregona: { ...s.pregona, hookKey: newPregonaHookKey(), hookLog: [] } } : s));
+      const cur = await updateIntegrations((s) => (s.pregona ? { ...s, pregona: { ...s.pregona, hookKey: newPregonaHookKey(), hookLog: [], lastReadAt: undefined } } : s));
       if (!cur.pregona) return fail('Conecta Pregona primero.', 400);
       return ok();
     }

@@ -166,13 +166,35 @@ export async function pregonaCaller(req: Request, orgId: string): Promise<{ ok: 
   const s = (await storedIntegrations(org)).pregona;
   const auth = req.headers.get('authorization') || '';
   const given = (/^Bearer\s+(\S+)$/i.exec(auth)?.[1] || new URL(req.url).searchParams.get('k') || '').trim();
+  const what = req.method === 'GET' ? 'lectura de pedidos' : 'aviso de envío';
   if (!s?.hookKey) return { ok: false, status: 403, error: 'Pregona no está conectado en esta tienda' };
-  if (!hookKeyOk(given, s.hookKey)) return { ok: false, status: 401, error: 'llave no válida' };
+  if (!hookKeyOk(given, s.hookKey)) {
+    // Shown in Integraciones → Pregona, so a wrong or old key is visible (never the key itself).
+    const { runWithOrg } = await import('@/lib/server/tenant');
+    await runWithOrg(org, () => notePregonaHook(`Llamada rechazada (${what}): ${given ? 'la llave no es la de ahora (¿se cambió con «Nueva»?)' : 'llegó sin llave'}.`, 10)).catch(() => {});
+    return { ok: false, status: 401, error: 'llave no válida' };
+  }
   return { ok: true };
 }
 
-// Last calls received, to check the setup from Integraciones → Pregona.
-export async function notePregonaHook(result: string) {
+// Pregona reads our orders every few minutes: keep only when it last did (at most one write a minute).
+export async function notePregonaRead() {
+  const { storedIntegrations, updateIntegrations } = await import('@/lib/server/integrations');
+  const { currentOrgId } = await import('@/lib/server/tenant');
+  const last = (await storedIntegrations(await currentOrgId())).pregona?.lastReadAt;
+  if (last && Date.now() - new Date(last).getTime() < 60_000) return;
+  await updateIntegrations((st) => (st.pregona ? { ...st, pregona: { ...st.pregona, lastReadAt: new Date().toISOString() } } : st)).catch(() => {});
+}
+
+// Last calls received, to check the setup from Integraciones → Pregona. quietMinutes: skip the same line if it's
+// already the newest one and that recent (rejected calls repeat every few minutes).
+export async function notePregonaHook(result: string, quietMinutes = 0) {
   const { updateIntegrations } = await import('@/lib/server/integrations');
-  await updateIntegrations((st) => (st.pregona ? { ...st, pregona: { ...st.pregona, hookLog: [{ at: new Date().toISOString(), result: result.slice(0, 300) }, ...(st.pregona.hookLog || [])].slice(0, 15) } } : st)).catch(() => {});
+  const line = result.slice(0, 300);
+  await updateIntegrations((st) => {
+    if (!st.pregona) return st;
+    const top = st.pregona.hookLog?.[0];
+    if (quietMinutes && top && top.result === line && Date.now() - new Date(top.at).getTime() < quietMinutes * 60_000) return st;
+    return { ...st, pregona: { ...st.pregona, hookLog: [{ at: new Date().toISOString(), result: line }, ...(st.pregona.hookLog || [])].slice(0, 15) } };
+  }).catch(() => {});
 }
