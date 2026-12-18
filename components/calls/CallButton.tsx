@@ -1,26 +1,46 @@
 'use client';
 
-// "Llamar": a team member calls the customer's phone from the browser (Twilio Voice SDK, the store's Twilio
-// account). While the call lasts a small bar stays at the bottom of the screen with the time, mute and hang up.
-// When it ends, Konnexa notes the call in the customer's chat (internal notes).
-import React, { useEffect, useRef, useState } from 'react';
+// "Llamar": a team member calls the customer's phone through the store's Zadarma account. Konnexa opens Zadarma's
+// web phone (bottom right) and asks Zadarma to ring that line first; when the advisor answers there (or in the
+// Zadarma app on the phone), Zadarma dials the customer. The call is noted in the customer's chat.
+import React, { useState } from 'react';
 import Link from 'next/link';
-import { Loader2, Mic, MicOff, Phone, PhoneOff, X } from 'lucide-react';
+import { Loader2, Phone, X } from 'lucide-react';
 
-type Stage = 'idle' | 'starting' | 'ringing' | 'live' | 'ended';
+type Stage = 'idle' | 'starting' | 'ringing';
 
-// Twilio's errors in plain words (the usual ones); anything else as Twilio says it.
-const explain = (e: any): string => {
-  const code = Number(e?.code);
-  const msg = String(e?.message || e?.name || '');
-  if (code === 31208 || code === 31401 || /permission|NotAllowed/i.test(msg)) return 'El navegador no dejó usar el micrófono: permítelo en el candado de la barra de direcciones.';
-  if (code === 20101 || code === 20104 || code === 31204 || code === 31205) return 'Twilio no aceptó la conexión. Vuelve a conectar Twilio en Integraciones → Llamadas.';
-  if (code === 31005 || code === 31009 || code === 53000) return 'Se perdió la conexión con Twilio. Revisa el internet e intenta de nuevo.';
-  if (code === 31486) return 'El número está ocupado.';
-  return msg || 'No se pudo llamar.';
-};
+const LIB = 'https://my.zadarma.com/webphoneWebRTCWidget/v8/js/loader-phone-lib.js?v=23';
+const FN = 'https://my.zadarma.com/webphoneWebRTCWidget/v8/js/loader-phone-fn.js?v=23';
 
-const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+const loadScript = (src: string) =>
+  new Promise<void>((resolve, reject) => {
+    if (document.querySelector(`script[src="${src}"]`)) return resolve();
+    const s = document.createElement('script');
+    s.src = src;
+    s.async = false;
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error('No se pudo abrir el teléfono web de Zadarma. Revisa el internet.'));
+    document.head.appendChild(s);
+  });
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// Zadarma's web phone, once per page (and per line). Returns true when it was just opened (it needs a moment to connect).
+let phoneFor: string | null = null;
+async function openWebPhone(headers?: Record<string, string>): Promise<boolean> {
+  const res = await fetch('/api/calls/zadarma', { cache: 'no-store', headers: headers || {} });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok || !d.success) throw Object.assign(new Error(d.error || `HTTP ${res.status}`), { setup: d.code === 'not_connected' });
+  if (phoneFor === d.sip) return false;
+  await loadScript(LIB);
+  await loadScript(FN);
+  const fn = (window as any).zadarmaWidgetFn;
+  if (typeof fn !== 'function') throw new Error('No se pudo abrir el teléfono web de Zadarma.');
+  fn(d.key, d.sip, 'rounded', 'es', true, "{right:'10px',bottom:'5px'}");
+  phoneFor = d.sip;
+  return true;
+}
+
 const pretty = (digits: string) => `+${digits}`;
 
 export default function CallButton({
@@ -38,101 +58,45 @@ export default function CallButton({
 }) {
   const [stage, setStage] = useState<Stage>('idle');
   const [error, setError] = useState<{ text: string; setup?: boolean } | null>(null);
-  const [muted, setMuted] = useState(false);
-  const [secs, setSecs] = useState(0);
-  const [outcome, setOutcome] = useState('');
-  const device = useRef<any>(null);
-  const call = useRef<any>(null);
   const digits = (phone || '').replace(/\D/g, '');
 
-  useEffect(() => {
-    if (stage !== 'live') return;
-    const t = setInterval(() => setSecs((s) => s + 1), 1000);
-    return () => clearInterval(t);
-  }, [stage]);
-
-  // Leaving the page hangs up.
-  useEffect(
-    () => () => {
-      try {
-        call.current?.disconnect();
-        device.current?.destroy();
-      } catch {}
-    },
-    [],
-  );
-
-  const finish = (text: string) => {
-    setOutcome(text);
-    setStage('ended');
-    try {
-      device.current?.destroy();
-    } catch {}
-    device.current = null;
-    call.current = null;
-  };
-
   const start = async () => {
-    if (stage !== 'idle' && stage !== 'ended') return;
+    if (stage === 'starting') return;
     setError(null);
-    setMuted(false);
-    setSecs(0);
-    setOutcome('');
     setStage('starting');
     try {
-      const res = await fetch('/api/calls/token', { cache: 'no-store', headers: headers || {} });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok || !d.success) {
-        setStage('idle');
-        setError({ text: d.error || `HTTP ${res.status}`, setup: d.code === 'not_connected' });
-        return;
+      // Let the browser use the microphone now, so the web phone can answer.
+      if (navigator.mediaDevices?.getUserMedia) {
+        const ok = await navigator.mediaDevices
+          .getUserMedia({ audio: true })
+          .then((s) => (s.getTracks().forEach((t) => t.stop()), true))
+          .catch(() => false);
+        if (!ok) throw new Error('El navegador no dejó usar el micrófono: permítelo en el candado de la barra de direcciones.');
       }
-      const { Device } = await import('@twilio/voice-sdk');
-      const dev = new Device(d.token, { codecPreferences: ['opus', 'pcmu'] as any, logLevel: 'error' as any });
-      device.current = dev;
-      dev.on('error', (e: any) => {
-        if (call.current) return;
-        finish('');
-        setError({ text: explain(e) });
+      if (await openWebPhone(headers)) await sleep(3000);
+      const res = await fetch('/api/calls/zadarma', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', ...(headers || {}) },
+        body: JSON.stringify({ to: digits }),
       });
-      const c = await dev.connect({ params: { To: `+${digits}` } });
-      call.current = c;
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.success) throw Object.assign(new Error(d.error || `HTTP ${res.status}`), { setup: d.code === 'not_connected' });
       setStage('ringing');
-      c.on('accept', () => setStage('live'));
-      c.on('disconnect', () => finish('Llamada terminada.'));
-      c.on('cancel', () => finish('Llamada cancelada.'));
-      c.on('reject', () => finish('El cliente rechazó la llamada.'));
-      c.on('error', (e: any) => {
-        finish('');
-        setError({ text: explain(e) });
-      });
     } catch (e: any) {
-      finish('');
-      setError({ text: explain(e) });
+      setStage('idle');
+      setError({ text: e?.message || 'No se pudo llamar.', setup: Boolean(e?.setup) });
     }
   };
 
-  const hangUp = () => {
-    try {
-      call.current?.disconnect();
-    } catch {}
-    if (!call.current) finish('Llamada terminada.');
-  };
-  const toggleMute = () => {
-    if (!call.current) return;
-    call.current.mute(!muted);
-    setMuted(!muted);
-  };
-
   if (digits.length < 8) return null;
-  const busy = stage === 'starting' || stage === 'ringing' || stage === 'live';
 
   return (
     <>
       <button
         type="button"
         onClick={start}
-        disabled={busy}
+        disabled={stage === 'starting'}
         title={`Llamar a ${pretty(digits)}`}
         className={className || 'h-9 px-3 rounded-lg border border-slate-200 bg-white text-[13px] font-medium text-slate-700 hover:border-slate-300 inline-flex items-center gap-1.5 disabled:opacity-60'}
       >
@@ -140,10 +104,10 @@ export default function CallButton({
         {label}
       </button>
 
-      {(busy || stage === 'ended' || error) && (
-        <div role="status" className="fixed z-[60] bottom-4 left-1/2 -translate-x-1/2 w-[min(calc(100vw-2rem),380px)] rounded-2xl bg-slate-900 text-white shadow-2xl p-4">
+      {(stage !== 'idle' || error) && (
+        <div role="status" className="fixed z-[60] top-4 left-1/2 -translate-x-1/2 w-[min(calc(100vw-2rem),400px)] rounded-2xl bg-slate-900 text-white shadow-2xl p-4">
           <div className="flex items-start gap-3">
-            <span className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${stage === 'live' ? 'bg-emerald-500' : error ? 'bg-red-500' : 'bg-slate-700'}`}>
+            <span className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${error ? 'bg-red-500' : stage === 'ringing' ? 'bg-emerald-500' : 'bg-slate-700'}`}>
               <Phone className={`w-5 h-5 ${stage === 'ringing' ? 'animate-pulse' : ''}`} />
             </span>
             <div className="flex-1 min-w-0">
@@ -153,11 +117,7 @@ export default function CallButton({
                   ? error.text
                   : stage === 'starting'
                     ? 'Preparando la llamada…'
-                    : stage === 'ringing'
-                      ? `Llamando a ${pretty(digits)}…`
-                      : stage === 'live'
-                        ? `En llamada · ${mmss(secs)}`
-                        : `${outcome}${secs ? ` Duró ${mmss(secs)}.` : ''} Se anota en las notas del chat.`}
+                    : 'Contesta en el teléfono de Zadarma (abajo a la derecha) o en la app Zadarma: al contestar, Zadarma marca al cliente. Queda anotado en las notas del chat.'}
               </p>
               {error?.setup && (
                 <Link href="/integrations" className="mt-1 inline-block text-[12px] font-semibold text-sky-300 hover:underline">
@@ -165,7 +125,7 @@ export default function CallButton({
                 </Link>
               )}
             </div>
-            {!busy && (
+            {stage !== 'starting' && (
               <button
                 type="button"
                 aria-label="Cerrar"
@@ -179,21 +139,6 @@ export default function CallButton({
               </button>
             )}
           </div>
-          {busy && stage !== 'starting' && (
-            <div className="mt-3 flex gap-2">
-              <button
-                type="button"
-                onClick={toggleMute}
-                disabled={stage !== 'live'}
-                className="flex-1 h-10 rounded-xl bg-slate-700 hover:bg-slate-600 text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
-              >
-                {muted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />} {muted ? 'Activar micrófono' : 'Silenciar'}
-              </button>
-              <button type="button" onClick={hangUp} className="flex-1 h-10 rounded-xl bg-red-600 hover:bg-red-700 text-[13px] font-semibold inline-flex items-center justify-center gap-1.5">
-                <PhoneOff className="w-4 h-4" /> Colgar
-              </button>
-            </div>
-          )}
         </div>
       )}
     </>

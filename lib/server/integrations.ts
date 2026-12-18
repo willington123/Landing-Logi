@@ -64,8 +64,8 @@ export interface StoredIntegrations {
   dropi?: { token: string; domain?: string | null; autoSend: boolean; links?: Record<string, import('@/lib/server/dropi').DropiLink>; connectedAt: string };
   hoko?: import('@/lib/server/hoko').HokoStored;
   pregona?: import('@/lib/server/pregona').PregonaStored;
-  // Twilio: phone calls made by a person from the browser (Voice SDK).
-  twilio?: import('@/lib/server/twilio').TwilioStored;
+  // Zadarma: phone calls made by a person (callback to the team's line, then to the customer).
+  zadarma?: import('@/lib/server/zadarma').ZadarmaStored;
   social?: {
     pages: { id: string; name: string; token: string; picture?: string | null; ig?: { id: string; username: string } | null; active: boolean }[];
     connectedAt: string;
