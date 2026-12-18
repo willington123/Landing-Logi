@@ -2,8 +2,10 @@
 
 // Order detail: WhatsApp confirmation status (with a countdown to the fallback template) and a button to send it by hand.
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { orderOrgHeaders } from '@/lib/inbox-stores';
-import { Clock, Loader2, MessageCircle } from 'lucide-react';
+import { normalizePhone } from '@/lib/phone';
+import { ArrowRight, Clock, Loader2, MessageCircle } from 'lucide-react';
 import type { OrderItem } from '@/lib/types';
 
 let readyPromise: Promise<boolean> | null = null;
@@ -101,7 +103,24 @@ export function WhatsAppOrderStatus({ order, onSent }: { order: OrderItem; onSen
   useEffect(() => {
     templateReady().then(setReady);
   }, []);
-  if (!ready) return null;
+  // The customer's WhatsApp chat: where the confirmation went, else where they wrote from, else the order's phone.
+  const chatId = (order.whatsapp?.to || order.whatsappFrom || normalizePhone(order.phone || '')).replace(/\D/g, '');
+  const org = order._org;
+  const chatLink = chatId.length >= 8 && (
+    <Link
+      href={`/crm?c=${encodeURIComponent(chatId)}${org ? `&org=${encodeURIComponent(org)}` : ''}`}
+      className="text-xs font-semibold text-emerald-800 hover:underline inline-flex items-center gap-1"
+    >
+      Ir al chat <ArrowRight className="w-3.5 h-3.5" />
+    </Link>
+  );
+  if (!ready)
+    return chatLink ? (
+      <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-100 flex items-center justify-between gap-2">
+        <span className="text-emerald-800 text-xs font-semibold">WhatsApp</span>
+        {chatLink}
+      </div>
+    ) : null;
 
   const wa = order.whatsapp;
   const send = async () => {
@@ -123,7 +142,10 @@ export function WhatsAppOrderStatus({ order, onSent }: { order: OrderItem; onSen
 
   return (
     <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-100 space-y-2">
-      <span className="text-emerald-800 text-xs font-semibold">WhatsApp</span>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-emerald-800 text-xs font-semibold">WhatsApp</span>
+        {chatLink}
+      </div>
       {wa?.ok && <p className="text-slate-700">Plantilla de confirmación enviada · {time(wa.at)}</p>}
       {wa && !wa.ok && <p className="text-red-600">No se pudo enviar la plantilla: {wa.error}</p>}
       {pending && left > 0 && (
