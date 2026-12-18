@@ -105,7 +105,7 @@ interface StoreData {
 }
 
 type Focus = 'all' | 'help' | 'retake' | 'ai' | 'attending';
-type Adv = '' | 'unread' | 'unanswered' | 'pending' | 'confirmed' | 'mine' | 'unassigned';
+type Adv = '' | 'unread' | 'unanswered' | 'pending' | 'confirmed' | 'cart' | 'shopify' | 'mine' | 'unassigned';
 type Period = 'hour' | 'today' | 'yesterday' | '7d' | '30d' | 'all' | 'custom';
 
 const ME_KEY = 'lp_agent'; // who is using this browser (for "Míos"), when the account isn't linked to a team person
@@ -126,6 +126,8 @@ const ADV: { id: Adv; label: string }[] = [
   { id: 'unanswered', label: 'Sin responder' },
   { id: 'pending', label: 'Pedido pendiente' },
   { id: 'confirmed', label: 'Pedido confirmado' },
+  { id: 'cart', label: '🛒 Carritos abandonados' },
+  { id: 'shopify', label: 'Pedidos de Shopify' },
   { id: 'mine', label: 'Míos' },
   { id: 'unassigned', label: 'Sin asignar' },
 ];
@@ -805,6 +807,8 @@ export default function OmnichannelInbox() {
       if (adv === 'unanswered' && !isUnanswered(c)) return false;
       if (adv === 'pending' && !(c.order && PENDING_ORDER.includes(c.order.status))) return false;
       if (adv === 'confirmed' && c.order?.status !== 'confirmed_by_voice') return false;
+      if (adv === 'cart' && c.order?.source !== 'shopify_cart') return false;
+      if (adv === 'shopify' && c.order?.source !== 'shopify') return false;
       if (adv === 'mine' && (!myAgentId(c.org) || c.assignee !== myAgentId(c.org))) return false;
       if (adv === 'unassigned' && c.assignee) return false;
       const tagNames = tagsOf(c).map((t) => t.name);
