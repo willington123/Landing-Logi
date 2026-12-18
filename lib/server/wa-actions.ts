@@ -2,8 +2,8 @@
 import { appointmentButton } from '@/lib/server/agenda-reminders';
 import { db, patchOrderData, updateOrderStatus } from '@/lib/server/db';
 import { normalizePhone } from '@/lib/server/meta-capi';
-import { confirmTemplateEnabled, formatMoney, sendConfirmTemplate, sendMedia, sendText, type InboundMessage } from '@/lib/server/whatsapp';
-import { dueWaFallbackOrders, findOrderByNumber, findPendingOrder, linkConversationOrder, recordInbound, recordOutbound, samePhone } from '@/lib/server/wa-store';
+import { asksConfirmation, confirmTemplateEnabled, formatMoney, isPlainYes, sendConfirmTemplate, sendMedia, sendText, type InboundMessage } from '@/lib/server/whatsapp';
+import { dueWaFallbackOrders, findOrderByNumber, findPendingOrder, linkConversationOrder, listMessages, recordInbound, recordOutbound, samePhone } from '@/lib/server/wa-store';
 import { getLandingInfo } from '@/lib/server/voice-store';
 import { autoSentRecently, getAutoSettings, noteAutoSent } from '@/lib/server/crm-store';
 import { fillQuickReply, isWorkingTime, matchRule } from '@/lib/crm';
@@ -105,6 +105,14 @@ async function sendPendingGuidePhoto(phone: string) {
   }
 }
 
+// Our last message in the chat (in the last 48 h) asked the customer to confirm their order.
+async function yesConfirms(phone: string): Promise<boolean> {
+  const recent = await listMessages(phone, 12).catch(() => []);
+  const lastOut = [...recent].reverse().find((x) => x.direction === 'out');
+  if (!lastOut || Date.now() - Date.parse(lastOut.created_at) > 48 * 3600_000) return false;
+  return asksConfirmation(lastOut.body);
+}
+
 export async function handleInbound(m: InboundMessage) {
   const { isNew } = await recordInbound(m);
   if (!isNew) return; // duplicate delivery
@@ -169,6 +177,8 @@ export async function handleInbound(m: InboundMessage) {
     // The store's own flows ("un cliente escribe una palabra clave"), after the reply.
     if (msg.text) await (await import('@/lib/server/flows')).emitFlowEvent({ type: 'message', phone: msg.from, text: msg.text, name: msg.profileName });
   };
+  // A plain "sí" right after our message asking to confirm (template, retoma) confirms the pending order.
+  if (!m.intent && m.type === 'text' && isPlainYes(m.text) && (await yesConfirms(m.from))) m = { ...m, intent: 'confirm' };
   if (!m.intent) return asChat(m);
 
   const order = m.orderNumber ? await findOrderByNumber(m.orderNumber, true) : await findPendingOrder(m.from, m.orderId);

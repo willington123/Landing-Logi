@@ -397,6 +397,20 @@ const norm = (v: string) =>
     .trim();
 
 // Reads a button payload ("confirm:<id>") or a reply text ("Confirmar pedido" / "Cancelar").
+// A plain "yes" in free text ("Sí", "si señor", "dale", "claro que sí 👍"). It only confirms an order when it answers
+// a message that asked for the confirmation (see asksConfirmation), never on its own.
+export function isPlainYes(text: string): boolean {
+  const t = norm(text || '').replace(/\s+/g, ' ');
+  return /^(si+|sip|sii+ ?si+|si (senor|senora|sr|sra|por favor|claro|claro que si|esta bien|todo bien|correcto|confirmo|lo confirmo|confirmado|gracias|perfecto|de una|listo|ok|dale)|claro|claro que si|claro si|dale|dale si|ok si|okey si|vale si|de una|correcto|confirmado|esta bien|perfecto si|listo si)$/.test(t);
+}
+
+// Our message asked the customer to confirm an order (the confirmation template, a retoma, or a text asking for it).
+export function asksConfirmation(body: string): boolean {
+  const t = norm(body || '');
+  if (/(quedo|esta|fue|ha sido|queda) confirmad/.test(t)) return false; // our "ya quedó confirmado" doesn't ask anything
+  return /confirm|retoma pedido|retomapedido/.test(t);
+}
+
 export function detectIntent(payload: string, text: string, isButton: boolean): { intent: Intent; orderId?: string; orderNumber?: string } {
   if (/^(appt|cart)_(confirm|cancel):/.test(payload || '')) return { intent: null }; // appointment and cart buttons (handled apart)
   const p = /^(confirm|cancel|edit):([\w-]{1,80})$/.exec(payload || '');
