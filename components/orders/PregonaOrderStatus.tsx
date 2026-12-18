@@ -27,6 +27,9 @@ export default function PregonaOrderStatus({ order, onSent }: { order: OrderItem
     setState(order.pregona || null);
   }, [order.id, order.pregona]);
   if (!on && !state?.id) return null;
+  // Shopify orders reach Pregona straight from Shopify: Konnexa only sends the orders created in Konnexa.
+  if (order.source === 'shopify' && !state?.id)
+    return <p className="p-3 rounded-xl border border-slate-200 bg-slate-50 text-[12.5px] text-slate-600">Pedido de Shopify: llega a Pregona directo desde Shopify. Konnexa solo envía los pedidos creados en Konnexa.</p>;
 
   const send = async () => {
     setBusy(true);

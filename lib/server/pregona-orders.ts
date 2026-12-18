@@ -1,4 +1,4 @@
-// Sending Konnexa orders to Pregona (on their own when the store turned it on, or with the button in the order),
+// Sending Konnexa orders to Pregona (only the ones created in Konnexa: Shopify orders reach Pregona from Shopify) (on their own when the store turned it on, or with the button in the order),
 // and cancelling them there when the order is cancelled in Konnexa.
 import { db, patchOrderData } from '@/lib/server/db';
 import { PregonaError, buildSale, cancelSale, postSale, pregonaConfig, pregonaExternalId, pregonaMissing, pregonaPlan } from '@/lib/server/pregona';
@@ -21,6 +21,7 @@ export async function sendOrderToPregona(orderId: string, fix: { document?: stri
   if (!cfg) return { ok: false, error: 'Conecta Pregona primero (Integraciones → Pregona).' };
   let order = await readOrder(orderId);
   if (!order) return { ok: false, error: 'Pedido no encontrado.' };
+  if (order.source === 'shopify') return { ok: false, error: 'Los pedidos de Shopify llegan a Pregona directo desde Shopify: Konnexa solo envía los pedidos creados en Konnexa.' };
   const extra: Record<string, unknown> = {};
   const doc = (fix.document || '').replace(/\D/g, '').slice(0, 15);
   const barrio = (fix.neighborhood || '').replace(/\s+/g, ' ').trim().slice(0, 120);
@@ -63,6 +64,7 @@ export async function autoPregona(order: OrderItem, from?: string) {
       return;
     }
     if (order.pregona?.id || order.pregona?.estado) return; // already there (APROBADA or FRENADA: fixed by hand)
+    if (order.source === 'shopify') return; // Shopify sends its own orders to Pregona
     const cfg = await pregonaConfig();
     if (!cfg || cfg.autoSend === 'off') return;
     const now = from === undefined; // just created
