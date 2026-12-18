@@ -297,6 +297,39 @@ export async function getConversationWithOrder(id: string) {
   return { ...c, order: (c.order_id && orders[c.order_id]) || null };
 }
 
+// The order's confirmation template went out (the order says so) but its message isn't in the chat — e.g. saving it
+// failed when it was sent. Put it back so the chat starts with it: move it here if it was saved under another chat,
+// or add it from the order's record. Returns true when something changed.
+export async function restoreConfirmation(conversationId: string, orderId: string | null, messages: WaMessage[]): Promise<boolean> {
+  if (!orderId) return false;
+  const { data: row } = await (await db()).from('orders').select('data').eq('id', orderId).maybeSingle();
+  const o = row?.data as OrderItem | undefined;
+  const wa = o?.whatsapp;
+  if (!o || !wa?.ok || !wa.messageId || wa.to !== conversationId) return false;
+  if (messages.some((m) => m.wa_message_id === wa.messageId)) return false;
+  const d = await db();
+  const { data: found } = await d.from('wa_messages').select('id, conversation_id').eq('wa_message_id', wa.messageId).limit(1);
+  if (found?.length) {
+    if (found[0].conversation_id === conversationId) return false;
+    const { error } = await d.from('wa_messages').update({ conversation_id: conversationId }).eq('id', found[0].id);
+    return !error;
+  }
+  const product = o.comboName && o.comboName.includes(o.productName) ? o.comboName : [o.productName, o.comboName].filter(Boolean).join(' - ');
+  const { error } = await d.from('wa_messages').insert({
+    id: randomUUID(),
+    conversation_id: conversationId,
+    wa_message_id: wa.messageId,
+    direction: 'out',
+    type: 'template',
+    body: `Plantilla de confirmación del pedido ${o.orderNumber}: ${o.customerName || ''} · ${product} · $${Number(o.totalAmount || 0).toLocaleString('es-CO')}`,
+    status: 'sent',
+    error: null,
+    order_id: orderId,
+    created_at: wa.at,
+  });
+  return !error;
+}
+
 export async function listMessages(conversationId: string, limit = 300): Promise<WaMessage[]> {
   const { data, error } = await (await db())
     .from('wa_messages')
