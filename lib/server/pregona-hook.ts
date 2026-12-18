@@ -56,8 +56,10 @@ export function pregonaOrderView(o: OrderItem) {
 const read = (rows: { data: unknown; status: string }[] | null) => (rows || []).map((r) => ({ ...(r.data as OrderItem), status: r.status as OrderStatus }));
 
 // By id_externo ("ord-…", our order id unless an older send used another one). Parts of a split sale ("…-1") too.
+// Also by the order number the store sees: "SH-1492"/"sh-1492" (Shopify), "#1492" or "1492", "LP-56133" (landing,
+// WhatsApp or manual orders) — the newest order with that number.
 export async function findByExterno(idExterno: string): Promise<OrderItem | null> {
-  const id = clean(idExterno, 100);
+  const id = clean(idExterno, 100).replace(/^#/, '');
   if (!/^[\w.-]{1,100}$/.test(id)) return null;
   const tries = Array.from(new Set([id, id.replace(/-\d{1,2}$/, '')]));
   for (const x of tries) {
@@ -67,6 +69,22 @@ export async function findByExterno(idExterno: string): Promise<OrderItem | null
     const { data: d2 } = await (await db()).from('orders').select('data, status').eq('data->pregona->>idExterno', x).limit(1);
     const hit2 = read(d2)[0];
     if (hit2) return hit2;
+  }
+  return findByNumber(id);
+}
+
+async function findByNumber(id: string): Promise<OrderItem | null> {
+  const numbers = /^\d{1,20}$/.test(id) ? [`SH-${id}`] : [id];
+  for (const n of numbers) {
+    const pattern = n.replace(/[\\%_]/g, (c) => `\\${c}`); // exact match, any letter case
+    const { data } = await (await db())
+      .from('orders')
+      .select('data, status')
+      .ilike('data->>orderNumber', pattern)
+      .order('created_at', { ascending: false })
+      .limit(1);
+    const hit = read(data)[0];
+    if (hit) return hit;
   }
   return null;
 }
