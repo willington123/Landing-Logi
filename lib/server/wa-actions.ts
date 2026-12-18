@@ -172,7 +172,10 @@ export async function handleInbound(m: InboundMessage) {
       return false;
     });
     if (!byBot) {
-      await fallback();
+      // A new address, name or note for the order that hasn't left: the order is updated and the customer told.
+      const updated = msg.text ? await (await import('@/lib/server/order-changes')).applyChatChange(msg.from, msg.text) : null;
+      if (updated) await reply(msg.from, updated);
+      else await fallback();
       // Nobody but a person will answer this one: tell them on their phone.
       await (await import('@/lib/server/push')).pushToStore({ kind: 'message', chatId: msg.from, title: `💬 ${msg.profileName || 'Un cliente'} te escribió`, body: msg.text || 'Te envió un archivo.' });
     }
