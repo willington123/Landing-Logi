@@ -1,8 +1,8 @@
 'use client';
 
 // "Llamar": a team member calls the customer's phone through the store's Zadarma account. Konnexa opens Zadarma's
-// web phone (bottom right) and asks Zadarma to ring that line first; when the advisor answers there (or in the
-// Zadarma app on the phone), Zadarma dials the customer. The call is noted in the customer's chat.
+// web phone (bottom right) and dials the customer from it. If the web phone doesn't connect, Zadarma rings the
+// team's line first (callback; the web phone or the Zadarma app) and then the customer. Noted in the customer's chat.
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { Loader2, Phone, X } from 'lucide-react';
@@ -24,20 +24,40 @@ const loadScript = (src: string) =>
   });
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const waitFor = async (ok: () => boolean, ms: number) => {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(200)) {
+    try {
+      if (ok()) return true;
+    } catch {}
+  }
+  return false;
+};
 
-// Zadarma's web phone, once per page (and per line). Returns true when it was just opened (it needs a moment to connect).
+const w = () => window as any;
+// The web phone is connected to Zadarma (JsSIP registered) and can dial.
+const phoneReady = () => Boolean(w().zdrmWPhI?.apiWidget && w().zdrmWebPhone?.webPhoneUA?.isRegistered?.() && document.getElementById('zdrm-webphone-phonenumber-input'));
+
+// Zadarma's web phone, once per page (and per line). Its loader adds more scripts on its own, so wait for them.
 let phoneFor: string | null = null;
-async function openWebPhone(headers?: Record<string, string>): Promise<boolean> {
+async function openWebPhone(headers?: Record<string, string>) {
   const res = await fetch('/api/calls/zadarma', { cache: 'no-store', headers: headers || {} });
   const d = await res.json().catch(() => ({}));
   if (!res.ok || !d.success) throw Object.assign(new Error(d.error || `HTTP ${res.status}`), { setup: d.code === 'not_connected' });
-  if (phoneFor === d.sip) return false;
+  if (phoneFor === d.sip) return;
   await loadScript(LIB);
   await loadScript(FN);
-  const fn = (window as any).zadarmaWidgetFn;
-  if (typeof fn !== 'function') throw new Error('No se pudo abrir el teléfono web de Zadarma.');
-  fn(d.key, d.sip, 'rounded', 'es', true, "{right:'10px',bottom:'5px'}");
+  const loaded = await waitFor(() => typeof w().zadarmaWidgetFn === 'function' && typeof w().zdrmWebrtcPhoneInterface === 'function' && typeof w().ZadarmaWebphoneAPI === 'function', 15000);
+  if (!loaded) throw new Error('El teléfono web de Zadarma no terminó de cargar. Revisa el internet e intenta de nuevo.');
+  w().zadarmaWidgetFn(d.key, d.sip, 'rounded', 'es', true, "{right:'10px',bottom:'5px'}");
   phoneFor = d.sip;
+}
+
+// Dial from the web phone itself (what its own "call" button does). False if it isn't connected yet.
+function dial(digits: string) {
+  if (!phoneReady()) return false;
+  const input = document.getElementById('zdrm-webphone-phonenumber-input') as HTMLInputElement;
+  input.value = digits;
+  w().zdrmWPhI.callNum();
   return true;
 }
 
@@ -58,6 +78,8 @@ export default function CallButton({
 }) {
   const [stage, setStage] = useState<Stage>('idle');
   const [error, setError] = useState<{ text: string; setup?: boolean } | null>(null);
+  const [mode, setMode] = useState<'direct' | 'callback'>('direct');
+  const [phoneError, setPhoneError] = useState('');
   const digits = (phone || '').replace(/\D/g, '');
 
   const start = async () => {
@@ -73,15 +95,20 @@ export default function CallButton({
           .catch(() => false);
         if (!ok) throw new Error('El navegador no dejó usar el micrófono: permítelo en el candado de la barra de direcciones.');
       }
-      if (await openWebPhone(headers)) await sleep(3000);
+      await openWebPhone(headers);
+      // Straight from the browser when the web phone connects; otherwise Zadarma rings the team's line first (callback).
+      const direct = (await waitFor(phoneReady, 12000)) && dial(digits);
       const res = await fetch('/api/calls/zadarma', {
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json', ...(headers || {}) },
-        body: JSON.stringify({ to: digits }),
+        body: JSON.stringify({ to: digits, direct }),
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok || !d.success) throw Object.assign(new Error(d.error || `HTTP ${res.status}`), { setup: d.code === 'not_connected' });
+      setMode(direct ? 'direct' : 'callback');
+      // Why the web phone didn't connect, as Zadarma shows it (e.g. its WebRTC integration is off).
+      setPhoneError(direct ? '' : (document.querySelector('.zdrm-webrtc-error')?.textContent || '').trim().slice(0, 200));
       setStage('ringing');
     } catch (e: any) {
       setStage('idle');
@@ -117,8 +144,15 @@ export default function CallButton({
                   ? error.text
                   : stage === 'starting'
                     ? 'Preparando la llamada…'
-                    : 'Contesta en el teléfono de Zadarma (abajo a la derecha) o en la app Zadarma: al contestar, Zadarma marca al cliente. Queda anotado en las notas del chat.'}
+                    : mode === 'direct'
+                      ? 'Llamando desde el teléfono de Zadarma (abajo a la derecha): ahí hablas y cuelgas. Queda anotado en las notas del chat.'
+                      : 'Contesta en el teléfono de Zadarma (abajo a la derecha) o en la app Zadarma: al contestar, Zadarma marca al cliente. Queda anotado en las notas del chat.'}
               </p>
+              {stage === 'ringing' && mode === 'callback' && phoneError && (
+                <p className="mt-1 text-[12px] text-amber-300">
+                  El teléfono web de Zadarma no se conectó ({phoneError}). Revisa en my.zadarma.com → Integrations and API → WebRTC que esté activo para este sitio.
+                </p>
+              )}
               {error?.setup && (
                 <Link href="/integrations" className="mt-1 inline-block text-[12px] font-semibold text-sky-300 hover:underline">
                   Ir a Integraciones → Llamadas
