@@ -991,6 +991,18 @@ export default function OmnichannelInbox() {
     if (!active) return;
     const d = await crmApi<{ tags: string[] }>(`/api/whatsapp/conversations/${active.id}/tags`, { method: 'PUT', body: JSON.stringify({ tags: ids }) });
     patchActive({ tags: d.tags });
+    // Tagging the chat "Confirmado" while its order still waits confirms the order too (same as its Confirmar button),
+    // so the chat never shows "Pendiente" and "Confirmado" at once.
+    const byId = Object.fromEntries((storeData[active.org]?.tags || []).map((t) => [t.id, t]));
+    const added = ids.filter((id) => !(active.tags || []).includes(id)).map((id) => byId[id]?.name || '');
+    if (active.order && PENDING_ORDER.includes(active.order.status) && added.some((n) => norm(n) === 'confirmado')) {
+      try {
+        await crmApi(`/api/orders/${active.order.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'confirmed_by_voice' }) });
+      } catch (e: any) {
+        setSendError(`La etiqueta quedó puesta, pero no se pudo confirmar el pedido: ${e.message}`);
+      }
+      loadConversations();
+    }
   };
 
   const onOrderChanged = async (action: OrderAction, extra?: { carrier?: string; trackingNumber?: string; openChat?: string }) => {
