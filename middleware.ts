@@ -16,6 +16,7 @@ const PUBLIC_PREFIXES = [
   '/api/pregona/webhook/',
   '/api/pregona/pedidos/',
   '/api/vapi/webhook',
+  '/api/voice/twilio/',
   '/api/cron/',
   '/api/billing/wompi/webhook',
   '/api/auth/',

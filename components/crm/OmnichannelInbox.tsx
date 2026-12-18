@@ -56,6 +56,7 @@ import { chatOrgHeaders, setChatOrg, storeColor, withChatOrg } from '@/lib/inbox
 import { ago, RETAKE_AFTER_MS } from '@/lib/home';
 import { todayCo } from '@/components/ads/DateRangePicker';
 import { OriginBadge } from '@/components/orders/OriginBadge';
+import CallButton from '@/components/calls/CallButton';
 
 type BotState = { paused: boolean; reason: string | null; note: string | null; at?: string | null } | null;
 type Conversation = WaConversation & {
@@ -1487,6 +1488,15 @@ export default function OmnichannelInbox() {
                   <button onClick={() => setNewOrder(true)} title="Crear un pedido confirmado para este cliente" aria-label="Crear pedido" className="h-8 w-8 lg:w-auto lg:px-2.5 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 inline-flex items-center justify-center gap-1.5">
                     <ShoppingBag className="w-3.5 h-3.5" /> <span className="hidden lg:inline">Pedido</span>
                   </button>
+                  {!isSocialChat(active.id) && (
+                    <CallButton
+                      phone={active.id}
+                      name={active.name}
+                      headers={hdr(active.org)}
+                      label={<span className="hidden lg:inline">Llamar</span>}
+                      className="h-8 w-8 lg:w-auto lg:px-2.5 rounded-lg border border-slate-200 text-slate-700 text-xs font-medium hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                    />
+                  )}
                   <AssignPicker agents={agents} assignee={active.assignee || null} onChange={assign} onManage={() => setManage('team')} />
                   <TagPicker tags={tags} selected={active.tags || []} onChange={saveConvTags} onManage={() => setManage('tags')} />
                   <button
