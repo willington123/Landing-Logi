@@ -5,7 +5,7 @@ import { notePregonaHook, pregonaCaller, pregonaShippingUpdate } from '@/lib/ser
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-// Pregona → Konnexa: the carrier's status of a sale. JSON { id_externo, guia, transportadora, estado, novedad?, fecha? },
+// Pregona → Konnexa: the carrier's status of a sale. JSON { id_externo, guia, transportadora, estado, novedad?, url_guia?, fecha? },
 // or a list of them. Authorization: Bearer <llave de Konnexa> (or ?k=).
 export async function POST(req: NextRequest, { params }: { params: { orgId: string } }) {
   const who = await pregonaCaller(req, params.orgId);

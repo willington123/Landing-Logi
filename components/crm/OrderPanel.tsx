@@ -220,6 +220,11 @@ export function OrderPanel({
           <Truck className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
           <span className="flex-1 min-w-0">
             Guía <strong className="font-mono text-[12px]">{order.trackingNumber}</strong>
+            {order.trackingUrl && (
+              <a href={order.trackingUrl} target="_blank" rel="noreferrer" className="ml-1.5 text-[12px] font-medium text-sky-700 hover:underline whitespace-nowrap">
+                Ver guía ↗
+              </a>
+            )}
             {order.carrier && <span className="block text-xs text-slate-500">{order.carrier}</span>}
           </span>
         </div>

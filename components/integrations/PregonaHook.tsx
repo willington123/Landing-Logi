@@ -37,9 +37,10 @@ Respuesta:
 POST ${h.webhookUrl}
 Content-Type: application/json
   {"id_externo": "ord-…", "guia": "240012345678", "transportadora": "Interrapidísimo",
-   "estado": "Guía generada", "novedad": "", "fecha": "2026-12-18 10:00:00"}
+   "estado": "Guía generada", "novedad": "", "url_guia": "https://…", "fecha": "2026-12-18 10:00:00"}
   - Enviar cada vez que cambie: guía generada, en tránsito, en reparto, novedad, entregado, devuelto.
   - "novedad": el motivo cuando la hay (dirección errada, cliente ausente…); vacío si no.
+  - "url_guia": el link de la guía (https), cuando lo haya.
   - Se puede enviar una lista: [{…}, {…}] (hasta 50).
   - Si una venta se partió (50002-1, 50002-2), sirve el id_externo de la parte.
 Respuestas: 200 {"ok": true}; 400 faltan datos; 401 llave; 404 id_externo no existe en Konnexa; 500 reintentar.

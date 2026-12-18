@@ -260,6 +260,7 @@ export function fill(text: string, ctx: Ctx): string {
     ciudad: o?.city || '',
     direccion: o?.address || '',
     guia: o?.trackingNumber || '',
+    link_guia: o?.trackingUrl || '',
     transportadora: o?.carrier || '',
     estado: statusLabel(a?.status || o?.status || ''),
     estado_envio: o?.shipStatus?.text || '',
