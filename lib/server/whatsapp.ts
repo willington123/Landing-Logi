@@ -283,6 +283,17 @@ export function sendCartTemplate(to: string, t: { name?: string; lang: string },
   });
 }
 
+// What the customer reads in a template (its body with the values in place, and its quick-reply buttons), for the
+// chat. Null when Meta's copy of the template can't be read.
+export async function templateText(t: { name: string; lang: string }, vars: string[]): Promise<string | null> {
+  const c = await waConfig();
+  if (!c) return null;
+  const shape = await templateShape(c, t.name, t.lang || 'es');
+  if (!shape?.body) return null;
+  const text = shape.body.replace(/\{\{(\d+)\}\}/g, (_, i) => param(vars[Number(i) - 1] ?? '').text);
+  return shape.replies.length ? `${text}\n\n${shape.replies.map((r) => `[${r}]`).join(' ')}` : text;
+}
+
 // Any approved template with body variables (its quick-reply buttons send their own text back).
 export function sendTemplate(to: string, t: { name: string; lang: string }, vars: string[], headerImage?: string): Promise<SendResult> {
   if (social(to)) return Promise.resolve(NOT_WHATSAPP);
