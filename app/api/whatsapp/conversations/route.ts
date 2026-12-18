@@ -8,6 +8,7 @@ import { storedIntegrations } from '@/lib/server/integrations';
 import { botConfigured, getBotSettings, getBotStatesSettled } from '@/lib/server/bot';
 import { followUpsSent } from '@/lib/server/followup';
 import { adNames } from '@/lib/server/ad-names';
+import { getCarts } from '@/lib/server/shopify-carts';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,7 +18,7 @@ export async function GET() {
   try {
     const botStates = await getBotStatesSettled();
     const waiting = Object.keys(botStates).filter((id) => botStates[id].paused && (botStates[id].reason === 'handoff' || botStates[id].reason === 'limit'));
-    const [conversations, tagMap, tags, agents, assign, bot, ads, followUps, done] = await Promise.all([
+    const [conversations, tagMap, tags, agents, assign, bot, ads, followUps, done, carts] = await Promise.all([
       listConversations(200, waiting),
       getConversationTags(),
       getTags(),
@@ -27,7 +28,17 @@ export async function GET() {
       getConversationAds(),
       followUpsSent(),
       getDoneChats().catch(() => ({}) as Record<string, string>),
+      getCarts().catch(() => ({}) as Awaited<ReturnType<typeof getCarts>>),
     ]);
+    // Shopify abandoned cart of each chat (the newest we wrote about), so the chat is marked from the first message.
+    const cartOf: Record<string, { status: string; product: string; total: number; at: string }> = {};
+    for (const c of Object.values(carts)) {
+      if (!['sent', 'recovered', 'declined'].includes(c.status)) continue;
+      const at = c.sentAt || c.updatedAt;
+      if (cartOf[c.phone] && cartOf[c.phone].at >= at) continue;
+      const product = c.items.map((i) => (i.qty > 1 ? `${i.qty} x ${i.title}` : i.title)).join(', ').slice(0, 120);
+      cartOf[c.phone] = { status: c.status, product, total: c.total, at };
+    }
     // Members who only see their chats get just those.
     const [scope, role] = await Promise.all([chatScope(), currentRole()]);
     const visible = scope.restricted ? conversations.filter((c) => assign[c.id] === scope.agentId) : conversations;
@@ -46,6 +57,7 @@ export async function GET() {
       conversations: visible.map((c) => ({
         ...c,
         tags: (tagMap[c.id] || []).filter((id) => known.has(id)),
+        cart: cartOf[c.id] || null,
         assignee: assign[c.id] && people.has(assign[c.id]) ? assign[c.id] : null,
         ad: (() => {
           const a = adOf(c);

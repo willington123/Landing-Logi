@@ -60,6 +60,7 @@ import { OriginBadge } from '@/components/orders/OriginBadge';
 type BotState = { paused: boolean; reason: string | null; note: string | null; at?: string | null } | null;
 type Conversation = WaConversation & {
   order: OrderSummary | null;
+  cart?: { status: string; product: string; total: number; at: string } | null; // Shopify abandoned cart we wrote about
   tags?: string[];
   assignee?: string | null;
   bot?: BotState;
@@ -807,7 +808,7 @@ export default function OmnichannelInbox() {
       if (adv === 'unanswered' && !isUnanswered(c)) return false;
       if (adv === 'pending' && !(c.order && PENDING_ORDER.includes(c.order.status))) return false;
       if (adv === 'confirmed' && c.order?.status !== 'confirmed_by_voice') return false;
-      if (adv === 'cart' && c.order?.source !== 'shopify_cart') return false;
+      if (adv === 'cart' && c.order?.source !== 'shopify_cart' && !(c.cart && !c.order)) return false;
       if (adv === 'shopify' && c.order?.source !== 'shopify') return false;
       if (adv === 'mine' && (!myAgentId(c.org) || c.assignee !== myAgentId(c.org))) return false;
       if (adv === 'unassigned' && c.assignee) return false;
@@ -1384,10 +1385,10 @@ export default function OmnichannelInbox() {
                     {multi && <StoreChip id={c.org} name={storeName(c.org)} />}
                     {isSocialChat(c.id) && <ChannelMark id={c.id} className="w-4 h-4" />}
                     {c.ad && <AdChip ad={c.ad} />}
-                    {c.order && <OriginBadge order={c.order} />}
-                    {c.order && c.order.productName && (
-                      <span title="Producto del pedido" className="inline-flex items-center max-w-[150px] px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700">
-                        <span className="truncate">📦 {c.order.productName}</span>
+                    {c.order ? <OriginBadge order={c.order} /> : c.cart && <OriginBadge order={{ source: 'shopify_cart' }} />}
+                    {(c.order?.productName || c.cart?.product) && (
+                      <span title={c.order ? 'Producto del pedido' : 'Producto del carrito'} className="inline-flex items-center max-w-[150px] px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700">
+                        <span className="truncate">📦 {c.order?.productName || c.cart?.product}</span>
                       </span>
                     )}
                     {c.order && <OrderChip status={c.order.status} />}
