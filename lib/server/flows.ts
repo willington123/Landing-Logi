@@ -325,7 +325,7 @@ function conditionOk(c: FlowCondition, ctx: Ctx): boolean {
 // ---------- actions ----------
 
 async function doAction(a: FlowAction, ctx: Ctx, flow: Flow): Promise<{ ok: boolean; error?: string }> {
-  const { sendTemplate, sendText } = await import('@/lib/server/whatsapp');
+  const { sendTemplate, sendText, templateText } = await import('@/lib/server/whatsapp');
   const { recordOutbound } = await import('@/lib/server/wa-store');
   switch (a.type) {
     case 'send_template': {
@@ -340,7 +340,9 @@ async function doAction(a: FlowAction, ctx: Ctx, flow: Flow): Promise<{ ok: bool
       }
       const vars = a.vars.map((v) => fill(v, ctx));
       const result = await sendTemplate(ctx.phone, { name: a.template, lang: a.lang }, vars);
-      await recordOutbound({ phone: ctx.phone, name: ctx.name, orderId: ctx.order?.id, type: 'template', body: `[${a.template}] ${vars.join(' · ')}`, result, auto: true }).catch(() => {});
+      // The chat shows the template as the customer reads it (the bare name and values only if Meta can't be read).
+      const shown = (await templateText({ name: a.template, lang: a.lang }, vars).catch(() => null)) || `[${a.template}] ${vars.join(' · ')}`;
+      await recordOutbound({ phone: ctx.phone, name: ctx.name, orderId: ctx.order?.id, type: 'template', body: shown, result, auto: true }).catch(() => {});
       return result.ok ? { ok: true } : { ok: false, error: result.error };
     }
     case 'send_text': {
