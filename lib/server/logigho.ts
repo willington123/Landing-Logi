@@ -10,7 +10,7 @@ import { decrypt } from '@/lib/server/secrets';
 import { storedIntegrations, updateIntegrations } from '@/lib/server/integrations';
 import { samePhone } from '@/lib/server/wa-store';
 import { normalizePhone } from '@/lib/phone';
-import { applyShippingUpdate, linkOf } from '@/lib/server/pregona-hook';
+import { applyShippingUpdate, findByExterno, linkOf } from '@/lib/server/pregona-hook';
 import type { ShipStage } from '@/lib/shipping';
 import type { OrderItem, OrderStatus } from '@/lib/types';
 
@@ -77,11 +77,13 @@ export async function findOrderForGuide(guia: string, refs: string[], phone: str
   for (const ref of refs) {
     if (!/^[\w.#-]{2,60}$/.test(ref)) continue;
     const r = ref.replace(/^#/, '');
-    for (const [col, val] of [['data->>orderNumber', r], ['id', r], ['data->pregona->>id', r]] as const) {
-      const { data } = await d.from('orders').select('data, status').eq(col, val).limit(1);
-      const hit = read(data)[0];
-      if (hit) return { order: hit, by: 'referencia' };
-    }
+    // Our id, Pregona's idExterno or the order number in any form: "SH-1497", "sh-1497", "#1497", "1497", "LP-…".
+    // A bare number may be LogiGho's own id: it's read as a Shopify order only when written "#1497".
+    const byNumber = /^\d+$/.test(r) && !ref.startsWith('#') ? null : await findByExterno(r).catch(() => null);
+    if (byNumber) return { order: byNumber, by: 'referencia' };
+    const { data } = await d.from('orders').select('data, status').eq('data->pregona->>id', r).limit(1);
+    const hit = read(data)[0];
+    if (hit) return { order: hit, by: 'referencia' };
   }
   const ph = normalizePhone(phone || '');
   if (ph && ph.length >= 10) {
