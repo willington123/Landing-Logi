@@ -24,17 +24,18 @@ export async function GET() {
   }
 }
 
-// Body: { to } (digits with country code). Rings the team's line, then the customer; notes it in the chat.
+// Body: { to, direct? } (digits with country code). direct: the web phone already dialed, only note it. Otherwise a
+// callback: Zadarma rings the team's line, then the customer. Either way it's noted in the chat.
 export async function POST(req: NextRequest) {
   try {
     const uid = sessionUserId();
     if (!uid) return fail('Inicia sesión.', 401);
     const c = await zadarmaConfig(await currentOrgId());
     if (!c) return notConnected();
-    const { to } = await req.json().catch(() => ({}));
+    const { to, direct } = await req.json().catch(() => ({}));
     const digits = String(to || '').replace(/\D/g, '');
     if (digits.length < 8 || digits.length > 15 || !ALLOWED.some((code) => digits.startsWith(String(code)))) return fail('Ese número no se puede llamar desde Konnexa.');
-    await callback(c, digits);
+    if (!direct) await callback(c, digits);
     const user: any = await getUser(uid).catch(() => null);
     const agent = user ? String(user.name || user.email || '').split('@')[0].slice(0, 60) : '';
     await addNote(digits, startNote(agent)).catch((e) => console.error('Zadarma: no se pudo anotar la llamada', e));
