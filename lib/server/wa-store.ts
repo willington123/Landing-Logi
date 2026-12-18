@@ -495,3 +495,25 @@ export async function templateRecipients24h(): Promise<number> {
   if (error) throw new Error(error.message);
   return new Set((data || []).map((r: { conversation_id: string }) => r.conversation_id)).size;
 }
+
+// Templates sent by flows before the chat saved their full text show as "[envio_de_guia] Oscar · 2400…". When the
+// chat is opened, those are rewritten once with the template's text from Meta (as the customer read it).
+const TEMPLATE_SUMMARY = /^\[([a-z0-9_]{1,512})\] ([\s\S]*)$/;
+export async function fixTemplateSummaries(conversationId: string, messages: WaMessage[], lastMessage?: string | null): Promise<WaMessage[]> {
+  const old = messages.filter((m) => m.direction === 'out' && m.type === 'template' && TEMPLATE_SUMMARY.test(m.body));
+  if (!old.length) return messages;
+  const { templateText } = await import('@/lib/server/whatsapp');
+  const fixed = new Map<string, string>();
+  for (const m of old.slice(-50)) {
+    const [, name, values] = m.body.match(TEMPLATE_SUMMARY)!;
+    const text = await templateText({ name, lang: 'es' }, values ? values.split(' · ') : []).catch(() => null);
+    if (!text) continue;
+    const { error } = await (await db()).from('wa_messages').update({ body: text }).eq('id', m.id);
+    if (error) continue;
+    fixed.set(m.id, text);
+    if (lastMessage && lastMessage === preview(m.body)) {
+      await (await db()).from('wa_conversations').update({ last_message: preview(text) }).eq('id', conversationId);
+    }
+  }
+  return fixed.size ? messages.map((m) => (fixed.has(m.id) ? { ...m, body: fixed.get(m.id)! } : m)) : messages;
+}
