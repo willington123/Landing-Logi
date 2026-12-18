@@ -5,6 +5,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { orderOrgHeaders } from '@/lib/inbox-stores';
 import { normalizePhone } from '@/lib/phone';
+import CallButton from '@/components/calls/CallButton';
 import { ArrowRight, Clock, Loader2, MessageCircle } from 'lucide-react';
 import type { OrderItem } from '@/lib/types';
 
@@ -107,12 +108,20 @@ export function WhatsAppOrderStatus({ order, onSent }: { order: OrderItem; onSen
   const chatId = (order.whatsapp?.to || order.whatsappFrom || normalizePhone(order.phone || '')).replace(/\D/g, '');
   const org = order._org;
   const chatLink = chatId.length >= 8 && (
-    <Link
-      href={`/crm?c=${encodeURIComponent(chatId)}${org ? `&org=${encodeURIComponent(org)}` : ''}`}
-      className="text-xs font-semibold text-emerald-800 hover:underline inline-flex items-center gap-1"
-    >
-      Ir al chat <ArrowRight className="w-3.5 h-3.5" />
-    </Link>
+    <span className="inline-flex items-center gap-3">
+      <CallButton
+        phone={chatId}
+        name={order.customerName}
+        headers={orderOrgHeaders(order)}
+        className="text-xs font-semibold text-emerald-800 hover:underline inline-flex items-center gap-1 disabled:opacity-60"
+      />
+      <Link
+        href={`/crm?c=${encodeURIComponent(chatId)}${org ? `&org=${encodeURIComponent(org)}` : ''}`}
+        className="text-xs font-semibold text-emerald-800 hover:underline inline-flex items-center gap-1"
+      >
+        Ir al chat <ArrowRight className="w-3.5 h-3.5" />
+      </Link>
+    </span>
   );
   if (!ready)
     return chatLink ? (
