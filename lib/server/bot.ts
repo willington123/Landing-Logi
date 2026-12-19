@@ -590,6 +590,7 @@ function asText(m: WaMessage): string {
       : '[El cliente envió una nota de voz que no se pudo entender. Pídele con amabilidad que la repita o que la escriba.]';
   if (m.media) return `[El cliente envió ${MEDIA[m.media.kind] || 'un archivo'}${m.media.caption ? ` con el texto: "${m.media.caption}"` : ''}. No puedes verlo.]`;
   if (m.type === 'template') return `[Plantilla enviada por la tienda] ${m.body}`;
+  if (m.location) return `[El cliente compartió su ubicación] ${[m.location.name, m.location.address].filter(Boolean).join(', ')} https://maps.google.com/?q=${m.location.lat},${m.location.lng}`.trim();
   return m.body;
 }
 

@@ -15,7 +15,7 @@ const OPEN = new Set(['pending_call', 'retry_scheduled', 'calling', 'needs_revie
 
 // Words that suggest the message changes a delivery detail (cheap filter before asking the AI).
 const LOOKS_LIKE_CHANGE =
-  /(direcci|\bcalle\b|\bcl\b|\bcll\b|carrera|\bcra\b|\bkr\b|avenida|\bav\b|diagonal|transversal|barrio|\bapto\b|apartamento|torre|\bcasa\b|manzana|\bmz\b|conjunto|edificio|piso|vereda|ciudad|municipio|departamento|cambi|correg|modific|actualiz|equivoqu|mal escrit|me llamo|mi nombre|a nombre de|recib(e|ir)|entreg|#\s*\d|\bno\.?\s*\d)/i;
+  /(direcci|\bcalle\b|\bcl\b|\bcll\b|carrera|\bcra\b|\bkr\b|avenida|\bav\b|diagonal|transversal|barrio|\bapto\b|apartamento|torre|\bcasa\b|manzana|\bmz\b|conjunto|edificio|piso|vereda|ciudad|municipio|departamento|cambi|correg|modific|actualiz|equivoqu|mal escrit|me llamo|mi nombre|a nombre de|recib(e|ir)|entreg|ubicaci|maps\.google|#\s*\d|\bno\.?\s*\d)/i;
 
 const FIELDS = ['nombre', 'direccion', 'ciudad', 'departamento', 'notas'] as const;
 type Change = Partial<Record<(typeof FIELDS)[number], string>>;
@@ -34,7 +34,7 @@ const tool: Anthropic.Tool = {
       },
       ciudad: { type: 'string', description: 'Ciudad o municipio, si lo cambió.' },
       departamento: { type: 'string', description: 'Departamento, si lo cambió.' },
-      notas: { type: 'string', description: 'Indicación para la entrega que pidió agregar (horario, punto de referencia, otro celular para llamar). Solo lo nuevo.' },
+      notas: { type: 'string', description: 'Indicación para la entrega que pidió agregar (horario, punto de referencia, otro celular para llamar, o el enlace de Google Maps de la ubicación que compartió). Solo lo nuevo.' },
     },
   },
 };

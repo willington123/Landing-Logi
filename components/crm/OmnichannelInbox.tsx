@@ -226,6 +226,9 @@ const money = (v: number) => `$${(v || 0).toLocaleString('es-CO')}`;
 // "[image] hola" → "📷 Foto: hola" in the chat list.
 const MEDIA_LABEL: Record<string, string> = { image: '📷 Foto', audio: '🎤 Nota de voz', video: '🎬 Video', document: '📄 Documento', sticker: '🙂 Sticker' };
 const preview = (t: string | null) => {
+  if (t === '[location]') return '📍 Ubicación';
+  const loc = /^(📍 Ubicación[^·]*)·\s*https?:\/\/\S+$/.exec(t || '');
+  if (loc) return loc[1].trim();
   const m = /^\[(image|audio|video|document|sticker)\]\s*(.*)$/.exec(t || '');
   return m ? `${MEDIA_LABEL[m[1]]}${m[2] ? `: ${m[2]}` : ''}` : t || '';
 };
@@ -325,6 +328,41 @@ function Ticks({ m }: { m: WaMessage }) {
 }
 
 // Photo, voice note, video, document or sticker (streamed through /api/whatsapp/media, from the chat's store).
+// A location the customer shared: where it is and a link to open it in Google Maps (or copy it for the order).
+function LocationView({ l }: { l: NonNullable<WaMessage['location']> }) {
+  const [copied, setCopied] = useState(false);
+  const url = `https://www.google.com/maps/search/?api=1&query=${l.lat},${l.lng}`;
+  const place = [l.name, l.address].filter(Boolean).join(', ');
+  return (
+    <div className="w-60 max-w-full rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <a href={url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 px-3 py-2.5 bg-emerald-50 hover:bg-emerald-100">
+        <span className="w-9 h-9 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 text-base">📍</span>
+        <span className="min-w-0">
+          <span className="block text-[13px] font-semibold text-slate-900">Ubicación compartida</span>
+          <span className="block text-[11px] text-slate-500 truncate">{place || `${l.lat.toFixed(5)}, ${l.lng.toFixed(5)}`}</span>
+        </span>
+      </a>
+      <div className="flex text-[12px] font-semibold border-t border-slate-100">
+        <a href={url} target="_blank" rel="noopener noreferrer" className="flex-1 text-center py-2 text-emerald-700 hover:bg-slate-50">
+          Abrir en Google Maps
+        </a>
+        <button
+          type="button"
+          onClick={() => {
+            navigator.clipboard?.writeText(url).then(() => {
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            }).catch(() => {});
+          }}
+          className="px-3 py-2 text-slate-600 border-l border-slate-100 hover:bg-slate-50"
+        >
+          {copied ? 'Copiado' : 'Copiar'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function MediaView({ m }: { m: WaMessage }) {
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
@@ -1596,6 +1634,8 @@ export default function OmnichannelInbox() {
                             </p>
                           )}
                         </div>
+                      ) : m.location ? (
+                        <LocationView l={m.location} />
                       ) : (
                         m.body
                       )}
