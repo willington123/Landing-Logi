@@ -492,6 +492,9 @@ export function parseWebhook(body: any): { messages: InboundMessage[]; statuses:
           case 'reaction':
             text = m.reaction?.emoji ? `Reaccionó ${m.reaction.emoji}` : '';
             break;
+          case 'location': // shared location: readable for the team, the assistant and the order
+            text = locationText(m.location) || '[location]';
+            break;
           default:
             text = m[m.type]?.caption ? `[${m.type}] ${m[m.type].caption}` : `[${m.type}]`;
         }
@@ -536,6 +539,15 @@ export function parseWebhook(body: any): { messages: InboundMessage[]; statuses:
 export const SERVICE_WINDOW_MS = 24 * 60 * 60 * 1000;
 export function insideServiceWindow(lastInboundAt?: string | null): boolean {
   return Boolean(lastInboundAt && Date.now() - new Date(lastInboundAt).getTime() < SERVICE_WINDOW_MS);
+}
+
+// A location the customer shared: "📍 Ubicación: Casa, Calle 10 # 5-20 · https://maps.google.com/?q=4.6,-74.08".
+export function locationText(l: any): string {
+  const lat = Number(l?.latitude);
+  const lng = Number(l?.longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return '';
+  const place = [l?.name, l?.address].map((v) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 150)).filter(Boolean).join(', ');
+  return `📍 Ubicación${place ? `: ${place}` : ''} · https://maps.google.com/?q=${lat},${lng}`;
 }
 
 // ---------- message templates (needs the WhatsApp Business Account id) ----------

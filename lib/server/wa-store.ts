@@ -32,6 +32,7 @@ export interface WaMessage {
   media?: WaMedia | null; // photo, voice note, video, document or sticker sent by the customer
   by?: string | null; // who on the team wrote it (panel replies)
   transcript?: string | null; // what the customer said in a voice note
+  location?: { lat: number; lng: number; name?: string; address?: string } | null; // a location the customer shared
 }
 
 export interface WaMedia {
@@ -44,6 +45,16 @@ export interface WaMedia {
 }
 
 const MEDIA_KINDS = ['image', 'audio', 'video', 'document', 'sticker'] as const;
+
+// A location the customer shared, from the raw webhook message saved in "payload".
+export function locationFromPayload(payload: any): WaMessage['location'] {
+  const l = payload?.type === 'location' ? payload.location : null;
+  const lat = Number(l?.latitude);
+  const lng = Number(l?.longitude);
+  if (!l || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  const s = (v: unknown) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 150) || undefined;
+  return { lat, lng, name: s(l.name), address: s(l.address) };
+}
 
 // Media details from the raw webhook message saved in "payload".
 export function mediaFromPayload(payload: any): WaMedia | null {
@@ -340,7 +351,7 @@ export async function listMessages(conversationId: string, limit = 300): Promise
     .limit(limit);
   if (error) throw new Error(error.message);
   return (data || [])
-    .map(({ payload, ...m }: any) => ({ ...m, media: mediaFromPayload(payload), by: m.direction === 'out' && payload?.by?.name ? String(payload.by.name) : null, transcript: m.direction === 'in' && payload?.transcript ? String(payload.transcript) : null }) as WaMessage)
+    .map(({ payload, ...m }: any) => ({ ...m, media: mediaFromPayload(payload), by: m.direction === 'out' && payload?.by?.name ? String(payload.by.name) : null, transcript: m.direction === 'in' && payload?.transcript ? String(payload.transcript) : null, location: m.direction === 'in' ? locationFromPayload(payload) : null }) as WaMessage)
     .reverse();
 }
 
