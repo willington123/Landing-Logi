@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { cloudEnabled } from '@/lib/server/db';
-import { listConversations } from '@/lib/server/wa-store';
+import { listConversations, restoreMissingChats } from '@/lib/server/wa-store';
 import { whatsappStatus } from '@/lib/server/whatsapp';
 import { chatScope, getAgents, getAssignments, getConversationAds, getConversationTags, getDoneChats, getTags } from '@/lib/server/crm-store';
 import { currentOrgId, currentRole } from '@/lib/server/tenant';
@@ -16,6 +16,8 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   if (!cloudEnabled()) return NextResponse.json({ success: false, error: 'La base de datos no está configurada.' }, { status: 503 });
   try {
+    // Confirmations that went out but whose chat wasn't saved: create those chats first.
+    await restoreMissingChats().catch((e) => console.error('Chats sin guardar', e));
     const botStates = await getBotStatesSettled();
     const waiting = Object.keys(botStates).filter((id) => botStates[id].paused && (botStates[id].reason === 'handoff' || botStates[id].reason === 'limit'));
     const [conversations, tagMap, tags, agents, assign, bot, ads, followUps, done, carts] = await Promise.all([
