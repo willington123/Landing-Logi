@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cloudEnabled } from '@/lib/server/db';
-import { fixTemplateSummaries, getConversationWithOrder, listMessages, recordOutbound, restoreConfirmation } from '@/lib/server/wa-store';
+import { fixTemplateSummaries, getConversationWithOrder, restoreMissingChats, listMessages, recordOutbound, restoreConfirmation } from '@/lib/server/wa-store';
 import { insideServiceWindow, sendText, whatsappEnabled } from '@/lib/server/whatsapp';
 import { getBotSettings, setBotState } from '@/lib/server/bot';
 import { assertCanSeeChat, getAgents, myAgent, othersOnChat } from '@/lib/server/crm-store';
@@ -28,7 +28,9 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   if (!validId(params.id)) return NextResponse.json({ success: false, error: 'Conversación no válida.' }, { status: 400 });
   try {
     await assertCanSeeChat(params.id);
-    const conversation = await getConversationWithOrder(params.id);
+    let conversation = await getConversationWithOrder(params.id);
+    // Opened from an order whose confirmation went out but whose chat wasn't saved: create it now.
+    if (!conversation && (await restoreMissingChats([params.id]).catch(() => 0))) conversation = await getConversationWithOrder(params.id);
     if (!conversation) return NextResponse.json({ success: false, error: 'Conversación no encontrada.' }, { status: 404 });
     let messages = await listMessages(params.id);
     if (await restoreConfirmation(params.id, conversation.order_id, messages).catch(() => false)) messages = await listMessages(params.id);

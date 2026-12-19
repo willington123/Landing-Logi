@@ -517,3 +517,44 @@ export async function fixTemplateSummaries(conversationId: string, messages: WaM
   }
   return fixed.size ? messages.map((m) => (fixed.has(m.id) ? { ...m, body: fixed.get(m.id)! } : m)) : messages;
 }
+
+// Orders whose confirmation went out (the order says so) but whose chat was never saved — saving failed when it was
+// sent. Creates those chats with the confirmation in them, so they show in Mensajes and can be searched. Looks at
+// the last 7 days, at most every 5 minutes per store (or right away for the given phones).
+const lastRepair = new Map<string, number>();
+export async function restoreMissingChats(only?: string[]): Promise<number> {
+  const d = await db();
+  if (!only) {
+    const last = lastRepair.get(d.orgId) || 0;
+    if (Date.now() - last < 5 * 60_000) return 0;
+    lastRepair.set(d.orgId, Date.now());
+  }
+  const { data, error } = await d
+    .from('orders')
+    .select('id, data')
+    .gte('created_at', new Date(Date.now() - 7 * 86400_000).toISOString())
+    .order('created_at', { ascending: false })
+    .limit(500);
+  if (error) throw new Error(error.message);
+  const sent = (data || [])
+    .map((r: { id: string; data: unknown }) => ({ id: r.id, o: r.data as OrderItem }))
+    .filter(({ o }) => o?.whatsapp?.ok && o.whatsapp.messageId && o.whatsapp.to && (!only || only.includes(o.whatsapp.to)));
+  if (!sent.length) return 0;
+  const phones = Array.from(new Set(sent.map(({ o }) => o.whatsapp!.to as string)));
+  const { data: have } = await d.from('wa_conversations').select('id').in('id', phones);
+  const existing = new Set((have || []).map((r: { id: string }) => r.id));
+  let made = 0;
+  for (const { id, o } of sent) {
+    const to = o.whatsapp!.to as string;
+    if (existing.has(to)) continue;
+    existing.add(to); // the newest order of the phone wins
+    await upsertConversation(to, {
+      name: o.customerName || null,
+      order_id: id,
+      last_message: preview(`Plantilla de confirmación del pedido ${o.orderNumber}`),
+      last_message_at: o.whatsapp!.at || new Date().toISOString(),
+    });
+    if (await restoreConfirmation(to, id, []).catch(() => false)) made++;
+  }
+  return made;
+}
