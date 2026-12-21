@@ -160,6 +160,14 @@ async function claim(keys: { key: string; again?: number }[]): Promise<Set<strin
   return ok;
 }
 
+// Frees a mark (the send failed: a later try may send it).
+async function unclaim(key: string) {
+  const done = (await readSetting<Record<string, string>>(DONE)) || {};
+  if (!done[key]) return;
+  delete done[key];
+  await writeSetting(DONE, done);
+}
+
 // Called where things happen. Never throws and never blocks the caller for long.
 export async function emitFlowEvent(ev: FlowEvent): Promise<void> {
   try {
@@ -324,7 +332,7 @@ function conditionOk(c: FlowCondition, ctx: Ctx): boolean {
 
 // ---------- actions ----------
 
-async function doAction(a: FlowAction, ctx: Ctx, flow: Flow): Promise<{ ok: boolean; error?: string }> {
+async function doAction(a: FlowAction, ctx: Ctx, flow: Flow): Promise<{ ok: boolean; error?: string; skipped?: string }> {
   const { sendTemplate, sendText, templateText } = await import('@/lib/server/whatsapp');
   const { recordOutbound } = await import('@/lib/server/wa-store');
   switch (a.type) {
@@ -332,17 +340,26 @@ async function doAction(a: FlowAction, ctx: Ctx, flow: Flow): Promise<{ ok: bool
       if (!ctx.phone) return { ok: false, error: 'No hay celular del cliente.' };
       // The customer wrote in the last 24 h: the free text goes instead of the (paid) template.
       const lastIn = ctx.conv?.last_inbound_at ? new Date(ctx.conv.last_inbound_at).getTime() : 0;
+      const { alreadySent } = await import('@/lib/server/wa-store');
+      // Another flow (or the LogiGho / Pregona notice) already sent this to the customer: not twice. The mark
+      // (once per order and template) also stops two notices arriving at the same moment.
+      const once = `tpl:${a.template}:${ctx.order?.id || ctx.phone}`;
+      if ((await alreadySent(ctx.phone, { template: a.template, orderId: ctx.order?.id })) || !(await claim([{ key: once, again: (ctx.order ? 3 * 24 : 24) * 3600000 }])).has(once))
+        return { ok: true, skipped: `La plantilla «${a.template}» ya se le había enviado a este cliente.` };
       if (a.textIfOpen && Date.now() - lastIn < 24 * 3600000 - 5 * 60000) {
         const body = fill(a.textIfOpen, ctx);
+        if (await alreadySent(ctx.phone, { text: body })) return { ok: true, skipped: 'Ese mensaje ya se le había enviado a este cliente.' };
         const result = await sendText(ctx.phone, body);
-        await recordOutbound({ phone: ctx.phone, name: ctx.name, orderId: ctx.order?.id, type: 'text', body, result, auto: true }).catch(() => {});
+        await recordOutbound({ phone: ctx.phone, name: ctx.name, orderId: ctx.order?.id, type: 'text', body, result, auto: true, template: a.template }).catch(() => {});
+        if (!result.ok) await unclaim(once);
         return result.ok ? { ok: true } : { ok: false, error: result.error };
       }
       const vars = a.vars.map((v) => fill(v, ctx));
       const result = await sendTemplate(ctx.phone, { name: a.template, lang: a.lang }, vars);
       // The chat shows the template as the customer reads it (the bare name and values only if Meta can't be read).
       const shown = (await templateText({ name: a.template, lang: a.lang }, vars).catch(() => null)) || `[${a.template}] ${vars.join(' · ')}`;
-      await recordOutbound({ phone: ctx.phone, name: ctx.name, orderId: ctx.order?.id, type: 'template', body: shown, result, auto: true }).catch(() => {});
+      await recordOutbound({ phone: ctx.phone, name: ctx.name, orderId: ctx.order?.id, type: 'template', body: shown, result, auto: true, template: a.template }).catch(() => {});
+      if (!result.ok) await unclaim(once);
       return result.ok ? { ok: true } : { ok: false, error: result.error };
     }
     case 'send_text': {
@@ -350,6 +367,7 @@ async function doAction(a: FlowAction, ctx: Ctx, flow: Flow): Promise<{ ok: bool
       const last = ctx.conv?.last_inbound_at ? new Date(ctx.conv.last_inbound_at).getTime() : 0;
       if (Date.now() - last > 24 * 3600000) return { ok: false, error: 'El cliente no ha escrito en las últimas 24 h: WhatsApp solo deja mandar plantillas.' };
       const body = fill(a.text, ctx);
+      if (await (await import('@/lib/server/wa-store')).alreadySent(ctx.phone, { text: body })) return { ok: true, skipped: 'Ese mensaje ya se le había enviado a este cliente.' };
       const result = await sendText(ctx.phone, body);
       await recordOutbound({ phone: ctx.phone, name: ctx.name, orderId: ctx.order?.id, type: 'text', body, result, auto: true }).catch(() => {});
       return result.ok ? { ok: true } : { ok: false, error: result.error };
@@ -458,7 +476,7 @@ async function runFlow(flow: Flow, subject: FlowSubject): Promise<void> {
         await inFlow.run(true, async () => {
           for (const a of flow.actions) {
             const r = await doAction(a, ctx, flow).catch((e: any) => ({ ok: false, error: String(e?.message || e) }));
-            item.steps.push({ action: ACTION_NAME[a.type], ok: r.ok, ...(r.ok ? {} : { error: String(r.error || 'falló').slice(0, 200) }) });
+            item.steps.push({ action: ACTION_NAME[a.type], ok: r.ok, ...(r.ok ? ('skipped' in r && r.skipped ? { note: r.skipped } : {}) : { error: String(r.error || 'falló').slice(0, 200) }) });
             if (!r.ok) item.ok = false;
           }
         });

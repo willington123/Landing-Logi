@@ -566,7 +566,7 @@ export default function MyFlows() {
       const r: FlowLogItem = d.result;
       const text = r.skipped
         ? `Prueba con ${r.subject || 'el último registro'}: ${r.skipped}`
-        : `Prueba con ${r.subject}: ${r.steps.map((s) => `${s.action} ${s.ok ? '✓' : `✗ (${s.error})`}`).join(' · ')}`;
+        : `Prueba con ${r.subject}: ${r.steps.map((s) => `${s.action} ${s.ok ? (s.note ? `— no se repitió: ${s.note}` : '✓') : `✗ (${s.error})`}`).join(' · ')}`;
       setNotice({ ok: r.ok && !r.skipped, text });
       load();
     } catch (e: any) {
@@ -684,7 +684,7 @@ export default function MyFlows() {
                       {l.skipped ? <span className="w-4 h-4 shrink-0 text-slate-400">–</span> : l.ok ? <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" /> : <XCircle className="w-4 h-4 text-red-500 shrink-0" />}
                       <span className="flex-1 min-w-0">
                         <span className="font-semibold text-slate-800">{l.flowName}</span> <span className="text-slate-500">· {l.subject}</span>
-                        <span className="block text-slate-600">{l.skipped || l.steps.map((s) => `${s.action} ${s.ok ? '✓' : `✗ ${s.error || ''}`}`).join(' · ')}</span>
+                        <span className="block text-slate-600">{l.skipped || l.steps.map((s) => `${s.action} ${s.ok ? (s.note ? `— no se repitió: ${s.note}` : '✓') : `✗ ${s.error || ''}`}`).join(' · ')}</span>
                       </span>
                       <span className="text-slate-400 shrink-0">{new Date(l.at).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span>
                     </li>

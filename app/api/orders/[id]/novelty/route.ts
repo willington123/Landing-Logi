@@ -108,7 +108,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       return ok({ sent: false, error: `La novedad quedó anotada. ${error}` });
     }
     const result = await sendTemplate(phone, { name: NOVELTY_PRESET.name, lang: tpl.lang }, noveltyVars(name, f));
-    await recordOutbound({ phone, name: o.customerName, orderId: o.id, type: 'template', body: noveltyTemplateText(name, f), result, by });
+    await recordOutbound({ phone, name: o.customerName, orderId: o.id, type: 'template', body: noveltyTemplateText(name, f), result, by, template: NOVELTY_PRESET.name });
     await save({ sent: result.ok, error: result.ok ? null : result.error || 'error de WhatsApp' });
     return result.ok ? ok({ sent: true, template: true }) : ok({ sent: false, error: `La novedad quedó anotada, pero la plantilla no salió: ${result.error || 'error de WhatsApp'}` });
   } catch (e) {
