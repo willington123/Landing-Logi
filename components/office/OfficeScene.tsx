@@ -31,12 +31,18 @@ export interface SceneCustomer {
 }
 
 const C = {
-  floorA: '#9a6741',
-  floorB: '#8b5a37',
-  wall: '#f6e8d2',
-  wallTop: '#ffffff',
-  orange: '#f07a2b',
-  deskTop: '#efe2c8',
+  // Pixel office: navy carpet, grey cubicles, wooden desks, blue chairs.
+  floorA: '#3c4466',
+  floorB: '#384062',
+  wall: '#d9d3c5',
+  wallTop: '#f1ede4',
+  orange: '#a8653a', // wood (legs, door, pots)
+  deskTop: '#b5703f',
+  deskSide: '#8c522c',
+  panel: '#c8c5bb',
+  panelTrim: '#9b988f',
+  chair: '#2e4c84',
+  sofa: '#3f6e8c',
   white: '#f8fafc',
   dark: '#1f2937',
   screenOn: '#7dd3fc',
@@ -51,9 +57,9 @@ const C = {
 // Light by the hour in Colombia: day, sunset, night (the lamps and screens light the office).
 type Mood = { bg: string; ambient: number; sun: number; sunColor: string; glass: string; night: boolean };
 const MOODS: Record<'day' | 'evening' | 'night', Mood> = {
-  day: { bg: '#b2e3dd', ambient: 0.9, sun: 1.5, sunColor: '#ffffff', glass: '#9fd3e6', night: false },
-  evening: { bg: '#f6c9a4', ambient: 0.75, sun: 1.25, sunColor: '#ffcf99', glass: '#f7a965', night: false },
-  night: { bg: '#1f2a44', ambient: 0.42, sun: 0.45, sunColor: '#a5b4fc', glass: '#1e3a8a', night: true },
+  day: { bg: '#cbd5e1', ambient: 0.9, sun: 1.5, sunColor: '#ffffff', glass: '#9fd3e6', night: false },
+  evening: { bg: '#e8b896', ambient: 0.75, sun: 1.25, sunColor: '#ffcf99', glass: '#f7a965', night: false },
+  night: { bg: '#111827', ambient: 0.42, sun: 0.45, sunColor: '#a5b4fc', glass: '#1e3a8a', night: true },
 };
 
 const first = (name: string) => {
@@ -79,18 +85,24 @@ function Box({ p, s, c, r, cast = true, receive = false, emissive }: { p: [numbe
 }
 
 type Tone = 'light' | 'amber' | 'violet' | 'gray' | 'green' | 'red';
-function Label({ y, children, tone = 'light', onClick, title }: { y: number; children: React.ReactNode; tone?: Tone; onClick?: () => void; title?: string }) {
-  const cls = {
-    light: 'bg-white/95 text-slate-800 border-slate-200',
-    amber: 'bg-amber-50 text-amber-900 border-amber-300',
-    violet: 'bg-violet-50 text-violet-900 border-violet-200',
-    gray: 'bg-slate-100/90 text-slate-500 border-slate-200',
-    green: 'bg-emerald-50 text-emerald-900 border-emerald-300',
-    red: 'bg-red-50 text-red-800 border-red-300 animate-pulse',
-  }[tone];
+// Labels look like a green terminal: a name line and a status line ("ESCRIBIENDO (OMAR)"), with a little tail.
+const TONE: Record<Tone, { box: string; sub: string }> = {
+  light: { box: 'border-emerald-500 text-emerald-300', sub: 'text-emerald-400/90' },
+  green: { box: 'border-emerald-500 text-emerald-300', sub: 'text-emerald-400/90' },
+  violet: { box: 'border-cyan-400 text-cyan-200', sub: 'text-cyan-300/90' },
+  amber: { box: 'border-amber-400 text-amber-200', sub: 'text-amber-300/90' },
+  red: { box: 'border-red-500 text-red-200 animate-pulse', sub: 'text-red-300' },
+  gray: { box: 'border-slate-500 text-slate-300', sub: 'text-slate-400' },
+};
+function Label({ y, children, sub, tone = 'light', onClick, title }: { y: number; children: React.ReactNode; sub?: React.ReactNode; tone?: Tone; onClick?: () => void; title?: string }) {
+  const t = TONE[tone];
   return (
     <Html position={[0, y, 0]} center zIndexRange={[20, 0]} style={{ pointerEvents: onClick ? 'auto' : 'none' }}>
-      <div onClick={onClick} title={title} className={`whitespace-nowrap rounded-full border px-1.5 py-[1px] text-[10px] leading-4 font-semibold shadow-sm select-none ${cls} ${onClick ? 'cursor-pointer hover:scale-110 transition' : ''}`}>{children}</div>
+      <div onClick={onClick} title={title} className={`relative whitespace-nowrap rounded-[3px] border-2 bg-[#0b1410]/95 px-1.5 py-[1px] font-mono text-[10px] leading-[14px] uppercase tracking-wide text-center shadow-[0_2px_0_rgba(0,0,0,0.35)] select-none ${t.box} ${onClick ? 'cursor-pointer hover:brightness-125' : ''}`}>
+        <div className="font-bold">{children}</div>
+        {sub && <div className={`text-[9px] leading-[12px] ${t.sub}`}>{sub}</div>}
+        <span className={`absolute left-1/2 -bottom-[5px] -translate-x-1/2 w-2 h-2 rotate-45 border-b-2 border-r-2 bg-[#0b1410] ${t.box.split(' ')[0]}`} />
+      </div>
     </Html>
   );
 }
@@ -103,12 +115,9 @@ function Room({ mood }: { mood: Mood }) {
     <group>
       {/* wooden floor */}
       {planks.map((i) => (
-        <Box key={i} p={[-9 + 0.5 + i, -0.05, 0]} s={[1, 0.1, 13]} c={i % 2 ? C.floorA : C.floorB} cast={false} receive />
+        <Box key={i} p={[-9 + 0.5 + i, -0.05, 0]} s={[0.98, 0.1, 13]} c={i % 2 ? C.floorA : C.floorB} cast={false} receive />
       ))}
       <Box p={[0, -0.25, 0]} s={[18.4, 0.3, 13.4]} c="#f3e3c8" cast={false} />
-      {/* rug under the team */}
-      <Box p={[2.6, 0.005, 2.15]} s={[8.6, 0.02, 7.4]} c="#c9a27e" cast={false} receive />
-      <Box p={[2.6, 0.012, 2.15]} s={[8.2, 0.02, 7.0]} c="#d8b48f" cast={false} receive />
       {/* walls: back and left */}
       <Box p={[0, 2, -6.65]} s={[18.3, 4, 0.3]} c={C.wall} receive />
       <Box p={[-9.15, 2, 0]} s={[0.3, 4, 13.6]} c={C.wall} receive />
@@ -137,9 +146,10 @@ function Room({ mood }: { mood: Mood }) {
       </group>
       <mesh position={[-2.2, 3.1, -6.48]} rotation={[Math.PI / 2, 0, 0]}>
         <cylinderGeometry args={[0.32, 0.32, 0.06, 8]} />
-        <meshStandardMaterial color={C.orange} />
+        <meshStandardMaterial color={C.white} />
       </mesh>
-      <Box p={[-2.2, 3.1, -6.44]} s={[0.04, 0.22, 0.02]} c={C.white} cast={false} />
+      <Box p={[-2.2, 3.15, -6.44]} s={[0.04, 0.2, 0.02]} c={C.dark} cast={false} />
+      <Box p={[-2.14, 3.1, -6.44]} s={[0.14, 0.04, 0.02]} c={C.dark} cast={false} />
       <Box p={[-5.5, 3.5, -6.4]} s={[1.6, 0.4, 0.3]} c={C.white} cast={false} />
       <Box p={[-8.85, 3.5, 4.2]} s={[0.3, 0.4, 1.6]} c={C.white} cast={false} />
       {/* bookshelves and plants */}
@@ -205,8 +215,8 @@ function WaterCooler({ p }: { p: [number, number, number] }) {
 function Chair({ p, rot }: { p: [number, number, number]; rot: number }) {
   return (
     <group position={p} rotation={[0, rot, 0]}>
-      <Box p={[0, 0.45, 0]} s={[0.5, 0.08, 0.5]} c={C.orange} />
-      <Box p={[0, 0.8, -0.24]} s={[0.5, 0.6, 0.08]} c={C.orange} />
+      <Box p={[0, 0.45, 0]} s={[0.5, 0.08, 0.5]} c={C.chair} />
+      <Box p={[0, 0.8, -0.24]} s={[0.5, 0.6, 0.08]} c={C.chair} />
       <Box p={[0, 0.22, 0]} s={[0.06, 0.44, 0.06]} c={C.dark} />
       <Box p={[0, 0.03, 0]} s={[0.5, 0.04, 0.08]} c={C.dark} cast={false} />
       <Box p={[0, 0.03, 0]} s={[0.08, 0.04, 0.5]} c={C.dark} cast={false} />
@@ -234,19 +244,30 @@ function Monitor({ p, rot, on, busy }: { p: [number, number, number]; rot: numbe
   );
 }
 
-// A pod: a shared desk with two seats on each side.
+// A pod: four cubicles (wooden desk, drawers, grey panels with notes pinned on them).
 function Pod({ p }: { p: [number, number, number] }) {
   return (
     <group position={p}>
       <Box p={[0, 0.78, 0]} s={[2.6, 0.06, 1.5]} c={C.deskTop} receive />
-      <Box p={[0, 1.0, 0]} s={[2.5, 0.4, 0.04]} c={C.white} cast={false} />
-      {[-1.22, 1.22].map((x) =>
-        [-0.68, 0.68].map((z) => <Box key={`${x}${z}`} p={[x, 0.38, z]} s={[0.06, 0.76, 0.06]} c={C.orange} />),
+      {[-1.15, 1.15].map((x) =>
+        [-0.45, 0.45].map((z) => <Box key={`${x}${z}`} p={[x, 0.38, z]} s={[0.28, 0.74, 0.55]} c={C.deskSide} />),
       )}
-      <mesh position={[1.45, 0.18, 0.9]} castShadow>
-        <cylinderGeometry args={[0.13, 0.1, 0.36, 6]} />
-        <meshStandardMaterial color="#94a3b8" flatShading />
-      </mesh>
+      {/* panels: middle, between seats, ends */}
+      <Box p={[0, 0.85, 0]} s={[2.7, 1.7, 0.08]} c={C.panel} />
+      <Box p={[0, 1.71, 0]} s={[2.72, 0.04, 0.12]} c={C.panelTrim} cast={false} />
+      <Box p={[0, 0.7, -0.4]} s={[0.07, 1.4, 0.8]} c={C.panel} />
+      <Box p={[0, 0.7, 0.4]} s={[0.07, 1.4, 0.8]} c={C.panel} />
+      {[-1.33, 1.33].map((x) => (
+        <Box key={x} p={[x, 0.7, 0]} s={[0.07, 1.4, 1.7]} c={C.panel} />
+      ))}
+      {[
+        [-0.7, 1.25, -0.05, '#f8fafc'],
+        [-0.35, 1.35, -0.05, '#fde68a'],
+        [0.6, 1.3, 0.05, '#f8fafc'],
+        [0.95, 1.2, 0.05, '#bbf7d0'],
+      ].map(([x, y, z, c], i) => (
+        <Box key={i} p={[x as number, y as number, z as number]} s={[0.2, 0.26, 0.02]} c={c as string} cast={false} />
+      ))}
     </group>
   );
 }
@@ -255,10 +276,10 @@ function Sofa({ p, rot, seats }: { p: [number, number, number]; rot: number; sea
   const w = seats * 0.9 + 0.3;
   return (
     <group position={p} rotation={[0, rot, 0]}>
-      <Box p={[0, 0.25, 0]} s={[w, 0.5, 0.9]} c={C.orange} />
-      <Box p={[0, 0.7, -0.35]} s={[w, 0.6, 0.2]} c="#e86f22" />
-      <Box p={[-w / 2 + 0.1, 0.55, 0]} s={[0.2, 0.3, 0.9]} c="#e86f22" />
-      <Box p={[w / 2 - 0.1, 0.55, 0]} s={[0.2, 0.3, 0.9]} c="#e86f22" />
+      <Box p={[0, 0.25, 0]} s={[w, 0.5, 0.9]} c={C.sofa} />
+      <Box p={[0, 0.7, -0.35]} s={[w, 0.6, 0.2]} c="#355e78" />
+      <Box p={[-w / 2 + 0.1, 0.55, 0]} s={[0.2, 0.3, 0.9]} c="#355e78" />
+      <Box p={[w / 2 - 0.1, 0.55, 0]} s={[0.2, 0.3, 0.9]} c="#355e78" />
     </group>
   );
 }
@@ -438,8 +459,8 @@ function Customer({ c, seat, lift, onOpen }: { c: SceneCustomer; seat: (typeof L
   return (
     <group ref={g} position={c.isNew ? WALK_FROM : target} onClick={(e) => (e.stopPropagation(), onOpen())}>
       <Person shirt={shirts[seed % shirts.length]} seed={seed} sitting={!walking} walking={walking} />
-      <Label y={walking ? 2.15 : 1.75 + lift} tone={c.level === 'ok' ? 'green' : c.level === 'warn' ? 'amber' : 'red'} onClick={onOpen} title={`Atender a ${c.name}`}>
-        {first(c.name)} · {c.wait}
+      <Label y={walking ? 2.15 : 1.9 + lift} tone={c.level === 'ok' ? 'green' : c.level === 'warn' ? 'amber' : 'red'} onClick={onOpen} title={`Atender a ${c.name}`} sub={walking ? 'Pasa a la sala' : `Espera ${c.wait}`}>
+        {first(c.name)}
       </Label>
     </group>
   );
@@ -455,19 +476,6 @@ function CameraRig() {
     cam.updateProjectionMatrix();
   }, [camera, size.width, size.height]);
   return null;
-}
-
-// "Escribiendo…" bubble with moving dots over a person typing.
-function TypingBubble({ y }: { y: number }) {
-  return (
-    <Html position={[0, y, 0]} center zIndexRange={[21, 0]} style={{ pointerEvents: 'none' }}>
-      <div className="flex gap-[3px] rounded-full bg-white px-2 py-1 shadow ring-1 ring-violet-200">
-        {[0, 1, 2].map((i) => (
-          <span key={i} className="w-1.5 h-1.5 rounded-full bg-violet-500 animate-bounce" style={{ animationDelay: `${i * 0.15}s` }} />
-        ))}
-      </div>
-    </Html>
-  );
 }
 
 function Scene({ people, robots, aiOn, aiTotal, customers, extraWaiting, onOpenCustomer, onOpenPerson, onOpenAi, mood: moodName }: OfficeSceneProps) {
@@ -508,11 +516,20 @@ function Scene({ people, robots, aiOn, aiTotal, customers, extraWaiting, onOpenC
             {person && (
               <group position={[s.x, 0, s.z]} rotation={[0, s.rot, 0]} onClick={(e) => (e.stopPropagation(), onOpenPerson(person.key))}>
                 <Person shirt={person.color} seed={hash(person.key)} typing={busy} />
-                {person.typing && <TypingBubble y={2.35 + ((i + 1) % 2) * 0.42} />}
-                <Label y={1.85 + ((i + 1) % 2) * 0.42} tone={person.typing ? 'violet' : 'light'} onClick={() => onOpenPerson(person.key)} title={person.onChat ? `${person.name} · con ${person.onChat}` : person.name}>
-                  <span className={`inline-block w-1.5 h-1.5 rounded-full mr-1 align-middle ${person.available ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                <Label
+                  y={2.2 + ((i + 1) % 2) * 0.62}
+                  tone={person.available ? 'green' : 'amber'}
+                  onClick={() => onOpenPerson(person.key)}
+                  title={person.onChat ? `${person.name} · con ${person.onChat}` : person.name}
+                  sub={
+                    <>
+                      {person.typing ? 'Escribiendo' : person.onChat ? 'En chat' : person.available ? 'Disponible' : 'No recibe chats'}
+                      {person.onChat ? ` (${first(person.onChat)})` : ''}
+                      {person.typing && <span className="animate-pulse">▌</span>}
+                    </>
+                  }
+                >
                   {first(person.name)}
-                  {person.onChat ? ` · 💬 ${first(person.onChat)}` : ''}
                 </Label>
               </group>
             )}
@@ -521,8 +538,8 @@ function Scene({ people, robots, aiOn, aiTotal, customers, extraWaiting, onOpenC
       })}
       {!seated.length && (
         <group position={[2.6, 0, 2.15]}>
-          <Label y={1.6} tone="gray">
-            Nadie del equipo conectado
+          <Label y={1.6} tone="gray" sub="Sin turnos activos">
+            Equipo desconectado
           </Label>
         </group>
       )}
@@ -533,8 +550,8 @@ function Scene({ people, robots, aiOn, aiTotal, customers, extraWaiting, onOpenC
         <Box key={x} p={[x, 0.38, -5.75]} s={[0.06, 0.76, 0.9]} c={C.orange} />
       ))}
       <group position={[4.65, 0, -3.7]}>
-        <Label y={0.35} tone={aiOn ? 'violet' : 'gray'} onClick={onOpenAi} title={aiOn ? 'Ver el asistente' : 'Encender el asistente'}>
-          🤖 IA · {aiOn ? `${aiTotal} ${aiTotal === 1 ? 'conversación' : 'conversaciones'}` : 'apagada · toca para encender'}
+        <Label y={0.35} tone={aiOn ? 'violet' : 'gray'} onClick={onOpenAi} title={aiOn ? 'Ver el asistente' : 'Encender el asistente'} sub={aiOn ? `${aiTotal} ${aiTotal === 1 ? 'conversación' : 'conversaciones'}` : 'Apagada · toca para encender'}>
+          Zona IA
         </Label>
       </group>
       {ROBOT_X.map((x, i) => {
@@ -550,12 +567,12 @@ function Scene({ people, robots, aiOn, aiTotal, customers, extraWaiting, onOpenC
                 <Robot busy={r.key !== 'idle' && !asleep} asleep={asleep} seed={i * 1.7} />
                 {asleep && (
                   <Label y={1.85} tone="gray">
-                    💤
+                    Zzz
                   </Label>
                 )}
                 {r.label && (
-                  <Label y={1.9 + (i % 2) * 0.45} tone="violet">
-                    💬 {first(r.label)}
+                  <Label y={2.0 + (i % 2) * 0.62} tone="violet" sub={`Respondiendo (${first(r.label)})`}>
+                    IA
                   </Label>
                 )}
               </group>
@@ -571,17 +588,12 @@ function Scene({ people, robots, aiOn, aiTotal, customers, extraWaiting, onOpenC
       <Box p={[-6.4, 0.1, 3.4]} s={[0.9, 0.2, 0.5]} c={C.orange} />
       <Box p={[-5.9, 0.01, 3.2]} s={[4.4, 0.02, 3.6]} c="#f4d4b5" cast={false} receive />
       <group position={[-6.4, 0, 3.4]}>
-        <Label y={1.0} tone={customers.length + extraWaiting ? 'amber' : 'green'}>
-          {customers.length + extraWaiting ? `🛋️ Esperan a una persona · ${customers.length + extraWaiting}` : '🛋️ Nadie esperando'}
+        <Label y={0.9} tone={customers.length + extraWaiting ? 'amber' : 'green'} sub={customers.length + extraWaiting ? `${customers.length + extraWaiting} esperan a una persona${more > 0 ? ` · +${more} en la lista` : ''}` : 'Nadie esperando'}>
+          Sala de espera
         </Label>
-        {more > 0 && (
-          <Label y={0.55} tone="light">
-            +{more} más en la lista
-          </Label>
-        )}
       </group>
       {lounge.map((c, i) => (
-        <Customer key={c.key} c={c} seat={LOUNGE[i]} lift={(2 - (i % 3)) * 0.42} onOpen={() => onOpenCustomer(c.key)} />
+        <Customer key={c.key} c={c} seat={LOUNGE[i]} lift={(2 - (i % 3)) * 0.62} onOpen={() => onOpenCustomer(c.key)} />
       ))}
 
       <OrbitControls target={[0, 0, 0]} enablePan={false} minPolarAngle={0.75} maxPolarAngle={1.05} minAzimuthAngle={0.2} maxAzimuthAngle={1.35} minZoom={14} maxZoom={120} />
@@ -597,6 +609,7 @@ export interface OfficeSceneProps {
   customers: SceneCustomer[];
   extraWaiting: number;
   mood: 'day' | 'evening' | 'night';
+  pixel: boolean; // drawn at low resolution and scaled up without smoothing (pixel-art look)
   onOpenCustomer: (key: string) => void;
   onOpenPerson: (key: string) => void;
   onOpenAi: () => void;
@@ -611,7 +624,18 @@ export default function OfficeScene(props: OfficeSceneProps) {
     return () => document.removeEventListener('visibilitychange', on);
   }, []);
   return (
-    <Canvas orthographic shadows dpr={[1, 1.75]} frameloop={visible ? 'always' : 'never'} camera={{ position: [20, 18, 20], zoom: 40, near: -100, far: 200 }} gl={{ antialias: true }}>
+    <Canvas
+      key={props.pixel ? 'pixel' : 'smooth'}
+      orthographic
+      shadows
+      dpr={props.pixel ? 0.5 : [1, 1.75]}
+      frameloop={visible ? 'always' : 'never'}
+      camera={{ position: [20, 18, 20], zoom: 40, near: -100, far: 200 }}
+      gl={{ antialias: !props.pixel }}
+      onCreated={({ gl }) => {
+        gl.domElement.style.imageRendering = props.pixel ? 'pixelated' : 'auto';
+      }}
+    >
       <Scene {...props} />
     </Canvas>
   );
