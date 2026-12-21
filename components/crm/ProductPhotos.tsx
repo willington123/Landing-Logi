@@ -6,12 +6,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Check, Images, Loader2, Mic, Send, X } from 'lucide-react';
 import { crmApi } from '@/components/crm/CrmParts';
-import { photoName, type ProductMedia } from '@/lib/product-media';
+import { hasAnyMedia, photoName, type ProductMedia } from '@/lib/product-media';
 
 interface Item {
   id: string;
   name: string;
   media: ProductMedia;
+  inherits?: boolean; // a "same product" one using its main product's material (listed once, under the main one)
 }
 
 export default function ProductPhotos({ chatId, onSent, onError }: { chatId: string; onSent: () => void; onError: (msg: string | null) => void }) {
@@ -28,7 +29,7 @@ export default function ProductPhotos({ chatId, onSent, onError }: { chatId: str
     setItems(null);
     crmApi<{ products: Item[] }>('/api/products/media')
       .then((d) => {
-        const list = d.products.filter((p) => p.media.images.length || p.media.audio);
+        const list = d.products.filter((p) => !p.inherits && hasAnyMedia(p.media));
         setItems(list);
         setProductId((cur) => (list.some((p) => p.id === cur) ? cur : list[0]?.id || ''));
       })
@@ -128,6 +129,25 @@ export default function ProductPhotos({ chatId, onSent, onError }: { chatId: str
                           <button key={img.url} onClick={() => toggle(img.url)} className={`relative rounded-xl overflow-hidden border-2 text-left ${on ? 'border-brand-blue' : 'border-transparent'}`} title={img.caption || photoName(img)}>
                             <img src={img.url} alt={photoName(img)} className="w-full aspect-square object-cover bg-slate-100" />
                             <span className="absolute left-1 bottom-1 max-w-[calc(100%-0.5rem)] truncate rounded-md bg-white/95 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-800">{photoName(img)}</span>
+                            {on && (
+                              <span className="absolute right-1 top-1 w-6 h-6 rounded-full bg-brand-blue text-white flex items-center justify-center">
+                                <Check className="w-3.5 h-3.5" />
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {(product.media.videos || []).length > 0 && (
+                    <div className="grid grid-cols-3 gap-2">
+                      {(product.media.videos || []).map((v) => {
+                        const on = picked.includes(v.url);
+                        return (
+                          <button key={v.url} onClick={() => toggle(v.url)} className={`relative rounded-xl overflow-hidden border-2 text-left ${on ? 'border-brand-blue' : 'border-transparent'}`} title={v.caption || v.name}>
+                            <video src={`${v.url}#t=0.5`} muted playsInline preload="metadata" className="w-full aspect-square object-cover bg-slate-900" />
+                            <span className="absolute left-1 top-1 rounded-md bg-black/60 px-1 text-[10px] text-white">🎬</span>
+                            <span className="absolute left-1 bottom-1 max-w-[calc(100%-0.5rem)] truncate rounded-md bg-white/95 px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-800">{v.name}</span>
                             {on && (
                               <span className="absolute right-1 top-1 w-6 h-6 rounded-full bg-brand-blue text-white flex items-center justify-center">
                                 <Check className="w-3.5 h-3.5" />

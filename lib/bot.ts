@@ -194,7 +194,7 @@ export interface BotChatState {
   note?: string; // why it handed over (shown in the chat)
   day?: string; // yyyy-mm-dd of the counter below
   replies?: number; // bot replies that day
-  mediaSent?: Record<string, { photos?: string; audio?: string; images?: Record<string, string> }>; // product id → when its photos (each one by link) / voice note were sent here
+  mediaSent?: Record<string, { photos?: string; audio?: string; images?: Record<string, string>; videos?: Record<string, string> }>; // product id → when its photos (each one by link) / voice note were sent here
   infoHash?: string; // fingerprint of the store's instructions + products the last time the assistant answered here
   infoChangedAt?: string; // when they changed after the assistant had already answered in this chat
   assistantId?: string; // the product assistant answering this chat (BotSettings.assistants)

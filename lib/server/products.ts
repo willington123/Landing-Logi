@@ -53,5 +53,7 @@ export async function sellables(limit = 50): Promise<LandingPageConfig[]> {
     getProducts().catch(() => []),
   ]);
   const landings = (data || []).filter((r: any) => r.published !== false).map((r: any) => r.data as LandingPageConfig);
-  return [...landings, ...products.filter((p) => p.active).map(productAsLanding)];
+  // A "same product" one without its own photo shows its main product's.
+  const photo = (id: string | undefined) => (id ? products.find((x) => x.id === id)?.image || landings.find((l) => l.id === id)?.mainImage || '' : '');
+  return [...landings, ...products.filter((p) => p.active).map((p) => productAsLanding(p.image ? p : { ...p, image: photo(p.sameAs) }))];
 }

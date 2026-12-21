@@ -3,8 +3,8 @@
 // Productos → "Fotos y nota de voz": what the AI assistant sends in WhatsApp for each product (landings and WhatsApp
 // products). The audio is turned into a voice note and transcribed once, so the assistant knows what it says.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Image as ImageIcon, Loader2, Mic, Plus, Square, Trash2, Upload, X } from 'lucide-react';
-import { MAX_AUDIO_SECONDS, MAX_MEDIA_IMAGES, PHOTO_NAMES, photoName, type MediaImage, type ProductMedia } from '@/lib/product-media';
+import { Image as ImageIcon, Link2, Loader2, Mic, Plus, Square, Trash2, Upload, Video, X } from 'lucide-react';
+import { MAX_AUDIO_SECONDS, MAX_MEDIA_IMAGES, MAX_MEDIA_VIDEOS, MAX_VIDEO_MB, PHOTO_NAMES, hasAnyMedia, photoName, type MediaImage, type MediaVideo, type ProductMedia } from '@/lib/product-media';
 
 interface Item {
   id: string;
@@ -12,6 +12,9 @@ interface Item {
   kind: 'landing' | 'product';
   image: string | null;
   media: ProductMedia;
+  sameAs?: string; // "same product" as another one…
+  mainName?: string;
+  inherits?: boolean; // …and uses that one's material (it has none of its own)
 }
 
 async function call(url: string, method = 'GET', body?: unknown) {
@@ -64,10 +67,10 @@ export default function ProductMediaSection() {
   return (
     <div className="space-y-3">
       <div>
-        <h3 className="text-[15px] font-semibold text-slate-900">Fotos y nota de voz para el asistente</h3>
+        <h3 className="text-[15px] font-semibold text-slate-900">Fotos, videos y nota de voz para el asistente</h3>
         <p className="text-[12.5px] text-slate-500">
           Ponle un nombre a cada foto (Precios, Producto, Tallas…): cuando el cliente pregunte por eso, el asistente le envía esa foto por WhatsApp, <b>una sola vez</b>. La nota de voz llega como si
-          la hubieras grabado en el chat, y el asistente sabe lo que dice.
+          la hubieras grabado en el chat, y el asistente sabe lo que dice. Los videos cortos (MP4) los envía cuando el cliente quiere ver el producto funcionando. Los productos marcados como «mismo producto que…» usan el material del principal.
         </p>
       </div>
       {err && <p className="text-sm text-red-600">{err}</p>}
@@ -89,14 +92,23 @@ export default function ProductMediaSection() {
                     {it.kind === 'product' ? 'WhatsApp' : 'Landing'}
                   </span>
                 </p>
-                <p className="text-[12px] text-slate-500">
-                  {it.media.images.length ? `📷 ${Array.from(new Set(it.media.images.map(photoName))).join(', ')}` : 'Sin fotos'} ·{' '}
-                  {it.media.audio ? `🎤 nota de voz ${secs(it.media.audio.seconds)}` : 'sin nota de voz'}
-                </p>
+                {it.inherits ? (
+                  <p className="text-[12px] text-violet-700 inline-flex items-center gap-1">
+                    <Link2 className="w-3 h-3 shrink-0" /> Usa las fotos, videos y nota de voz de {it.mainName || 'su producto principal'}
+                  </p>
+                ) : (
+                  <p className="text-[12px] text-slate-500">
+                    {it.media.images.length ? `📷 ${Array.from(new Set(it.media.images.map(photoName))).join(', ')}` : 'Sin fotos'} ·{' '}
+                    {it.media.videos?.length ? `🎬 ${it.media.videos.length} ${it.media.videos.length === 1 ? 'video' : 'videos'} · ` : ''}
+                    {it.media.audio ? `🎤 nota de voz ${secs(it.media.audio.seconds)}` : 'sin nota de voz'}
+                  </p>
+                )}
               </div>
-              <button onClick={() => setOpen(it)} className="h-9 px-3 rounded-lg border border-slate-200 text-[12.5px] font-semibold text-slate-700 hover:bg-slate-50 shrink-0">
-                {it.media.images.length || it.media.audio ? 'Editar' : 'Agregar'}
-              </button>
+              {!it.inherits && (
+                <button onClick={() => setOpen(it)} className="h-9 px-3 rounded-lg border border-slate-200 text-[12.5px] font-semibold text-slate-700 hover:bg-slate-50 shrink-0">
+                  {hasAnyMedia(it.media) ? 'Editar' : 'Agregar'}
+                </button>
+              )}
             </li>
           ))}
         </ul>
@@ -230,7 +242,7 @@ function MediaEditor({ item, onClose }: { item: Item; onClose: () => void }) {
       <div className="bg-white w-full sm:max-w-[640px] max-h-[94vh] flex flex-col rounded-t-2xl sm:rounded-2xl shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3 p-4 border-b border-slate-100">
           <div className="min-w-0">
-            <h3 className="text-[15px] font-semibold text-slate-900">Fotos y nota de voz</h3>
+            <h3 className="text-[15px] font-semibold text-slate-900">Fotos, videos y nota de voz</h3>
             <p className="text-xs text-slate-500 truncate">{item.name}</p>
           </div>
           <button onClick={onClose} disabled={Boolean(busy)} className="text-slate-400 hover:text-slate-700 p-1 disabled:opacity-40" aria-label="Cerrar">
@@ -299,6 +311,8 @@ function MediaEditor({ item, onClose }: { item: Item; onClose: () => void }) {
             </button>
           </div>
 
+          <VideosEditor productId={item.id} initial={item.media.videos || []} busy={busy} setBusy={setBusy} setErr={setErr} flash={flash} />
+
           {/* voice note */}
           <div className="space-y-2 border-t border-slate-100 pt-4">
             <p className="text-[13px] font-semibold text-slate-900">🎤 Nota de voz</p>
@@ -353,6 +367,119 @@ function MediaEditor({ item, onClose }: { item: Item; onClose: () => void }) {
           {err && <p className="text-[12.5px] text-red-600">{err}</p>}
           {saved && <p className="text-[12.5px] text-emerald-700">{saved}</p>}
         </div>
+      </div>
+    </div>
+  );
+}
+
+// Short clips (MP4, up to 16 MB): the browser uploads each one straight to storage, then the list is saved.
+function VideosEditor({
+  productId,
+  initial,
+  busy,
+  setBusy,
+  setErr,
+  flash,
+}: {
+  productId: string;
+  initial: MediaVideo[];
+  busy: string | null;
+  setBusy: (b: string | null) => void;
+  setErr: (e: string | null) => void;
+  flash: (m: string) => void;
+}) {
+  const [videos, setVideos] = useState<(MediaVideo & { path?: string })[]>(initial);
+  const save = async (list = videos) => {
+    setBusy('videos');
+    setErr(null);
+    try {
+      const d = await call('/api/products/media', 'POST', { productId, videos: list.map((v) => ({ url: v.path ? undefined : v.url, path: v.path, name: v.name, caption: v.caption })) });
+      setVideos(d.videos);
+      flash('Videos guardados');
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const upload = async (files: File[]) => {
+    setBusy('upload');
+    setErr(null);
+    const added: (MediaVideo & { path: string })[] = [];
+    try {
+      for (const f of files.slice(0, MAX_MEDIA_VIDEOS - videos.length)) {
+        const mime = (f.type || 'video/mp4').split(';')[0];
+        if (f.size > MAX_VIDEO_MB * 1024 * 1024) throw new Error(`«${f.name}» pesa más de ${MAX_VIDEO_MB} MB, el límite de WhatsApp. Usa un clip más corto.`);
+        const up = await call('/api/products/media', 'POST', { productId, videoUpload: { mime, size: f.size } });
+        const put = await fetch(up.uploadUrl, { method: 'PUT', headers: { 'Content-Type': mime, 'x-upsert': 'false' }, body: f });
+        if (!put.ok) throw new Error(`No se pudo subir «${f.name}» (HTTP ${put.status}).`);
+        added.push({ url: URL.createObjectURL(f), path: up.path, name: 'Producto funcionando', caption: '' });
+      }
+    } catch (e: any) {
+      setErr(e.message);
+    }
+    setBusy(null);
+    if (added.length) await save([...videos, ...added]);
+  };
+  return (
+    <div className="space-y-2 border-t border-slate-100 pt-4">
+      <p className="text-[13px] font-semibold text-slate-900">
+        🎬 Videos <span className="font-normal text-slate-500">({videos.length}/{MAX_MEDIA_VIDEOS})</span>
+      </p>
+      <p className="text-[11.5px] text-slate-500">
+        Clips cortos en MP4, de hasta {MAX_VIDEO_MB} MB (límite de WhatsApp). <b>¿Qué muestra?</b> le dice al asistente cuándo enviarlo (ej. «Producto funcionando», «Cómo se usa»). Se envía una sola vez por cliente.
+      </p>
+      {videos.length > 0 && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          {videos.map((v, i) => (
+            <div key={v.url} className="rounded-xl border border-slate-200 overflow-hidden">
+              <div className="relative aspect-square bg-slate-900">
+                <video src={v.url} controls playsInline preload="metadata" className="w-full h-full object-cover" />
+                <button
+                  onClick={() => save(videos.filter((_, k) => k !== i))}
+                  disabled={busy !== null}
+                  className="absolute top-1 right-1 w-7 h-7 rounded-full bg-white/90 text-slate-600 hover:text-red-600 flex items-center justify-center"
+                  aria-label="Quitar video"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="border-t border-slate-200 p-1.5 space-y-1">
+                <label className="block text-[10.5px] font-semibold text-slate-500 px-0.5">¿Qué muestra?</label>
+                <input className={`${input} font-semibold`} value={v.name} maxLength={40} onChange={(e) => setVideos(videos.map((x, k) => (k === i ? { ...x, name: e.target.value } : x)))} />
+                <input className={input} value={v.caption} maxLength={300} placeholder="Texto para el cliente (opcional)" onChange={(e) => setVideos(videos.map((x, k) => (k === i ? { ...x, caption: e.target.value } : x)))} />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {busy === 'upload' && (
+        <p className="text-[12.5px] text-slate-600 inline-flex items-center gap-2">
+          <Loader2 className="w-4 h-4 animate-spin" /> Subiendo video…
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {videos.length < MAX_MEDIA_VIDEOS && (
+          <label className={`h-9 px-3 rounded-lg border border-slate-200 text-[12.5px] font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer ${busy ? 'opacity-50 pointer-events-none' : ''}`}>
+            <Video className="w-3.5 h-3.5" /> Agregar video
+            <input
+              type="file"
+              accept="video/mp4,video/3gpp"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                const files = Array.from(e.target.files || []);
+                e.target.value = '';
+                if (files.length) upload(files);
+              }}
+            />
+          </label>
+        )}
+        {videos.length > 0 && (
+          <button onClick={() => save()} disabled={busy !== null} className="h-9 px-4 rounded-lg bg-slate-900 text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50">
+            {busy === 'videos' && <Loader2 className="w-4 h-4 animate-spin" />} Guardar nombres
+          </button>
+        )}
       </div>
     </div>
   );
