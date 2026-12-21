@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { runWithOrg } from '@/lib/server/tenant';
-import { findByExterno, notePregonaRead, pregonaCaller, pregonaOrderView, pregonaOrders } from '@/lib/server/pregona-hook';
+import { findByExterno, notePregonaHook, notePregonaRead, pregonaCaller, pregonaOrderView, pregonaOrders } from '@/lib/server/pregona-hook';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -16,7 +16,10 @@ export async function GET(req: NextRequest, { params }: { params: { orgId: strin
       const one = (req.nextUrl.searchParams.get('id_externo') || '').trim();
       if (one) {
         const o = await findByExterno(one);
-        return o ? NextResponse.json({ ok: true, pedido: pregonaOrderView(o) }) : NextResponse.json({ ok: false, error: 'NO_EXISTE', id_externo: one }, { status: 404 });
+        if (o) return NextResponse.json({ ok: true, pedido: pregonaOrderView(o) });
+        // Shown in Integraciones → Pregona, so a lookup that fails can be checked.
+        await notePregonaHook(`Pregona buscó el pedido «${one.slice(0, 60)}» y no existe en Konnexa.`, 30).catch(() => {});
+        return NextResponse.json({ ok: false, error: 'NO_EXISTE', id_externo: one }, { status: 404 });
       }
       const ids = (req.nextUrl.searchParams.get('ids') || '').split(',').map((x) => x.trim()).filter(Boolean);
       const list = await pregonaOrders(ids);
