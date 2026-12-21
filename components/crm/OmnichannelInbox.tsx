@@ -222,6 +222,9 @@ const ORDER_STATUS: Record<string, { label: string; cls: string }> = {
   returned: { label: 'Devuelto', cls: 'bg-orange-50 text-orange-700 ring-orange-600/15' },
 };
 
+// The name a status shows with ("Pendiente" covers both waiting statuses).
+const statusName = (status: string) => ORDER_STATUS[status]?.label || status;
+
 const money = (v: number) => `$${(v || 0).toLocaleString('es-CO')}`;
 // "[image] hola" → "📷 Foto: hola" in the chat list.
 const MEDIA_LABEL: Record<string, string> = { image: '📷 Foto', audio: '🎤 Nota de voz', video: '🎬 Video', document: '📄 Documento', sticker: '🙂 Sticker' };
@@ -578,6 +581,7 @@ export default function OmnichannelInbox() {
   }, []);
   const [tagFilter, setTagFilter] = useState(''); // tag name (stores have their own tags)
   const [adFilter, setAdFilter] = useState(''); // ad id ('none' = didn't come from an ad)
+  const [statusFilter, setStatusFilter] = useState(''); // order status label ('none' = chat without an order)
   const [channel, setChannel] = useState<'' | ChatChannel>('');
   const [period, setPeriod] = useState<Period>('all');
   const [since, setSince] = useState('');
@@ -865,11 +869,12 @@ export default function OmnichannelInbox() {
       const tagNames = tagsOf(c).map((t) => t.name);
       if (tagFilter && !tagNames.includes(tagFilter)) return false;
       if (adFilter && (adFilter === 'none' ? Boolean(c.ad) : adFilter === 'any' ? !c.ad : c.ad?.id !== adFilter)) return false;
+      if (statusFilter && (statusFilter === 'none' ? Boolean(c.order) : !c.order || statusName(c.order.status) !== statusFilter)) return false;
       if (!q) return true;
       return [c.name, c.id, c.last_message, c.order?.orderNumber, c.order?.productName, c.order?.customerName, storeName(c.org), c.ad?.name, c.ad?.campaign, c.ad?.headline, ...tagNames].some((v) => v?.toLowerCase().includes(q));
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversations, storeData, search, channel, period, since, until, adv, tagFilter, adFilter, now, me]);
+  }, [conversations, storeData, search, channel, period, since, until, adv, tagFilter, adFilter, statusFilter, now, me]);
 
   const counts = useMemo(
     () => ({
@@ -898,7 +903,19 @@ export default function OmnichannelInbox() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base, focus, now, storeData, order]);
 
-  const advActive = Boolean(adv || tagFilter || adFilter || channel);
+  const advActive = Boolean(adv || tagFilter || adFilter || statusFilter || channel);
+  // Order statuses of the chats, in the Pedidos order, with how many chats each (for the "Estado del pedido" filter).
+  const statusOptions = useMemo(() => {
+    const n = new Map<string, number>();
+    let none = 0;
+    for (const c of conversations) {
+      if (!c.order) none++;
+      else n.set(statusName(c.order.status), (n.get(statusName(c.order.status)) || 0) + 1);
+    }
+    const order = Array.from(new Set(Object.values(ORDER_STATUS).map((x) => x.label)));
+    const list = Array.from(n.entries()).sort((a, b) => (order.indexOf(a[0]) + 1 || 99) - (order.indexOf(b[0]) + 1 || 99)).map(([label, count]) => ({ label, count }));
+    return { list, none };
+  }, [conversations]);
   // Ads that brought customers, most chats first (for the "Anuncio" filter).
   const adOptions = useMemo(() => {
     const m = new Map<string, { id: string; label: string; n: number }>();
@@ -1263,6 +1280,20 @@ export default function OmnichannelInbox() {
                     </select>
                   </label>
                 )}
+                {statusOptions.list.length > 0 && (
+                  <label className="block">
+                    <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Estado del pedido</span>
+                    <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="mt-1.5 w-full h-9 border border-slate-200 rounded-lg px-2 bg-white text-slate-700">
+                      <option value="">Todos los estados</option>
+                      {statusOptions.list.map((o) => (
+                        <option key={o.label} value={o.label}>
+                          {o.label} ({o.count})
+                        </option>
+                      ))}
+                      {statusOptions.none > 0 && <option value="none">Sin pedido ({statusOptions.none})</option>}
+                    </select>
+                  </label>
+                )}
                 {adOptions.length > 0 && (
                   <label className="block">
                     <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Anuncio</span>
@@ -1279,7 +1310,7 @@ export default function OmnichannelInbox() {
                   </label>
                 )}
                 {advActive && (
-                  <button onClick={() => (setAdv(''), setTagFilter(''), setAdFilter(''), setChannel(''))} className="text-[12px] font-semibold text-brand-blue">
+                  <button onClick={() => (setAdv(''), setTagFilter(''), setAdFilter(''), setStatusFilter(''), setChannel(''))} className="text-[12px] font-semibold text-brand-blue">
                     Quitar filtros
                   </button>
                 )}
