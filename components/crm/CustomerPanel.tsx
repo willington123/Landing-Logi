@@ -2,7 +2,7 @@
 
 // Right side of the inbox, in two tabs. "Qué hacer": what this chat needs and internal notes.
 // "Venta": the linked order (what's missing, actions) and the customer's order history.
-import type { OrderItem } from '@/lib/types';
+import { isVoidStatus, type OrderItem } from '@/lib/types';
 import { OriginBadge } from '@/components/orders/OriginBadge';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Check, Loader2, ShoppingBag, StickyNote, Trash2 } from 'lucide-react';
@@ -116,7 +116,7 @@ export function CustomerPanel({
   };
 
   const delivered = (history || []).filter((o) => o.status === 'delivered');
-  const cancelled = (history || []).filter((o) => o.status === 'cancelled' || o.status === 'duplicate').length;
+  const cancelled = (history || []).filter((o) => isVoidStatus(o.status)).length;
   const h3 = 'text-xs font-semibold uppercase tracking-wide text-slate-400';
 
   return (

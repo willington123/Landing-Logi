@@ -41,6 +41,7 @@ import {
   Loader2,
   Plus,
   Copy,
+  MapPinOff,
 } from 'lucide-react';
 import { downloadOrdersExcel } from '@/lib/orders-export';
 import { OrderFilterBar } from '@/components/orders/OrderFilterBar';
@@ -330,6 +331,13 @@ export default function OrdersPage() {
           <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-500/15">
             <Copy className="w-3.5 h-3.5 text-slate-500" />
             <span>Duplicado</span>
+          </span>
+        );
+      case 'no_coverage':
+        return (
+          <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap bg-fuchsia-50 text-fuchsia-700 ring-1 ring-inset ring-fuchsia-600/15">
+            <MapPinOff className="w-3.5 h-3.5 text-fuchsia-600" />
+            <span>Fuera de cobertura</span>
           </span>
         );
       default:

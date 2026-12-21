@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { isVoidStatus } from '@/lib/types';
 import { rawDb } from '@/lib/server/supabase';
 import { userOrgs } from '@/lib/server/accounts';
 import { currentOrgId, integrationsOrg, sessionUserId } from '@/lib/server/tenant';
@@ -65,7 +66,7 @@ export async function GET(req: NextRequest) {
         ads: Boolean(integ.metaAds?.accountId || integ.metaAds?.accounts?.length),
         orders: mine.length,
         confirmed: confirmed.length,
-        cancelled: mine.filter((x) => x.status === 'cancelled' || x.status === 'duplicate').length,
+        cancelled: mine.filter((x) => isVoidStatus(x.status)).length,
         revenue: confirmed.reduce((n, x) => n + (Number(x.total) || 0), 0),
         fromAds: mine.filter((x) => x.adId).length,
       };

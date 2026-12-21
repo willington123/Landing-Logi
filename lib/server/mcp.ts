@@ -91,6 +91,7 @@ const GROUPS: Record<string, string[]> = {
   devueltos: ['returned'],
   cancelados: ['cancelled'],
   duplicados: ['duplicate'],
+  fuera_de_cobertura: ['no_coverage'],
 };
 const CONFIRMED = new Set(['confirmed_by_voice', 'shipped', 'delivered', 'returned']);
 const groupOf = (s: string) => Object.keys(GROUPS).find((g) => GROUPS[g].includes(s)) || 'pendientes';
@@ -99,6 +100,7 @@ const pct = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 10 : nul
 
 function tally(list: OrderItem[]) {
   const valid = list.filter((o) => o.status !== 'duplicate');
+  const noCoverage = list.filter((o) => o.status === 'no_coverage').length;
   const confirmed = list.filter((o) => CONFIRMED.has(o.status));
   const delivered = list.filter((o) => o.status === 'delivered').length;
   const returned = list.filter((o) => o.status === 'returned').length;
@@ -108,6 +110,7 @@ function tally(list: OrderItem[]) {
     ventas_confirmadas: confirmed.length,
     valor_confirmado: confirmed.reduce((s, o) => s + amount(o), 0),
     cancelados: list.filter((o) => o.status === 'cancelled').length,
+    fuera_de_cobertura: noCoverage,
     tasa_confirmacion_pct: pct(confirmed.length, valid.length),
     tasa_entrega_pct: pct(delivered, delivered + returned),
   };
@@ -199,7 +202,7 @@ const periodProps = {
   desde: { type: 'string', description: 'Fecha inicial AAAA-MM-DD (incluida).' },
   hasta: { type: 'string', description: 'Fecha final AAAA-MM-DD (incluida). Por defecto, hoy.' },
 };
-const GROUP_HELP = 'pendientes (sin confirmar), por_despachar (confirmados en preparación, sin guía), enviados, entregados, devueltos, cancelados, duplicados';
+const GROUP_HELP = 'pendientes (sin confirmar), por_despachar (confirmados en preparación, sin guía), enviados, entregados, devueltos, cancelados, duplicados, fuera_de_cobertura';
 
 export const TOOLS = [
   {

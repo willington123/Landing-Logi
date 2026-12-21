@@ -40,6 +40,7 @@ const ORDER_LABEL: Record<string, string> = {
   confirmed_by_voice: 'Confirmado',
   cancelled: 'Cancelado',
   duplicate: 'Duplicado',
+  no_coverage: 'Fuera de cobertura',
   shipped: 'En camino',
   delivered: 'Entregado',
   returned: 'Devuelto',

@@ -2,7 +2,7 @@
 import { isVoidStatus, type OrderItem, type OrderStatus } from '@/lib/types';
 
 export type DateRange = 'all' | 'today' | 'yesterday' | '7d' | '30d' | 'month' | 'lastMonth' | 'custom';
-export type StatusTab = 'all' | 'pending' | 'review' | 'unanswered' | 'confirmed' | 'shipped' | 'delivered' | 'returned' | 'cancelled' | 'duplicate';
+export type StatusTab = 'all' | 'pending' | 'review' | 'unanswered' | 'confirmed' | 'shipped' | 'delivered' | 'returned' | 'cancelled' | 'duplicate' | 'no_coverage';
 export type WaFilter = '' | 'sent' | 'failed' | 'waiting' | 'confirmed_wa' | 'none';
 export type Origin = 'shopify' | 'shopify_cart' | 'landing' | 'whatsapp_bot' | 'manual';
 export type OriginFilter = '' | Origin;
@@ -55,6 +55,7 @@ export const STATUS_TABS: { id: StatusTab; label: string; statuses: OrderStatus[
   { id: 'returned', label: 'Devueltos', statuses: ['returned'] },
   { id: 'cancelled', label: 'Cancelados', statuses: ['cancelled'] },
   { id: 'duplicate', label: 'Duplicados', statuses: ['duplicate'] },
+  { id: 'no_coverage', label: 'Fuera de cobertura', statuses: ['no_coverage'] },
 ];
 
 export const WA_LABEL: Record<Exclude<WaFilter, ''>, string> = {
