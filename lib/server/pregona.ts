@@ -206,7 +206,8 @@ function bogotaTime(iso: string) {
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
 }
 
-// The order's id in Pregona: Konnexa's internal id (unique; never ends in -1 / -2).
+// The order's id in Pregona: the one saved when it was first sent (the order number for new sales, Konnexa's
+// internal id for older ones; never ends in -1 / -2).
 export const pregonaExternalId = (order: OrderItem) => order.pregona?.idExterno || order.id;
 
 // What's missing for Pregona to take the order (in Spanish, for the team). Empty = ready.

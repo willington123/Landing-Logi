@@ -1,7 +1,7 @@
 // Sending Konnexa orders to Pregona (only the ones created in Konnexa: Shopify orders reach Pregona from Shopify) (on their own when the store turned it on, or with the button in the order),
 // and cancelling them there when the order is cancelled in Konnexa.
 import { db, patchOrderData } from '@/lib/server/db';
-import { PregonaError, buildSale, cancelSale, postSale, pregonaConfig, pregonaExternalId, pregonaMissing, pregonaPlan } from '@/lib/server/pregona';
+import { PregonaError, buildSale, cancelSale, postSale, pregonaConfig, pregonaMissing, pregonaPlan } from '@/lib/server/pregona';
 import { isVoidStatus, type OrderItem } from '@/lib/types';
 
 const CONFIRMED = new Set(['confirmed_by_voice', 'shipped', 'delivered']);
@@ -11,6 +11,15 @@ async function readOrder(id: string): Promise<OrderItem | null> {
   const { data } = await (await db()).from('orders').select('data, status').eq('id', id).maybeSingle();
   return data ? { ...(data.data as OrderItem), status: data.status as OrderItem['status'] } : null;
 }
+// The id Pregona keeps for a new sale: the order number the store sees (CA-46950), so both sides talk about the same
+// number. Order numbers are random and could repeat in a store: then our internal id's end goes after it.
+async function newExternalId(order: OrderItem): Promise<string> {
+  const num = String(order.orderNumber || '').trim().replace(/^#/, '');
+  if (!/^[A-Za-z0-9][\w-]{2,40}$/.test(num) || /-\d{1,2}$/.test(num)) return order.id;
+  const { data } = await (await db()).from('orders').select('id').neq('id', order.id).or(`data->>orderNumber.eq.${num},data->pregona->>idExterno.eq.${num}`).limit(1);
+  return data?.length ? `${num}-${order.id.slice(-5)}` : num;
+}
+
 const patchPregona = (id: string, state: PregonaState, extra: Record<string, unknown> = {}) => patchOrderData(id, { pregona: state, ...extra });
 
 export type PregonaSendResult = { ok: true; state: PregonaState; already?: boolean } | { ok: false; error: string; state?: PregonaState };
@@ -44,10 +53,10 @@ export async function sendOrderToPregona(orderId: string, fix: { document?: stri
   };
   const missing = pregonaMissing(order, plan);
   if (missing.length || !plan.ok) return fail(`Falta ${missing.join(', ')}.`);
-  const idExterno = pregonaExternalId(order);
+  const idExterno = prev?.idExterno || (await newExternalId(order));
   await patchPregona(orderId, { ...(prev || {}), idExterno, sending: new Date().toISOString() });
   try {
-    const r = await postSale(cfg, buildSale(cfg, order, plan));
+    const r = await postSale(cfg, buildSale(cfg, { ...order, pregona: { ...(prev || {}), idExterno } }, plan));
     const state: PregonaState = { idExterno, id: r.id, estado: r.estado, repetida: r.repetida, problemas: r.problemas, storeId: plan.storeId, sentAt: new Date().toISOString(), error: null };
     await patchPregona(orderId, state);
     return { ok: true, state };
