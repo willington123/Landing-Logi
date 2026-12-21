@@ -1702,7 +1702,7 @@ export default function OmnichannelInbox() {
                   <>
                     {sendError && <p className="mb-2 text-xs text-red-600">{sendError}</p>}
                     <div
-                      className="relative flex items-end gap-1 sm:gap-1.5 rounded-2xl border border-slate-200 bg-white p-1 focus-within:ring-2 focus-within:ring-slate-900/10"
+                      className="relative flex flex-wrap sm:flex-nowrap items-end gap-1 sm:gap-1.5 rounded-2xl border border-slate-200 bg-white p-1 focus-within:ring-2 focus-within:ring-slate-900/10"
                       onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()}
                       onDrop={(e) => {
                         // A file dragged onto the message box: same preview as the clip button.
@@ -1788,9 +1788,9 @@ export default function OmnichannelInbox() {
                         enterKeyHint="enter"
                         placeholder="Mensaje…"
                         title="Enter envía, Shift+Enter salta de línea, / para respuestas rápidas"
-                        className="flex-1 min-w-0 resize-none text-[16px] sm:text-[14px] leading-snug bg-transparent px-2 py-2.5 min-h-[40px] max-h-40 focus:outline-none"
+                        className="order-first sm:order-none basis-full sm:basis-auto flex-1 min-w-0 resize-none text-[16px] sm:text-[14px] leading-snug bg-transparent px-2 py-2.5 min-h-[40px] max-h-40 focus:outline-none"
                       />
-                      <button onClick={handleSend} disabled={!text.trim() || sending} aria-label="Enviar" className="h-10 w-10 shrink-0 rounded-xl bg-brand-blue text-white flex items-center justify-center disabled:bg-slate-100 disabled:text-slate-400">
+                      <button onClick={handleSend} disabled={!text.trim() || sending} aria-label="Enviar" className="ml-auto sm:ml-0 h-10 w-10 shrink-0 rounded-xl bg-brand-blue text-white flex items-center justify-center disabled:bg-slate-100 disabled:text-slate-400">
                         {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                       </button>
                     </div>
