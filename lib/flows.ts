@@ -55,7 +55,7 @@ export interface FlowLogItem {
   subject: string; // "Pedido LP-123 · Laura", "Chat +57300…"
   ok: boolean;
   skipped?: string; // the conditions didn't match, or nothing to do
-  steps: { action: string; ok: boolean; error?: string }[];
+  steps: { action: string; ok: boolean; error?: string; note?: string }[];
 }
 
 export const ORDER_STATUS_OPTIONS: { id: OrderStatus; label: string }[] = [

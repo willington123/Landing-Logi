@@ -93,7 +93,8 @@ async function existingOrderId(id?: string): Promise<string | null> {
 
 // Saves a message we sent (template, auto-reply or manual reply).
 // auto: an automatic reply. It doesn't count as answered, so the chat stays in "Sin responder".
-export async function recordOutbound(p: { phone: string; name?: string; orderId?: string; type: string; body: string; result: SendResult; auto?: boolean; by?: { uid: string; name: string }; payload?: Record<string, unknown> }) {
+// template = the Meta template's name (saved in payload.template, so the same one isn't sent twice: alreadySent).
+export async function recordOutbound(p: { phone: string; name?: string; orderId?: string; type: string; body: string; result: SendResult; auto?: boolean; by?: { uid: string; name: string }; payload?: Record<string, unknown>; template?: string }) {
   const now = new Date().toISOString();
   const existing = await getConversation(p.phone);
   const orderId = await existingOrderId(p.orderId);
@@ -113,12 +114,33 @@ export async function recordOutbound(p: { phone: string; name?: string; orderId?
     status: p.result.ok ? 'sent' : 'failed',
     error: p.result.error || null,
     order_id: orderId || existing?.order_id || null,
-    ...(p.by || p.payload ? { payload: { ...(p.payload || {}), ...(p.by ? { by: p.by } : {}) } } : {}),
+    ...(p.by || p.payload || p.template ? { payload: { ...(p.payload || {}), ...(p.by ? { by: p.by } : {}), ...(p.template ? { template: p.template } : {}) } } : {}),
     created_at: now,
   });
   if (error) throw new Error(error.message);
   // A person of the team wrote: the chat no longer "needs help" (also when the AI assistant is off).
   if (p.by && p.result.ok) await (await import('@/lib/server/bot')).personAnswered(p.phone).catch(() => {});
+}
+
+// The same automatic message already went to this chat: the same template for the same order (3 days), the same
+// template without an order (24 h), or the same text (24 h). Failed sends don't count. Two flows (or a flow and a
+// LogiGho / Pregona notice) that send the same thing then send it once.
+export async function alreadySent(phone: string, m: { template?: string; text?: string; orderId?: string | null }): Promise<boolean> {
+  const hours = m.template && m.orderId ? 3 * 24 : 24;
+  let q = (await db())
+    .from('wa_messages')
+    .select('id')
+    .eq('conversation_id', phone)
+    .eq('direction', 'out')
+    .neq('status', 'failed')
+    .gte('created_at', new Date(Date.now() - hours * 3600_000).toISOString());
+  if (m.template) {
+    q = q.eq('payload->>template', m.template);
+    if (m.orderId) q = q.eq('order_id', m.orderId);
+  } else if (m.text) q = q.eq('body', m.text);
+  else return false;
+  const { data } = await q.limit(1);
+  return Boolean(data?.length);
 }
 
 // Saves an incoming message. Returns false if Meta already delivered it (webhook retry).

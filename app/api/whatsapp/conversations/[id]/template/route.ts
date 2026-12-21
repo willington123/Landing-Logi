@@ -70,7 +70,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const c = await getConversationWithOrder(params.id);
     const result = await sendTemplate(params.id, { name: t.name, lang: t.lang }, vars);
     const body = fillBody(t.body, vars) + (t.buttons.length ? `\n\n${t.buttons.map((x) => `[${x}]`).join(' ')}` : '');
-    await recordOutbound({ phone: params.id, name: c?.name || undefined, type: 'template', body, result, by: await whoAmI() });
+    await recordOutbound({ phone: params.id, name: c?.name || undefined, orderId: c?.order_id || undefined, type: 'template', body, result, by: await whoAmI(), template: t.name });
     if (!result.ok) return fail(`WhatsApp no la envió: ${result.error}`, 502);
     return NextResponse.json({ success: true });
   } catch (e: any) {

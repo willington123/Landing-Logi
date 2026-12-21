@@ -135,7 +135,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       const photoTpl = photo ? await guideTemplate(GUIDE_PHOTO_PRESET.name) : null;
       if (photo && photoTpl?.status === 'APPROVED') {
         const result = await sendTemplate(phone, { name: GUIDE_PHOTO_PRESET.name, lang: photoTpl.lang }, vars, photo);
-        await recordOutbound({ phone, name: o.customerName, orderId: o.id, type: 'template', body: `📷 ${text}`, result, by: await whoAmI(), payload: { type: 'image', image: { link: photo } } });
+        await recordOutbound({ phone, name: o.customerName, orderId: o.id, type: 'template', body: `📷 ${text}`, result, by: await whoAmI(), payload: { type: 'image', image: { link: photo } }, template: GUIDE_PHOTO_PRESET.name });
         return result.ok ? ok({ sent: true, template: true, photo: true }) : ok({ sent: false, error: `La guía quedó guardada, pero la plantilla no salió: ${result.error || 'error de WhatsApp'}` });
       }
       const tpl = await guideTemplate();
@@ -147,7 +147,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
             : 'La guía quedó guardada, pero el cliente no ha escrito en las últimas 24 horas: crea la plantilla «Aviso de guía» en Plantillas para poder avisarle.',
         });
       const result = await sendTemplate(phone, { name: GUIDE_PRESET.name, lang: tpl.lang }, vars);
-      await recordOutbound({ phone, name: o.customerName, orderId: o.id, type: 'template', body: text, result, by: await whoAmI() });
+      await recordOutbound({ phone, name: o.customerName, orderId: o.id, type: 'template', body: text, result, by: await whoAmI(), template: GUIDE_PRESET.name });
       if (!result.ok) return ok({ sent: false, error: `La guía quedó guardada, pero la plantilla no salió: ${result.error || 'error de WhatsApp'}` });
       // The photo goes as soon as the customer writes (that opens the 24 h window).
       if (photo) await patchOrderData(o.id, { guidePhotoPending: true });
