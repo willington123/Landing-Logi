@@ -3,7 +3,7 @@
 import { isVoidStatus } from '@/lib/types';
 import { db, listOrders } from '@/lib/server/db';
 import { getAutoSettings, getConversationAds, addNote } from '@/lib/server/crm-store';
-import { botConfigured, chatHistory, getBotSettings, getBotStates, writeFollowUp } from '@/lib/server/bot';
+import { botConfigured, chatAssistant, chatHistory, getBotSettings, getBotStates, writeFollowUp } from '@/lib/server/bot';
 import { sendText, whatsappEnabled } from '@/lib/server/whatsapp';
 import { recordOutbound, samePhone } from '@/lib/server/wa-store';
 import { localTime } from '@/lib/crm';
@@ -96,7 +96,10 @@ export async function processFollowUps(now = new Date(), deadline = Date.now() +
     marks[c.id] = { at: now.toISOString(), sent: false };
     await writeMarks(marks);
     try {
-      const text = await writeFollowUp({ settings, phone: c.id, customerName: c.name, ad: ads[c.id] || null, history: await chatHistory(c.id), hours: f.afterHours });
+      const history = await chatHistory(c.id);
+      // The product assistant that was answering this chat writes the follow-up (its products and information).
+      const own = (await chatAssistant(settings, { phone: c.id, ad: ads[c.id] || null, history }).catch(() => null))?.settings || settings;
+      const text = await writeFollowUp({ settings: own, phone: c.id, customerName: c.name, ad: ads[c.id] || null, history, hours: f.afterHours });
       if (!text) {
         out.skipped++;
         continue;

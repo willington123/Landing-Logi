@@ -2,14 +2,15 @@
 
 // AI assistant for WhatsApp (Claude): settings and a simulator to try it before turning it on.
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, Loader2, RotateCcw, Search, Send, Sparkles, UserRound } from 'lucide-react';
-import { BOT_MODELS, DEFAULT_BOT, FOLLOW_UP_HOURS, MAX_BUSINESS_INFO, RESUME_HOURS, type BotSettings } from '@/lib/bot';
+import { AlertCircle, CheckCircle2, Loader2, Plus, RotateCcw, Search, Send, Sparkles, Trash2, UserRound } from 'lucide-react';
+import { BOT_MODELS, DEFAULT_BOT, FOLLOW_UP_HOURS, MAX_ASSISTANTS, MAX_BUSINESS_INFO, RESUME_HOURS, type BotAssistant, type BotSettings } from '@/lib/bot';
 import { isCloud } from '@/lib/cloud';
 
 interface SimMsg {
   direction: 'in' | 'out';
   text: string;
   notes?: string[]; // what the assistant did (tools)
+  who?: string; // the name it answered with (product assistants)
 }
 
 // Cost shown in the simulator, at the list prices of the chosen model (USD per million tokens).
@@ -68,6 +69,7 @@ export default function WhatsAppBot() {
   const [thinking, setThinking] = useState(false);
   const [simError, setSimError] = useState<string | null>(null);
   const [cost, setCost] = useState(0);
+  const [simAs, setSimAs] = useState('auto'); // which assistant the simulator tries: auto, general or one id
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -135,7 +137,7 @@ export default function WhatsAppBot() {
       const res = await fetch('/api/whatsapp/bot/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ settings: cfg, phone, history: history.map(({ direction, text }) => ({ direction, text })) }),
+        body: JSON.stringify({ settings: cfg, phone, assistantId: simAs, history: history.map(({ direction, text }) => ({ direction, text })) }),
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok || !d.success) throw new Error(d.error || `HTTP ${res.status}`);
@@ -157,8 +159,9 @@ export default function WhatsAppBot() {
           );
       }
       if (d.refused) notes.push('⚠️ El asistente no quiso responder este mensaje: pasaría a una persona.');
+      if (cfg.assistants.length && simAs === 'auto') notes.unshift(d.assistant ? `🤖 Respondió el asistente de «${d.assistant.label}»` : '🤖 Respondió el asistente general (aún no está claro el producto)');
       setCost((c) => c + usd(d.usage, cfg?.model || DEFAULT_BOT.model));
-      setSim([...history, { direction: 'out', text: d.reply || '(sin respuesta)', notes }]);
+      setSim([...history, { direction: 'out', text: d.reply || '(sin respuesta)', notes, who: d.assistant?.name || cfg.name }]);
     } catch (e: any) {
       setSimError(e.message);
     } finally {
@@ -321,6 +324,7 @@ export default function WhatsAppBot() {
               <InfoSize text={cfg.businessInfo} model={cfg.model} />
             </label>
             <PricesBox prices={prices} text={cfg.businessInfo} chosen={cfg.productIds ?? null} onChoose={(productIds) => set({ productIds })} />
+            <AssistantsBox list={cfg.assistants || []} prices={prices} generalName={cfg.name} onChange={(assistants) => set({ assistants })} />
             <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3 space-y-2.5">
               <p className="text-[13px] font-semibold text-slate-900">🙋 Cuándo pasa el chat a un asesor</p>
               <p className="text-[11px] text-slate-600">
@@ -384,6 +388,20 @@ export default function WhatsAppBot() {
                 </button>
               )}
             </div>
+            {cfg.assistants.length > 0 && (
+              <div className="px-4 py-2 border-b border-slate-100 flex items-center gap-2">
+                <span className="text-xs text-slate-500 shrink-0">Responde:</span>
+                <select value={simAs} onChange={(e) => setSimAs(e.target.value)} className="flex-1 h-8 text-xs border border-slate-200 rounded-lg px-2 bg-white">
+                  <option value="auto">El que elija Konnexa según lo que escribas</option>
+                  <option value="general">El asistente general</option>
+                  {cfg.assistants.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      El de {a.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div className="px-4 py-2 border-b border-slate-100 flex items-center gap-2">
               <Search className="w-3.5 h-3.5 text-slate-400" />
               <input
@@ -407,7 +425,7 @@ export default function WhatsAppBot() {
               {sim.map((m, i) => (
                 <div key={i} className={`flex ${m.direction === 'in' ? 'justify-end' : 'justify-start'}`}>
                   <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-[13px] whitespace-pre-wrap shadow-sm ${m.direction === 'in' ? 'bg-[#d9fdd3] text-slate-800' : 'bg-white text-slate-800'}`}>
-                    {m.direction === 'out' && <p className="text-[10px] font-semibold uppercase tracking-wide text-violet-700 mb-0.5">{cfg.name} · IA</p>}
+                    {m.direction === 'out' && <p className="text-[10px] font-semibold uppercase tracking-wide text-violet-700 mb-0.5">{m.who || cfg.name} · IA</p>}
                     {m.text}
                     {m.notes?.map((n) => (
                       <p key={n} className="mt-1.5 text-[11px] text-slate-500 border-t border-slate-100 pt-1">
@@ -451,6 +469,7 @@ export default function WhatsAppBot() {
 
 interface PriceRow {
   id: string;
+  sameAs?: string | null;
   name: string;
   kind: 'landing' | 'product';
   offers: { name: string; units: number; price: number; regular: number | null }[];
@@ -487,13 +506,14 @@ function PricesBox({ prices, text, chosen, onChoose }: { prices: PriceRow[]; tex
         </a>
         . El cambio aplica al instante, también en chats donde ya había dado el precio anterior.
       </p>
-      {prices.map((p) => (
+      {mains(prices).map((p) => (
         <label key={p.id} className={`flex items-start gap-2 rounded-lg px-2 py-1.5 cursor-pointer ${sells(p.id) ? 'bg-white border border-slate-200' : 'opacity-60'}`}>
           <input type="checkbox" checked={sells(p.id)} onChange={() => toggle(p.id)} aria-label={`Vende ${p.name}`} className="mt-0.5 w-4 h-4" />
           <span className="text-[12px] text-slate-700">
             <strong>{p.name}</strong>
             <span className="ml-1 text-[10px] uppercase tracking-wide text-slate-400">{p.kind === 'product' ? 'WhatsApp' : 'Landing'}</span>
             <span className="block">{p.offers.map((o) => `${o.name} ${cop(o.price)}`).join(' · ')}</span>
+            {alsoAs(prices, p.id).length > 0 && <span className="block text-violet-700">También llega como: {alsoAs(prices, p.id).join(', ')}</span>}
           </span>
         </label>
       ))}
@@ -505,6 +525,119 @@ function PricesBox({ prices, text, chosen, onChoose }: { prices: PriceRow[]; tex
           cosa (envío, por ejemplo), ignora este aviso.
         </p>
       )}
+    </div>
+  );
+}
+
+// Products shown in the lists: the "same product" ones go under their main product.
+const mains = (prices: PriceRow[]) => prices.filter((p) => !p.sameAs || !prices.some((x) => x.id === p.sameAs));
+const alsoAs = (prices: PriceRow[], id: string) => prices.filter((p) => p.sameAs === id).map((p) => p.name);
+
+// One assistant per product line (relojes, parlantes, ollas…): its products, its information and how it introduces
+// itself. Konnexa picks the one for the product the customer asks about; the general assistant answers until then.
+function AssistantsBox({ list, prices, generalName, onChange }: { list: BotAssistant[]; prices: PriceRow[]; generalName: string; onChange: (l: BotAssistant[]) => void }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const products = mains(prices);
+  const setOne = (id: string, patch: Partial<BotAssistant>) => onChange(list.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+  const add = () => {
+    const id = `as-${Date.now().toString(36)}`;
+    onChange([...list, { id, label: '', name: '', businessInfo: '', productIds: [], keywords: '' }]);
+    setOpen(id);
+  };
+  const taken = (pid: string, self: string) => list.find((a) => a.id !== self && a.productIds.includes(pid));
+  const field = 'mt-1 w-full h-9 text-[13px] border border-slate-200 rounded-lg px-3 bg-white';
+  return (
+    <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3 space-y-2.5">
+      <p className="text-[13px] font-semibold text-slate-900">🧑‍💼 Un asistente para cada producto</p>
+      <p className="text-[11px] text-slate-600">
+        ¿Vendes cosas distintas (relojes, parlantes, ollas)? Crea un asistente para cada una, con sus productos y su propia información. Konnexa elige cuál responde según el anuncio
+        del que vino el cliente, su pedido o lo que escribe. Mientras no esté claro qué producto busca, responde el asistente general (el de arriba). Si el cliente cambia de
+        producto, pasa al asistente de ese producto.
+      </p>
+      {list.map((a) => {
+        const isOpen = open === a.id || !a.label || !a.productIds.length;
+        const chosen = products.filter((p) => a.productIds.includes(p.id));
+        return (
+          <div key={a.id} className="rounded-xl border border-slate-200 bg-white p-3 space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <button type="button" onClick={() => setOpen(isOpen ? null : a.id)} className="text-left min-w-0">
+                <span className="block text-[13px] font-semibold text-slate-900">{a.label || 'Nuevo asistente'}</span>
+                <span className="block text-[11px] text-slate-500 truncate">
+                  {chosen.length ? chosen.map((p) => p.name).join(', ') : 'Sin productos todavía'} · se presenta como {a.name || generalName}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => window.confirm(`¿Borrar el asistente «${a.label || 'nuevo'}»? Sus chats los atiende el asistente general.`) && onChange(list.filter((x) => x.id !== a.id))}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 shrink-0"
+                aria-label={`Borrar asistente ${a.label}`}
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+            {isOpen && (
+              <>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <label className="block">
+                    <span className="text-xs font-medium text-slate-600">Nombre (para tu equipo)</span>
+                    <input value={a.label} maxLength={40} onChange={(e) => setOne(a.id, { label: e.target.value })} placeholder="Ej. Parlantes" className={field} />
+                  </label>
+                  <label className="block">
+                    <span className="text-xs font-medium text-slate-600">Se presenta como (opcional)</span>
+                    <input value={a.name} maxLength={40} onChange={(e) => setOne(a.id, { name: e.target.value })} placeholder={generalName} className={field} />
+                  </label>
+                </div>
+                <div>
+                  <span className="text-xs font-medium text-slate-600">Productos que atiende</span>
+                  <div className="mt-1 grid gap-1">
+                    {products.map((p) => {
+                      const other = taken(p.id, a.id);
+                      return (
+                        <label key={p.id} className="flex items-start gap-2 text-[12px] text-slate-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            className="mt-0.5 w-4 h-4"
+                            checked={a.productIds.includes(p.id)}
+                            onChange={() => setOne(a.id, { productIds: a.productIds.includes(p.id) ? a.productIds.filter((x) => x !== p.id) : [...a.productIds, p.id] })}
+                          />
+                          <span>
+                            {p.name}
+                            {alsoAs(prices, p.id).length > 0 && <span className="text-violet-700"> (también {alsoAs(prices, p.id).join(', ')})</span>}
+                            {other && <span className="text-amber-700"> · ya lo atiende «{other.label}»</span>}
+                          </span>
+                        </label>
+                      );
+                    })}
+                    {!products.length && <p className="text-[12px] text-slate-500">Aún no tienes productos con precio.</p>}
+                  </div>
+                </div>
+                <label className="block">
+                  <span className="text-xs font-medium text-slate-600">Otras palabras que usan los clientes (opcional, separadas por coma)</span>
+                  <input value={a.keywords} maxLength={300} onChange={(e) => setOne(a.id, { keywords: e.target.value })} placeholder="Ej. bafle, bocina, sonido" className={field} />
+                  <span className="block text-[11px] text-slate-500 mt-1">Ayudan a elegir este asistente. Los nombres de sus productos ya cuentan solos.</span>
+                </label>
+                <label className="block">
+                  <span className="text-xs font-medium text-slate-600">Información solo de estos productos (opcional)</span>
+                  <textarea
+                    value={a.businessInfo}
+                    onChange={(e) => setOne(a.id, { businessInfo: e.target.value })}
+                    rows={5}
+                    maxLength={MAX_BUSINESS_INFO}
+                    placeholder={'Cómo se usa, garantía, preguntas frecuentes…\nSe suma a la información del negocio de arriba (envíos, pago).'}
+                    className="mt-1 w-full text-[13px] border border-slate-200 rounded-xl px-3 py-2 bg-white resize-y"
+                  />
+                </label>
+              </>
+            )}
+          </div>
+        );
+      })}
+      {list.length < MAX_ASSISTANTS && (
+        <button type="button" onClick={add} className="text-[12.5px] font-semibold text-brand-navy hover:underline inline-flex items-center gap-1">
+          <Plus className="w-3.5 h-3.5" /> Crear asistente para unos productos
+        </button>
+      )}
+      {list.length > 0 && <p className="text-[11px] text-slate-500">Guarda abajo para que empiecen a responder. Pruébalos en el simulador de la derecha.</p>}
     </div>
   );
 }
