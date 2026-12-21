@@ -12,6 +12,7 @@ export const ORDER_STATUS_LABEL: Record<string, string> = {
   retry_scheduled: 'Reintento',
   cancelled: 'Cancelado',
   duplicate: 'Duplicado',
+  no_coverage: 'Fuera de cobertura',
   shipped: 'En camino',
   delivered: 'Entregado',
   returned: 'Devuelto',

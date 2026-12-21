@@ -133,6 +133,7 @@ const STATUS_TEXT: Record<OrderStatus, string> = {
   returned: 'devuelto (la transportadora no pudo entregarlo)',
   cancelled: 'cancelado',
   duplicate: 'duplicado (el mismo pedido entró dos veces; este no se despacha)',
+  no_coverage: 'fuera de cobertura (la transportadora no llega a esa dirección; no se despacha)',
 };
 
 const money = (v: number, currency = 'COP') => `$${Math.round(v || 0).toLocaleString('es-CO')} ${currency}`;
@@ -457,7 +458,7 @@ async function openOrdersText(phone: string): Promise<string> {
   const since = new Date(Date.now() - 14 * 24 * 3600 * 1000).toISOString();
   const { data, error } = await (await db()).from('orders').select('data, status').gte('created_at', since).order('created_at', { ascending: false }).limit(500);
   if (error) throw new Error(error.message);
-  const closed: string[] = ['shipped', 'delivered', 'returned', 'cancelled', 'duplicate'];
+  const closed: string[] = ['shipped', 'delivered', 'returned', 'cancelled', 'duplicate', 'no_coverage'];
   const open = (data || [])
     .map((r) => ({ ...(r.data as OrderItem), status: r.status as OrderStatus }))
     .filter((o) => !closed.includes(o.status) && samePhone(o, phone))
@@ -496,7 +497,7 @@ async function openOrderFor(phone: string, landingId: string, same: string[] = [
   const since = new Date(Date.now() - 14 * 24 * 3600 * 1000).toISOString();
   const { data, error } = await (await db()).from('orders').select('data, status').gte('created_at', since).order('created_at', { ascending: false }).limit(500);
   if (error) throw new Error(error.message);
-  const closed: string[] = ['shipped', 'delivered', 'returned', 'cancelled', 'duplicate'];
+  const closed: string[] = ['shipped', 'delivered', 'returned', 'cancelled', 'duplicate', 'no_coverage'];
   const row = (data || []).find((r) => {
     const o = r.data as OrderItem;
     return (o.landingPageId === landingId || same.includes(o.landingPageId)) && !closed.includes(r.status) && samePhone(o, phone);

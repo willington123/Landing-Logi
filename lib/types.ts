@@ -11,7 +11,8 @@ export type OrderStatus =
   | 'shipped'
   | 'delivered'
   | 'returned' // devuelto: the carrier brought it back (contraentrega no cobrada)
-  | 'duplicate'; // duplicado: the same sale came in twice; this copy isn't dispatched
+  | 'duplicate' // duplicado: the same sale came in twice; this copy isn't dispatched
+  | 'no_coverage'; // fuera de cobertura: no carrier delivers to the customer's address; it isn't dispatched
 
 export interface ProductCombo {
   id: string;
@@ -432,4 +433,4 @@ export interface AutomationFlow {
 }
 
 // Cancelled or duplicate: not a sale (left out of counts and totals, not dispatched, cancelled in Pregona).
-export const isVoidStatus = (s?: string | null) => s === 'cancelled' || s === 'duplicate';
+export const isVoidStatus = (s?: string | null) => s === 'cancelled' || s === 'duplicate' || s === 'no_coverage';

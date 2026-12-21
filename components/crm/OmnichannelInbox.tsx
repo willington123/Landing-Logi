@@ -217,6 +217,7 @@ const ORDER_STATUS: Record<string, { label: string; cls: string }> = {
   confirmed_by_voice: { label: 'Confirmado', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-600/15' },
   cancelled: { label: 'Cancelado', cls: 'bg-slate-100 text-slate-600 ring-slate-500/15' },
   duplicate: { label: 'Duplicado', cls: 'bg-slate-100 text-slate-500 ring-slate-500/15' },
+  no_coverage: { label: 'Fuera de cobertura', cls: 'bg-fuchsia-50 text-fuchsia-700 ring-fuchsia-600/15' },
   shipped: { label: 'En camino', cls: 'bg-sky-50 text-sky-700 ring-sky-600/15' },
   delivered: { label: 'Entregado', cls: 'bg-green-50 text-green-700 ring-green-600/15' },
   returned: { label: 'Devuelto', cls: 'bg-orange-50 text-orange-700 ring-orange-600/15' },

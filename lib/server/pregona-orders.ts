@@ -35,7 +35,7 @@ export async function sendOrderToPregona(orderId: string, fix: { document?: stri
   // An approved sale isn't updated by sending it again: changes are made in Pregona.
   if (prev?.estado === 'APROBADA') return { ok: true, state: prev, already: true };
   if (prev?.sending && Date.now() - new Date(prev.sending).getTime() < 90_000) return { ok: false, error: 'Este pedido se está enviando a Pregona. Espera un momento.' };
-  if (isVoidStatus(order.status)) return { ok: false, error: order.status === 'duplicate' ? 'El pedido está marcado como duplicado.' : 'El pedido está cancelado.' };
+  if (isVoidStatus(order.status)) return { ok: false, error: order.status === 'duplicate' ? 'El pedido está marcado como duplicado.' : order.status === 'no_coverage' ? 'El pedido está fuera de cobertura.' : 'El pedido está cancelado.' };
   const plan = pregonaPlan(cfg, order);
   const fail = async (error: string) => {
     const state = { ...(prev || {}), sending: undefined, error, at: new Date().toISOString() };

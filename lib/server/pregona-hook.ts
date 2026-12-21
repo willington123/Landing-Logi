@@ -36,6 +36,7 @@ const STATE: Record<OrderStatus, string> = {
   returned: 'DEVUELTO',
   cancelled: 'CANCELADO',
   duplicate: 'CANCELADO',
+  no_coverage: 'CANCELADO',
 } as Record<OrderStatus, string>;
 
 export function pregonaOrderView(o: OrderItem) {

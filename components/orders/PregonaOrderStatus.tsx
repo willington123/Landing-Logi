@@ -5,7 +5,7 @@
 import React, { useEffect, useState } from 'react';
 import { orderOrgHeaders } from '@/lib/inbox-stores';
 import { AlertTriangle, CheckCircle2, Loader2, Send } from 'lucide-react';
-import type { OrderItem } from '@/lib/types';
+import { isVoidStatus, type OrderItem } from '@/lib/types';
 
 let connected: Promise<boolean> | null = null;
 const pregonaConnected = () =>
@@ -84,7 +84,7 @@ export default function PregonaOrderStatus({ order, onSent }: { order: OrderItem
       </div>
     );
 
-  const can = order.status !== 'cancelled' && order.status !== 'duplicate';
+  const can = !isVoidStatus(order.status);
   const frenada = state?.estado === 'FRENADA';
   return (
     <div className={`p-3 rounded-xl border space-y-2 ${frenada ? 'bg-red-50/60 border-red-100' : 'bg-amber-50/60 border-amber-100'}`}>

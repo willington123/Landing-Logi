@@ -7,7 +7,7 @@ import Link from 'next/link';
 import CopyForDropi from '@/components/orders/CopyForDropi';
 import { CheckCircle2, Loader2, MapPin, Package, Pencil, PackageCheck, RotateCcw, Send, Truck, User, XCircle } from 'lucide-react';
 import type { OrderSummary } from '@/lib/server/wa-store';
-import type { OrderStatus } from '@/lib/types';
+import { isVoidStatus, type OrderStatus } from '@/lib/types';
 import { crmApi } from '@/components/crm/CrmParts';
 import { CARRIERS } from '@/lib/crm';
 
@@ -103,7 +103,7 @@ export function OrderPanel({
 
   const status = order.status;
   const pending = PENDING.includes(status);
-  const closed = status === 'cancelled' || status === 'duplicate' || status === 'delivered' || status === 'returned';
+  const closed = isVoidStatus(status) || status === 'delivered' || status === 'returned';
   const btn = 'h-9 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 transition';
   const spin = (a: OrderAction, icon: React.ReactNode) => (busy === a ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : icon);
 

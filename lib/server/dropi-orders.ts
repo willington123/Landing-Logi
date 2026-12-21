@@ -26,7 +26,7 @@ export async function sendOrderToDropi(orderId: string, opts: { force?: boolean 
   const prev = (order as any).dropi as DropiOrderState | undefined;
   if (prev?.orderId && !opts.force) return { ok: true, dropiOrderId: prev.orderId, already: true };
   if (prev?.sending && Date.now() - new Date(prev.sending).getTime() < 90_000) return { ok: false, error: 'Este pedido se está enviando a Dropi. Espera un momento.' };
-  if (isVoidStatus(order.status)) return { ok: false, error: order.status === 'duplicate' ? 'El pedido está marcado como duplicado.' : 'El pedido está cancelado.' };
+  if (isVoidStatus(order.status)) return { ok: false, error: order.status === 'duplicate' ? 'El pedido está marcado como duplicado.' : order.status === 'no_coverage' ? 'El pedido está fuera de cobertura.' : 'El pedido está cancelado.' };
   const link = order.landingPageId ? cfg.links[order.landingPageId] : undefined;
   const fail = async (error: string) => {
     await patchDropi(orderId, { ...(prev || {}), sending: undefined, error, at: new Date().toISOString() });

@@ -4,7 +4,7 @@
 import React, { useEffect, useState } from 'react';
 import { orderOrgHeaders } from '@/lib/inbox-stores';
 import { CheckCircle2, Loader2, Truck } from 'lucide-react';
-import type { OrderItem } from '@/lib/types';
+import { isVoidStatus, type OrderItem } from '@/lib/types';
 
 let connected: Promise<boolean> | null = null;
 const dropiConnected = () =>
@@ -46,7 +46,7 @@ export default function DropiOrderStatus({ order, onSent }: { order: OrderItem; 
         </span>
       </div>
     );
-  const can = order.status !== 'cancelled' && order.status !== 'duplicate';
+  const can = !isVoidStatus(order.status);
   return (
     <div className="p-3 rounded-xl bg-amber-50/60 border border-amber-100 space-y-2">
       <div className="flex items-center justify-between gap-2">

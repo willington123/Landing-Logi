@@ -28,6 +28,7 @@ const STATUS_LABEL: Record<OrderStatus, string> = {
   delivered: 'Entregado',
   returned: 'Devuelto',
   duplicate: 'Duplicado',
+  no_coverage: 'Fuera de cobertura',
 };
 const STATUS_COLOR: Record<OrderStatus, string> = {
   pending_call: 'bg-amber-400',
@@ -41,6 +42,7 @@ const STATUS_COLOR: Record<OrderStatus, string> = {
   delivered: 'bg-green-600',
   returned: 'bg-orange-500',
   duplicate: 'bg-slate-300',
+  no_coverage: 'bg-fuchsia-400',
 };
 const CONFIRMED: OrderStatus[] = ['confirmed_by_voice', 'shipped', 'delivered', 'returned'];
 

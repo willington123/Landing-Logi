@@ -12,7 +12,7 @@ import { fetchAccount } from '@/lib/account-client';
 import { CallButton, useVapiReady } from '@/components/voice/CallButton';
 import { logiStore } from '@/lib/store';
 import { CLOUD_SYNC_EVENT } from '@/lib/cloud';
-import { LandingPageConfig, OrderItem, VoiceCallTask } from '@/lib/types';
+import { LandingPageConfig, OrderItem, VoiceCallTask, isVoidStatus } from '@/lib/types';
 import {
   Sparkles,
   ShoppingBag,
@@ -63,7 +63,7 @@ export default function DashboardPage() {
   }, []);
 
   const totalRevenue = orders
-    .filter((o) => o.status !== 'cancelled' && o.status !== 'duplicate')
+    .filter((o) => !isVoidStatus(o.status))
     .reduce((sum, o) => sum + o.totalAmount, 0);
 
   const confirmedOrdersCount = orders.filter((o) => o.status === 'confirmed_by_voice').length;
@@ -77,6 +77,7 @@ export default function DashboardPage() {
     needs_review: { label: 'Revisar', cls: 'bg-blue-50 text-blue-700 ring-blue-600/15', Icon: AlertCircle },
     cancelled: { label: 'Cancelado', cls: 'bg-slate-100 text-slate-600 ring-slate-500/15', Icon: AlertCircle },
     duplicate: { label: 'Duplicado', cls: 'bg-slate-100 text-slate-500 ring-slate-500/15', Icon: AlertCircle },
+    no_coverage: { label: 'Fuera de cobertura', cls: 'bg-fuchsia-50 text-fuchsia-700 ring-fuchsia-600/15', Icon: AlertCircle },
   };
 
   const stats = [
