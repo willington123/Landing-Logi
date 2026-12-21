@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import BillingBanner from '@/components/billing/BillingBanner';
+import AiCreditBar from '@/components/automations/AiCredit';
 import { Menu, Globe } from 'lucide-react';
 import { SIDEBAR_TOGGLE_EVENT } from './Sidebar';
 import { logiStore } from '@/lib/store';
@@ -68,6 +69,7 @@ export default function Header({ title }: HeaderProps) {
       </div>
     </header>
     <BillingBanner />
+    <AiCreditBar />
     </>
   );
 }

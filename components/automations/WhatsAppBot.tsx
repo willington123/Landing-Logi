@@ -5,6 +5,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Loader2, Plus, RotateCcw, Search, Send, Sparkles, Trash2, UserRound } from 'lucide-react';
 import { BOT_MODELS, DEFAULT_BOT, FOLLOW_UP_HOURS, MAX_ASSISTANTS, MAX_BUSINESS_INFO, RESUME_HOURS, type BotAssistant, type BotSettings } from '@/lib/bot';
 import { isCloud } from '@/lib/cloud';
+import { AiCreditCard } from '@/components/automations/AiCredit';
 
 interface SimMsg {
   direction: 'in' | 'out';
@@ -211,6 +212,7 @@ export default function WhatsAppBot() {
         <div className="grid lg:grid-cols-2 gap-5">
           {/* Settings */}
           <div className="space-y-4">
+            <AiCreditCard />
             <div className="grid sm:grid-cols-2 gap-3">
               <label className="block">
                 <span className="text-xs font-medium text-slate-600">Nombre del asistente</span>

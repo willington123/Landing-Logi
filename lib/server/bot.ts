@@ -36,10 +36,15 @@ export const botConfigured = async () => Boolean(await anthropicKey());
 const clients = new Map<string, Anthropic>();
 export async function anthropic(): Promise<{ client: Anthropic; source: 'env' | 'store' | 'plan' }> {
   const k = await anthropicKey();
-  if (!k) throw new Error('Falta la clave de Claude (Anthropic) de esta tienda, o se acabaron las respuestas incluidas en el plan este mes.');
+  if (!k) {
+    // With the platform's key, no key here means the plan's AI replies for the month are used up.
+    if (process.env.ANTHROPIC_API_KEY) await (await import('@/lib/server/ai-health')).noteAiProblem('plan_used', 'Se acabaron las respuestas de IA incluidas en el plan.');
+    throw new Error('Falta la clave de Claude (Anthropic) de esta tienda, o se acabaron las respuestas incluidas en el plan este mes.');
+  }
   let c = clients.get(k.key);
   if (!c) {
-    c = new Anthropic({ apiKey: k.key, maxRetries: 2, timeout: 45_000 });
+    // watchedFetch: each answer's cost and Claude's "no credits" errors (red bar in the panel).
+    c = new Anthropic({ apiKey: k.key, maxRetries: 2, timeout: 45_000, fetch: (await import('@/lib/server/ai-health')).watchedFetch() });
     clients.set(k.key, c);
   }
   return { client: c, source: k.source };
