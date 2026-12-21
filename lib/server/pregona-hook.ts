@@ -62,7 +62,9 @@ const read = (rows: { data: unknown; status: string }[] | null) => (rows || []).
 export async function findByExterno(idExterno: string): Promise<OrderItem | null> {
   const id = clean(idExterno, 100).replace(/^#/, '');
   if (!/^[\w.-]{1,100}$/.test(id)) return null;
-  const tries = Array.from(new Set([id, id.replace(/-\d{1,2}$/, '')]));
+  // Pregona may show our id with its page's prefix in front: "SEC-ord-mxw2i4u7-cmliw" → "ord-mxw2i4u7-cmliw".
+  const ours = id.match(/(?:^|[-_])(ord-[\w-]+)$/i)?.[1];
+  const tries = Array.from(new Set([id, id.replace(/-\d{1,2}$/, ''), ...(ours ? [ours, ours.replace(/-\d{1,2}$/, '')] : [])]));
   for (const x of tries) {
     const { data } = await (await db()).from('orders').select('data, status').eq('id', x).limit(1);
     const hit = read(data)[0];
