@@ -8,6 +8,7 @@ import ShopifyOrders from '@/components/integrations/ShopifyOrders';
 import HokoConnection from '@/components/integrations/HokoConnection';
 import PregonaConnection from '@/components/integrations/PregonaConnection';
 import LogiGhoConnection from '@/components/integrations/LogiGhoConnection';
+import McpConnection from '@/components/integrations/McpConnection';
 import PhoneCallsCard from '@/components/integrations/PhoneCallsCard';
 import { KeyConnection, ConversionsCard, MetaAdsConnection, VapiConnection, WhatsAppConnection, loadIntegrations, type IntegrationsInfo } from '@/components/integrations/Connections';
 import Sidebar from '@/components/layout/Sidebar';
@@ -541,6 +542,7 @@ const CATEGORIES: [string, string][] = [
   ['all', 'Todas'],
   ['whatsapp', 'WhatsApp'],
   ['ia', 'IA (Claude)'],
+  ['mcp', 'Claude MCP'],
   ['meta', 'Meta: anuncios y conversiones'],
   ['tiktok', 'TikTok'],
   ['envios', 'Envíos: Dropi, Hoko y Pregona'],
@@ -672,6 +674,7 @@ export default function IntegrationsPage() {
                   extra={{ placeholder: 'Código de prueba (opcional)', field: 'testCode' }}
                 />
               )}
+              {show('mcp') && <McpConnection />}
               {show('meta') && <MetaAdsConnection info={integ} onChanged={reload} />}
               {show('meta') && <ConversionsCard info={integ} />}
               {show('envios') && <DropiConnection />}

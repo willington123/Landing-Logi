@@ -66,6 +66,8 @@ export interface StoredIntegrations {
   pregona?: import('@/lib/server/pregona').PregonaStored;
   // LogiGho: the carrier's status of each guide (signed webhooks, key encrypted).
   logigho?: import('@/lib/server/logigho').LogiGhoStored;
+  // Konnexa MCP: the key that opens this store's read-only connector for Claude (and other MCP clients).
+  mcp?: import('@/lib/server/mcp').McpStored;
   social?: {
     pages: { id: string; name: string; token: string; picture?: string | null; ig?: { id: string; username: string } | null; active: boolean }[];
     connectedAt: string;

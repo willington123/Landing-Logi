@@ -16,6 +16,7 @@ const PUBLIC_PREFIXES = [
   '/api/pregona/webhook/',
   '/api/pregona/pedidos/',
   '/api/logigho/webhook/',
+  '/api/mcp/', // Konnexa MCP: each store's key opens it
   '/api/vapi/webhook',
   '/api/cron/',
   '/api/billing/wompi/webhook',
