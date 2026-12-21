@@ -25,6 +25,7 @@ interface Sellable {
   id: string;
   name: string;
   kind: 'landing' | 'product';
+  image?: string | null;
 }
 const toDraft = (p: CatalogProduct): Draft => ({ ...p, sameAs: p.sameAs || '', offers: p.offers.map((o) => ({ ...o, price: String(o.price), regularPrice: o.regularPrice ? String(o.regularPrice) : '' })) });
 
@@ -78,6 +79,8 @@ export default function ProductsPage() {
 
   // Names of the products and landings, and the "same product" groups (main → the other names).
   const nameOf = (id: string) => items?.find((x) => x.id === id)?.name || landings.find((x) => x.id === id)?.name || '';
+  // A "same product" one without its own photo shows its main product's.
+  const photoOf = (p: CatalogProduct) => p.image || (p.sameAs ? items?.find((x) => x.id === p.sameAs)?.image || landings.find((x) => x.id === p.sameAs)?.image || '' : '');
   const alsoAs = (id: string) => (items || []).filter((x) => x.sameAs === id).map((x) => x.name);
 
   return (
@@ -106,7 +109,7 @@ export default function ProductsPage() {
           {items.map((p) => (
             <li key={p.id} className={`${card} p-4 flex gap-3 ${p.active ? '' : 'opacity-60'}`}>
               <div className="w-16 h-16 rounded-xl bg-slate-100 overflow-hidden shrink-0 flex items-center justify-center">
-                {p.image ? <img src={p.image} alt="" className="w-full h-full object-cover" /> : <ImageIcon className="w-5 h-5 text-slate-300" />}
+                {photoOf(p) ? <img src={photoOf(p)} alt="" className="w-full h-full object-cover" /> : <ImageIcon className="w-5 h-5 text-slate-300" />}
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-start justify-between gap-2">
@@ -243,7 +246,8 @@ function ProductEditor({ draft, choices, variants, onClose, onSaved }: { draft: 
                   </select>
                   <span className="block text-[11px] text-violet-800/80 mt-1">
                     Para nombres que solo separan de qué anuncio vino el cliente (ej. «Parlante TikTok» y «Parlante grande»). El asistente muestra solo el principal y entiende este
-                    nombre como el mismo producto. Los pedidos siguen guardando el nombre de este, para que sepas de qué anuncio vinieron.
+                    nombre como el mismo producto. Si este no tiene foto, usa la del principal, igual que sus fotos, videos y nota de voz. Los pedidos siguen guardando el nombre de este, para
+                    que sepas de qué anuncio vinieron.
                   </span>
                 </label>
               )}

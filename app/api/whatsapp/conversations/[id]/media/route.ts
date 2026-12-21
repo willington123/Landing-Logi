@@ -23,17 +23,18 @@ async function whoAmI() {
 }
 
 // Photos / voice note of a product (Productos → Fotos y nota de voz), picked by a person in the chat.
-// Body: { productId, urls: string[], audio?: boolean }. Only material saved for that product can be sent.
+// Body: { productId, urls: string[] (photos and videos), audio?: boolean }. Only material saved for that product can be sent.
 async function sendProductMaterial(chatId: string, b: { productId?: unknown; urls?: unknown; audio?: unknown }) {
-  const { getMedia } = await import('@/lib/server/product-media');
+  const { getAllMediaInherited } = await import('@/lib/server/product-media');
   const { photoName } = await import('@/lib/product-media');
   const { getBotState } = await import('@/lib/server/bot');
   const productId = String(b.productId || '');
-  const media = await getMedia(productId);
+  const media = (await getAllMediaInherited())[productId] || { images: [], audio: null };
   const wanted = new Set(Array.isArray(b.urls) ? b.urls.map(String) : []);
   const images = media.images.filter((m) => wanted.has(m.url));
+  const videos = (media.videos || []).filter((v) => wanted.has(v.url));
   const audio = b.audio && media.audio ? media.audio : null;
-  if (!images.length && !audio) return NextResponse.json({ success: false, error: 'Elige al menos una foto.' }, { status: 400 });
+  if (!images.length && !videos.length && !audio) return NextResponse.json({ success: false, error: 'Elige al menos una foto o un video.' }, { status: 400 });
   const conversation = await getConversationWithOrder(chatId);
   if (!conversation) return NextResponse.json({ success: false, error: 'Conversación no encontrada.' }, { status: 404 });
   if (!insideServiceWindow(conversation.last_inbound_at))
@@ -48,6 +49,13 @@ async function sendProductMaterial(chatId: string, b: { productId?: unknown; url
     if (result.ok) sentImages[img.url] = now;
     else failed.push(result.error || 'error');
   }
+  const sentVideos: Record<string, string> = {};
+  for (const v of videos) {
+    const result = await sendMedia(chatId, 'video', v.url, { caption: v.caption || '' });
+    await recordOutbound({ phone: chatId, type: 'video', body: `🎬 ${v.name}${v.caption ? `: ${v.caption}` : ''}`, result, by, payload: { type: 'video', video: { link: v.url, ...(v.caption ? { caption: v.caption } : {}) } } });
+    if (result.ok) sentVideos[v.url] = now;
+    else failed.push(result.error || 'error');
+  }
   let audioSent = false;
   if (audio) {
     const result = await sendMedia(chatId, 'audio', audio.url);
@@ -60,13 +68,22 @@ async function sendProductMaterial(chatId: string, b: { productId?: unknown; url
   const state = await getBotState(chatId).catch(() => ({}) as Awaited<ReturnType<typeof getBotState>>);
   const cur = state.mediaSent?.[productId] || {};
   const sentCount = Object.keys(sentImages).length;
-  if (sentCount || audioSent)
+  const videoCount = Object.keys(sentVideos).length;
+  if (sentCount || videoCount || audioSent)
     await setBotState(chatId, {
-      mediaSent: { ...(state.mediaSent || {}), [productId]: { ...cur, ...(sentCount ? { photos: now, images: { ...(cur.images || {}), ...sentImages } } : {}), ...(audioSent ? { audio: now } : {}) } },
+      mediaSent: {
+        ...(state.mediaSent || {}),
+        [productId]: {
+          ...cur,
+          ...(sentCount ? { photos: now, images: { ...(cur.images || {}), ...sentImages } } : {}),
+          ...(videoCount ? { videos: { ...(cur.videos || {}), ...sentVideos } } : {}),
+          ...(audioSent ? { audio: now } : {}),
+        },
+      },
       ...(bot?.enabled ? { paused: true, pausedAt: now, reason: 'human' as const, note: undefined } : {}),
     }).catch(() => {});
-  if (failed.length && !sentCount && !audioSent) return NextResponse.json({ success: false, error: `WhatsApp rechazó el envío: ${failed[0]}` }, { status: 502 });
-  return NextResponse.json({ success: true, sent: sentCount, audio: audioSent, ...(failed.length ? { warning: `${failed.length} no se pudieron enviar.` } : {}) });
+  if (failed.length && !sentCount && !videoCount && !audioSent) return NextResponse.json({ success: false, error: `WhatsApp rechazó el envío: ${failed[0]}` }, { status: 502 });
+  return NextResponse.json({ success: true, sent: sentCount + videoCount, audio: audioSent, ...(failed.length ? { warning: `${failed.length} no se pudieron enviar.` } : {}) });
 }
 
 // Step 2: send the uploaded file. Body: { path, kind, caption?, filename?, voice? } (voice = recorded voice note).

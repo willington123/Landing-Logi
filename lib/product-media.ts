@@ -10,10 +10,20 @@ export interface MediaAudio {
   seconds: number | null;
   updatedAt: string;
 }
+// A short video clip (MP4, up to 16 MB: WhatsApp's limit), sent by link.
+export interface MediaVideo {
+  url: string;
+  name: string; // what it shows, for the assistant ("Cómo se usa", "Producto funcionando")
+  caption: string; // text sent with it ('' = none)
+}
 export interface ProductMedia {
   images: MediaImage[];
   audio: MediaAudio | null;
+  videos?: MediaVideo[]; // older saved media has none
 }
+export const MAX_MEDIA_VIDEOS = 5;
+export const MAX_VIDEO_MB = 16;
+export const hasAnyMedia = (m: ProductMedia | null | undefined) => Boolean(m && (m.images.length || m.audio || m.videos?.length));
 export const MAX_MEDIA_IMAGES = 12;
 // Ready-made names: the assistant sends the photo whose name matches what the customer asks.
 export const PHOTO_NAMES = ['Producto', 'Precios', 'Tallas y medidas', 'Cómo se usa', 'Resultados', 'Testimonios', 'Envíos y pago'];

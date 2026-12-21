@@ -14,7 +14,7 @@ import { MODEL_WEIGHT } from '@/lib/plans';
 import { DEFAULT_BOT, assistantSettings, cleanFollowUp, handoffRulesText, pickAssistant, type BotAssistant, type BotChatState, type BotModel, type BotSettings } from '@/lib/bot';
 import { productGroups } from '@/lib/products';
 import type { LandingPageConfig, OrderItem, OrderStatus } from '@/lib/types';
-import { photoName, photosToSend, type ProductMedia } from '@/lib/product-media';
+import { hasAnyMedia, photoName, photosToSend, type ProductMedia } from '@/lib/product-media';
 import { getAgenda } from '@/lib/server/agenda';
 import { AGENDA_TOOLS, AGENDA_TOOL_NAMES, agendaPrompt, runAgendaTool } from '@/lib/server/bot-agenda';
 import { addConversationTags, getConversationTags, getTags } from '@/lib/server/crm-store';
@@ -156,8 +156,9 @@ function landingText(l: LandingPageConfig, base: string, media?: ProductMedia, a
   if (l.guaranteeText || l.guaranteeDays) lines.push(`Garantía: ${l.guaranteeText || ''}${l.guaranteeDays ? ` (${l.guaranteeDays} días)` : ''}`.trim());
   const faqs = (l.faqs || []).filter((f) => f.question && f.answer);
   if (faqs.length) lines.push('Preguntas frecuentes:', ...faqs.map((f) => `- ${f.question} → ${f.answer}`));
-  if (media?.images.length || media?.audio) {
+  if (hasAnyMedia(media) && media) {
     lines.push('Material para enviar al cliente con enviar_medios:');
+    if (media.videos?.length) lines.push(`- Videos (envía por número el que corresponda a lo que pide el cliente, p. ej. si quiere verlo funcionando): ${media.videos.map((v, i) => `[${i + 1}] ${v.name}`).join('; ')}`);
     if (media.images.length) lines.push(`- Fotos (cada una con su nombre; envía por número la que corresponda a lo que pide el cliente): ${media.images.map((m, i) => `[${i + 1}] ${photoName(m)}`).join('; ')}`);
     if (media.audio) lines.push(`- Nota de voz de la tienda explicando el producto${media.audio.seconds ? ` (${media.audio.seconds} s)` : ''}.${media.audio.transcript ? ` Lo que dice: "${media.audio.transcript.replace(/\s+/g, ' ')}"` : ''}`);
   }
@@ -172,7 +173,7 @@ export async function storeKnowledge(only?: string[] | null): Promise<{ storeNam
   const [all, settings, media, catalog] = await Promise.all([
     productsLib.sellables(chosen ? 50 : 20),
     getSettings<{ storeName?: string }>().catch(() => null),
-    (await import('@/lib/server/product-media')).getAllMedia().catch(() => ({}) as Record<string, ProductMedia>),
+    (await import('@/lib/server/product-media')).getAllMediaInherited().catch(() => ({}) as Record<string, ProductMedia>),
     productsLib.getProducts().catch(() => []),
   ]);
   // "Same product" names (e.g. one per ad): only the main product is shown, with the other names as aliases.
@@ -303,16 +304,17 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
 const MEDIA_TOOL: Anthropic.Beta.BetaTool = {
   name: 'enviar_medios',
   description:
-    'Envía al cliente por WhatsApp fotos y/o la nota de voz de un producto que tenga "Material para enviar". Elige las fotos por su nombre según lo que pidió el cliente (precio → "Precios", ver el producto → "Producto"…). Cada foto y la nota de voz se envían una sola vez por cliente; si ya se envió, no se repite salvo que el cliente pida explícitamente que se la reenvíes.',
+    'Envía al cliente por WhatsApp fotos, videos y/o la nota de voz de un producto que tenga "Material para enviar". Elige las fotos por su nombre según lo que pidió el cliente (precio → "Precios", ver el producto → "Producto"…) y los videos por su nombre (verlo funcionando, cómo se usa…). Cada foto, video y la nota de voz se envían una sola vez por cliente; si ya se envió, no se repite salvo que el cliente pida explícitamente que se la reenvíes.',
   input_schema: {
     type: 'object',
     properties: {
       landing_id: { type: 'string', description: 'landing_id del producto (sección Productos).' },
-      que: { type: 'string', enum: ['fotos', 'nota_de_voz', 'ambos'] },
+      que: { type: 'string', enum: ['fotos', 'nota_de_voz', 'ambos', 'solo_videos'], description: 'fotos, nota_de_voz, ambos (fotos y nota de voz) o solo_videos (sin fotos ni nota de voz). Los videos de "videos" se envían en cualquier caso.' },
       fotos: { type: 'array', items: { type: 'integer' }, description: 'Números de las fotos que corresponden a lo que pidió el cliente, según su nombre en la lista del producto. Vacío = las fotos "Producto".' },
+      videos: { type: 'array', items: { type: 'integer' }, description: 'Números de los videos a enviar según su nombre. Vacío = ninguno.' },
       reenviar: { type: 'boolean', description: 'true solo si el cliente pidió de forma explícita que se las vuelvas a enviar.' },
     },
-    required: ['landing_id', 'que', 'fotos', 'reenviar'],
+    required: ['landing_id', 'que', 'fotos', 'videos', 'reenviar'],
     additionalProperties: false,
   },
   strict: true,
@@ -338,26 +340,28 @@ export function tagTool(tags: CrmTag[]): Anthropic.Beta.BetaTool | null {
 }
 
 async function sendProductMedia(
-  input: { landing_id?: string; que?: string; fotos?: number[]; reenviar?: boolean },
+  input: { landing_id?: string; que?: string; fotos?: number[]; videos?: number[]; reenviar?: boolean },
   ctx: { phone: string; landings: LandingPageConfig[]; media: Record<string, ProductMedia>; dryRun: boolean },
 ) {
   const product = ctx.landings.find((l) => l.id === input.landing_id);
   const media = product ? ctx.media[product.id] : undefined;
-  if (!product || !media || (!media.images.length && !media.audio)) return { error: 'Ese producto no tiene fotos ni nota de voz para enviar.' };
+  if (!product || !media || !hasAnyMedia(media)) return { error: 'Ese producto no tiene fotos, videos ni nota de voz para enviar.' };
   if (/^[mi]\d/.test(ctx.phone)) return { error: 'Las fotos y notas de voz solo se envían por WhatsApp. Describe el producto con palabras.' };
-  const wantPhotos = input.que !== 'nota_de_voz' && media.images.length > 0;
-  const wantAudio = input.que !== 'fotos' && Boolean(media.audio);
+  const wantPhotos = input.que !== 'nota_de_voz' && input.que !== 'solo_videos' && media.images.length > 0;
+  const wantAudio = input.que !== 'fotos' && input.que !== 'solo_videos' && Boolean(media.audio);
+  const videoList = media.videos || [];
+  const wantVideos = Array.from(new Set((input.videos || []).filter((n) => Number.isInteger(n) && n >= 1 && n <= videoList.length))).map((n) => videoList[n - 1]);
   const state = await getBotState(ctx.phone);
   const sent = state.mediaSent?.[product.id] || {};
   const again = Boolean(input.reenviar);
-  const out: { fotos_enviadas: number; nota_de_voz_enviada: boolean; ya_enviado: string[]; fallo?: string[] } = { fotos_enviadas: 0, nota_de_voz_enviada: false, ya_enviado: [] };
+  const out: { fotos_enviadas: number; videos_enviados: number; nota_de_voz_enviada: boolean; ya_enviado: string[]; fallo?: string[] } = { fotos_enviadas: 0, videos_enviados: 0, nota_de_voz_enviada: false, ya_enviado: [] };
   const name = product.productName || product.title;
   const { send: images, skipped } = photosToSend(media.images, input.fotos || [], sent, again);
   const sentImages: Record<string, string> = { ...(sent.images || {}) };
-  const { sendAudio, sendImage } = await import('@/lib/server/whatsapp');
+  const { sendAudio, sendImage, sendMedia } = await import('@/lib/server/whatsapp');
   const { recordOutbound } = await import('@/lib/server/wa-store');
   const now = new Date().toISOString();
-  const mark: { photos?: string; audio?: string; images?: Record<string, string> } = { ...sent };
+  const mark: { photos?: string; audio?: string; images?: Record<string, string>; videos?: Record<string, string> } = { ...sent };
   const failed: string[] = [];
   if (wantPhotos) {
     out.ya_enviado.push(...skipped.map((img) => `foto "${photoName(img)}"`));
@@ -378,6 +382,26 @@ async function sendProductMedia(
       mark.images = sentImages;
     }
   }
+  if (wantVideos.length) {
+    const sentVideos: Record<string, string> = { ...(sent.videos || {}) };
+    for (const v of wantVideos) {
+      if (sentVideos[v.url] && !again) {
+        out.ya_enviado.push(`video "${v.name}"`);
+        continue;
+      }
+      if (ctx.dryRun) {
+        out.videos_enviados++;
+        continue;
+      }
+      const r = await sendMedia(ctx.phone, 'video', v.url, { caption: v.caption || undefined });
+      await recordOutbound({ phone: ctx.phone, type: 'video', body: `🎬 ${v.name} · ${name}`, result: r, payload: { type: 'video', video: { link: v.url, ...(v.caption ? { caption: v.caption } : {}) } } }).catch(() => {});
+      if (r.ok) {
+        out.videos_enviados++;
+        sentVideos[v.url] = now;
+      } else failed.push(`video: ${r.error}`);
+    }
+    if (out.videos_enviados) mark.videos = sentVideos;
+  }
   if (wantAudio) {
     if (sent.audio && !again) out.ya_enviado.push('nota de voz');
     else if (ctx.dryRun) out.nota_de_voz_enviada = true;
@@ -391,10 +415,10 @@ async function sendProductMedia(
     }
   }
   if (failed.length) out.fallo = failed;
-  if (!ctx.dryRun && (mark.photos !== sent.photos || mark.audio !== sent.audio || mark.images !== sent.images)) await setBotState(ctx.phone, { mediaSent: { ...(state.mediaSent || {}), [product.id]: mark } });
+  if (!ctx.dryRun && (mark.photos !== sent.photos || mark.audio !== sent.audio || mark.images !== sent.images || mark.videos !== sent.videos)) await setBotState(ctx.phone, { mediaSent: { ...(state.mediaSent || {}), [product.id]: mark } });
   return {
     ...out,
-    nota: out.ya_enviado.length && !out.fotos_enviadas && !out.nota_de_voz_enviada
+    nota: out.ya_enviado.length && !out.fotos_enviadas && !out.videos_enviados && !out.nota_de_voz_enviada
       ? 'Ya se le había enviado antes: no lo repitas. Sigue la conversación con lo que sabes del producto.'
       : out.nota_de_voz_enviada
         ? 'Listo, ya le llegó la nota de voz. No escribas nada más en este turno: la nota de voz ya le explica y el cliente responderá después de escucharla.'
@@ -662,7 +686,7 @@ export async function runBot(opts: {
   // "Negocio con citas": the assistant books appointments instead of taking orders.
   const appointments = agenda?.businessType === 'appointments' ? agenda : null;
   const messages = toMessages(opts.history);
-  const hasMedia = Object.values(knowledge.media || {}).some((m) => m.images.length || m.audio);
+  const hasMedia = Object.values(knowledge.media || {}).some(hasAnyMedia);
   const run: BotRun = { reply: null, handoff: null, toolCalls: [], usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
   if (!messages.length) return run;
   const [storeTags, chatTagIds] = await Promise.all([getTags().catch(() => [] as CrmTag[]), getConversationTags().then((all) => all[opts.phone] || []).catch(() => [] as string[])]);

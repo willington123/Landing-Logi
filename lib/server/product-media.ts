@@ -4,9 +4,10 @@ import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
 import { randomUUID } from 'crypto';
-import { db, uploadPublicFile, uploadPublicImage } from '@/lib/server/db';
+import { db, publicFileUrl, signedUpload, uploadPublicFile, uploadPublicImage } from '@/lib/server/db';
 import { transcribe, transcriptionOn } from '@/lib/server/transcribe';
-import { EMPTY_MEDIA, MAX_AUDIO_SECONDS, MAX_MEDIA_IMAGES, type MediaImage, type ProductMedia } from '@/lib/product-media';
+import { EMPTY_MEDIA, MAX_AUDIO_SECONDS, MAX_MEDIA_IMAGES, MAX_MEDIA_VIDEOS, MAX_VIDEO_MB, hasAnyMedia, type MediaImage, type MediaVideo, type ProductMedia } from '@/lib/product-media';
+import { productGroups } from '@/lib/products';
 
 const ROW = 'wa_product_media';
 const userError = (m: string) => Object.assign(new Error(m), { userFacing: true });
@@ -21,7 +22,7 @@ export async function getMedia(productId: string): Promise<ProductMedia> {
 }
 async function save(productId: string, media: ProductMedia) {
   const all = await getAllMedia();
-  if (!media.images.length && !media.audio) delete all[productId];
+  if (!hasAnyMedia(media)) delete all[productId];
   else all[productId] = media;
   const { error } = await (await db()).from('settings').upsert({ id: ROW, data: { items: all } });
   if (error) throw new Error(error.message);
@@ -39,6 +40,42 @@ export async function saveImages(productId: string, images: { url: string; name?
     else if (keep.has(img.url)) out.push({ url: img.url, name, caption });
   }
   await save(productId, { ...cur, images: out });
+  return out;
+}
+
+// The media of every product, where a "same product" one without its own uses its main product's.
+export async function getAllMediaInherited(): Promise<Record<string, ProductMedia>> {
+  const [all, catalog] = await Promise.all([getAllMedia(), (await import('@/lib/server/products')).getProducts().catch(() => [])]);
+  const { mainOf } = productGroups(catalog);
+  const out = { ...all };
+  for (const [id, main] of Array.from(mainOf)) if (!hasAnyMedia(out[id]) && hasAnyMedia(all[main])) out[id] = all[main];
+  return out;
+}
+
+// ---------- video clips ----------
+const VIDEO_EXT: Record<string, string> = { 'video/mp4': 'mp4', 'video/3gpp': '3gp' };
+
+// Step 1: a link the browser uploads the clip to (it never passes through our server).
+export async function videoUploadLink(org: string, productId: string, mime: string, size: number) {
+  const ext = VIDEO_EXT[mime.split(';')[0].toLowerCase()];
+  if (!ext) throw userError('WhatsApp solo acepta videos MP4. Si es .mov (iPhone), compártelo primero por WhatsApp o conviértelo a MP4.');
+  if (!(size > 0) || size > MAX_VIDEO_MB * 1024 * 1024) throw userError(`El video pesa más de ${MAX_VIDEO_MB} MB, el límite de WhatsApp. Usa un clip más corto.`);
+  return signedUpload(`media/${org}/${productId}/${randomUUID().replace(/-/g, '')}.${ext}`);
+}
+
+// Step 2: the product's list of clips. Kept ones by URL; new ones by the path they were uploaded to.
+export async function saveVideos(org: string, productId: string, videos: { url?: string; path?: string; name?: string; caption?: string }[]): Promise<MediaVideo[]> {
+  const cur = await getMedia(productId);
+  const keep = new Set((cur.videos || []).map((v) => v.url));
+  const out: MediaVideo[] = [];
+  for (const v of videos.slice(0, MAX_MEDIA_VIDEOS)) {
+    const name = String(v.name || '').replace(/\s+/g, ' ').trim().slice(0, 40) || 'Video del producto';
+    const caption = String(v.caption || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    const path = String(v.path || '');
+    if (path && path.startsWith(`media/${org}/${productId}/`) && !path.includes('..')) out.push({ url: publicFileUrl(path), name, caption });
+    else if (v.url && keep.has(v.url)) out.push({ url: v.url, name, caption });
+  }
+  await save(productId, { ...cur, videos: out });
   return out;
 }
 
