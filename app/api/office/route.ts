@@ -3,7 +3,7 @@ import { rawDb } from '@/lib/server/supabase';
 import { getAgents, getAssignments, getPresence, getSeen } from '@/lib/server/crm-store';
 import { botConfigured, getBotSettings, getBotStatesSettled } from '@/lib/server/bot';
 import { currentOrgId } from '@/lib/server/tenant';
-import { AI_ACTIVE_MS, ONLINE_MS, type OfficeData, type OfficePerson } from '@/lib/office';
+import { AI_ACTIVE_MS, ONLINE_MS, todayStartIso, type OfficeData, type OfficePerson } from '@/lib/office';
 import { failFrom, ok } from '@/lib/server/http';
 
 export const dynamic = 'force-dynamic';
@@ -28,6 +28,14 @@ export async function GET() {
       botConfigured(),
       rawDb().from('organizations').select('name').eq('id', orgId).maybeSingle(),
     ]);
+
+    // Today: customers who wrote and orders (light counts).
+    const today = todayStartIso(now);
+    const [chatsToday, ordersToday] = await Promise.all([
+      d.from('wa_conversations').select('id', { count: 'exact', head: true }).gte('last_inbound_at', today),
+      d.from('orders').select('status').gte('created_at', today).limit(5000),
+    ]);
+    const CONFIRMED = new Set(['confirmed_by_voice', 'shipped', 'delivered', 'returned']);
 
     // Chats the AI is answering now, and chats waiting for a person.
     const { data: recent } = await d
@@ -99,6 +107,11 @@ export async function GET() {
       ai: { active: aiChats.length, names: aiChats.slice(0, 6).map((c: any) => label(c, c.id)) },
       people,
       waiting: waitingIds.map((id) => ({ id, name: label(names[id], id), since: states[id].pausedAt || null, note: states[id].reason === 'limit' ? 'Límite de respuestas de la IA' : states[id].note || '' })),
+      today: {
+        chats: chatsToday.count || 0,
+        orders: ordersToday.data?.length || 0,
+        confirmed: (ordersToday.data || []).filter((o: any) => CONFIRMED.has(o.status)).length,
+      },
       updatedAt: new Date(now).toISOString(),
     };
     return ok(data as unknown as Record<string, unknown>);
