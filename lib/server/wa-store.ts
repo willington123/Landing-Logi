@@ -164,10 +164,29 @@ const STATUS_RANK: Record<string, number> = { sent: 1, delivered: 2, read: 3, fa
 
 // Applies a sent/delivered/read/failed update. Never moves a status backwards.
 export async function applyStatus(s: StatusUpdate) {
-  const { data: row } = await (await db()).from('wa_messages').select('id, status').eq('wa_message_id', s.waMessageId).maybeSingle();
+  const { data: row } = await (await db()).from('wa_messages').select('id, status, type, direction, conversation_id, payload').eq('wa_message_id', s.waMessageId).maybeSingle();
   if (!row) return;
   if ((STATUS_RANK[s.status] || 0) <= (STATUS_RANK[row.status as string] || 0)) return;
+  // A voice note WhatsApp couldn't process: sent once more as an MP3 audio, in the same message of the chat.
+  if (s.status === 'failed' && (await resendAudioAsMp3(row).catch((e) => (console.error('Nota de voz como MP3', e), false)))) return;
   await (await db()).from('wa_messages').update({ status: s.status, error: s.error || null }).eq('id', row.id);
+}
+
+async function resendAudioAsMp3(row: any): Promise<boolean> {
+  const link = row?.payload?.audio?.link;
+  if (row?.type !== 'audio' || row.direction !== 'out' || row.payload?.mp3Retry || typeof link !== 'string' || !/^https:\/\//.test(link)) return false;
+  const d = await db();
+  // Marked first, so a second "failed" notice can't send it twice.
+  await d.from('wa_messages').update({ payload: { ...row.payload, mp3Retry: new Date().toISOString() } }).eq('id', row.id);
+  const file = await fetch(link, { signal: AbortSignal.timeout(20000), cache: 'no-store' });
+  if (!file.ok) return false;
+  const { toMp3 } = await import('@/lib/server/product-media');
+  const mp3 = await toMp3(Buffer.from(await file.arrayBuffer()));
+  const { sendMp3 } = await import('@/lib/server/whatsapp');
+  const result = await sendMp3(row.conversation_id, mp3);
+  if (!result.ok || !result.messageId) return false;
+  await d.from('wa_messages').update({ wa_message_id: result.messageId, status: 'sent', error: null }).eq('id', row.id);
+  return true;
 }
 
 // ---------- orders ----------

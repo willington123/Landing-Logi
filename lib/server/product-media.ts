@@ -68,7 +68,8 @@ function run(bin: string, args: string[]): Promise<{ code: number; err: string }
   });
 }
 
-// A voice note the customer sent (OGG/Opus) → MP3, for phones whose browser can't play Opus (iPhone shows "0:00").
+// An OGG/Opus voice note → MP3: for phones whose browser can't play Opus (iPhone shows "0:00"), and to resend a
+// voice note WhatsApp couldn't process.
 export async function toMp3(input: Buffer): Promise<Buffer> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mp3-'));
   const src = path.join(dir, `in-${randomUUID()}`);

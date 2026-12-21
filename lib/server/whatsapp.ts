@@ -98,7 +98,7 @@ export async function sendImage(to: string, link: string, caption?: string): Pro
 // A voice note goes to WhatsApp as an uploaded file (by id, with `voice: true`), not as a link: Meta often fails
 // to fetch an OGG by link ("no pudo procesar el archivo", error 131053, after the message was accepted).
 // The file comes as bytes when the caller has them (no second download); the upload is tried twice.
-async function uploadAudio(source: string | Buffer, c: WaConfig): Promise<{ id?: string; error?: string }> {
+async function uploadAudio(source: string | Buffer, c: WaConfig, file: { mime: string; name: string } = { mime: 'audio/ogg', name: 'nota-de-voz.ogg' }): Promise<{ id?: string; error?: string }> {
   let buf: Buffer;
   try {
     if (typeof source === 'string') {
@@ -115,8 +115,8 @@ async function uploadAudio(source: string | Buffer, c: WaConfig): Promise<{ id?:
     try {
       const form = new FormData();
       form.append('messaging_product', 'whatsapp');
-      form.append('type', 'audio/ogg');
-      form.append('file', new Blob([new Uint8Array(buf)], { type: 'audio/ogg' }), 'nota-de-voz.ogg');
+      form.append('type', file.mime);
+      form.append('file', new Blob([new Uint8Array(buf)], { type: file.mime }), file.name);
       const res = await fetch(`${GRAPH}/${c.phoneNumberId}/media`, { method: 'POST', headers: { Authorization: `Bearer ${c.token}` }, body: form, signal: AbortSignal.timeout(25000), cache: 'no-store' });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.id) return { id: String(data.id) };
@@ -135,6 +135,15 @@ async function sendVoice(to: string, link: string, data?: Buffer): Promise<SendR
   if (up.id) return send({ to, type: 'audio', audio: { id: up.id, voice: true } }, c);
   console.error('WhatsApp: no se pudo subir la nota de voz, va por enlace:', up.error);
   return send({ to, type: 'audio', audio: { link } }, c);
+}
+
+// A voice note WhatsApp couldn't process, again as a plain MP3 audio (uploaded, so Meta doesn't fetch a link).
+export async function sendMp3(to: string, mp3: Buffer): Promise<SendResult> {
+  const c = await waConfig();
+  if (!c) return { ok: false, error: 'WhatsApp no está configurado' };
+  const up = await uploadAudio(mp3, c, { mime: 'audio/mpeg', name: 'nota-de-voz.mp3' });
+  if (!up.id) return { ok: false, error: up.error || 'no se pudo subir el audio' };
+  return send({ to, type: 'audio', audio: { id: up.id } }, c);
 }
 
 export async function sendMedia(
