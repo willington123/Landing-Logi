@@ -6,7 +6,7 @@ import { db } from '@/lib/server/db';
 import { sendText, whatsappEnabled, type InboundMessage } from '@/lib/server/whatsapp';
 import { markConversationRead, recordOutbound } from '@/lib/server/wa-store';
 import { addConversationTags, addNote, getAutoSettings, getTags } from '@/lib/server/crm-store';
-import { botConfigured, chatHistory, getBotSettings, getBotState, runBot, setBotState } from '@/lib/server/bot';
+import { botConfigured, chatAssistant, chatHistory, getBotSettings, getBotState, runBot, setBotState } from '@/lib/server/bot';
 import { findTag, isOrderTag, isWorkingTime, type CrmTag } from '@/lib/crm';
 import { pushToStore } from '@/lib/server/push';
 import { shouldResume } from '@/lib/bot';
@@ -104,7 +104,11 @@ async function answer(m: InboundMessage) {
     const meta = await (await import('@/lib/server/social')).chatMeta(m.from).catch(() => null);
     if (meta?.post) ad = { headline: meta.product || undefined, body: meta.post };
   }
-  const run = await runBot({ settings, phone: m.from, customerName: m.profileName, ad, history: await chatHistory(m.from) });
+  const history = await chatHistory(m.from);
+  // One assistant per product line: the one for the product this customer is asking about.
+  const pick = await chatAssistant(settings, { phone: m.from, ad, history }).catch(() => ({ settings, assistant: null, changed: false }));
+  if (pick.changed && pick.assistant) await addNote(m.from, `🤖 Atiende el asistente de «${pick.assistant.label}»: el cliente pregunta por sus productos.`).catch(() => {});
+  const run = await runBot({ settings: pick.settings, phone: m.from, customerName: m.profileName, ad, history, newAssistant: pick.changed });
 
   // The customer wrote again while this reply was being written: that message's run answers everything, so this
   // one stays quiet (otherwise both send almost the same text, one after the other).

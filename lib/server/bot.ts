@@ -11,7 +11,8 @@ import { addAiReply } from '@/lib/server/billing';
 import { requestOrgSync } from '@/lib/server/tenant';
 import { STREET_TYPES, localPhoneDigits, validateName, validatePhone } from '@/lib/order-form';
 import { MODEL_WEIGHT } from '@/lib/plans';
-import { DEFAULT_BOT, cleanFollowUp, handoffRulesText, type BotChatState, type BotModel, type BotSettings } from '@/lib/bot';
+import { DEFAULT_BOT, assistantSettings, cleanFollowUp, handoffRulesText, pickAssistant, type BotAssistant, type BotChatState, type BotModel, type BotSettings } from '@/lib/bot';
+import { productGroups } from '@/lib/products';
 import type { LandingPageConfig, OrderItem, OrderStatus } from '@/lib/types';
 import { photoName, photosToSend, type ProductMedia } from '@/lib/product-media';
 import { getAgenda } from '@/lib/server/agenda';
@@ -131,10 +132,11 @@ const STATUS_TEXT: Record<OrderStatus, string> = {
 
 const money = (v: number, currency = 'COP') => `$${Math.round(v || 0).toLocaleString('es-CO')} ${currency}`;
 
-function landingText(l: LandingPageConfig, base: string, media?: ProductMedia): string {
+function landingText(l: LandingPageConfig, base: string, media?: ProductMedia, aliases?: string[]): string {
   const cur = l.currency || 'COP';
   const page = base && l.kind !== 'product' && l.slug ? `; página con fotos: ${base}/p/${l.slug}` : '';
   const lines = [`## ${l.productName}`, `(landing_id para crear_pedido: ${l.id}; país: ${l.country || 'Colombia'}${page})`];
+  if (aliases?.length) lines.push(`También aparece como: ${aliases.join(', ')}. Es este mismo producto (el nombre solo cambia según el anuncio o la tienda de donde vino el cliente).`);
   if (l.headline) lines.push(l.headline);
   if (l.subheadline) lines.push(l.subheadline);
   const combos = (l.combos || []).filter((c) => c.promoPrice > 0);
@@ -166,16 +168,23 @@ export async function storeKnowledge(only?: string[] | null): Promise<{ storeNam
   // Published landings and the products sold only by WhatsApp — just the ones the store chose for the assistant
   // (Automatizaciones → Asistente → "Productos que vende"), so it doesn't mix in products it shouldn't offer.
   const chosen = only === undefined ? (await getBotSettings()).productIds : only;
-  const [all, settings, media] = await Promise.all([
-    (await import('@/lib/server/products')).sellables(chosen ? 50 : 20),
+  const productsLib = await import('@/lib/server/products');
+  const [all, settings, media, catalog] = await Promise.all([
+    productsLib.sellables(chosen ? 50 : 20),
     getSettings<{ storeName?: string }>().catch(() => null),
     (await import('@/lib/server/product-media')).getAllMedia().catch(() => ({}) as Record<string, ProductMedia>),
+    productsLib.getProducts().catch(() => []),
   ]);
-  const landings = chosen ? all.filter((l) => chosen.includes(l.id)) : all;
+  // "Same product" names (e.g. one per ad): only the main product is shown, with the other names as aliases.
+  const { mainOf, aliases } = productGroups(catalog);
+  const listed = new Set(all.map((l) => l.id));
+  const hidden = (id: string) => mainOf.has(id) && listed.has(mainOf.get(id)!);
+  const pick = chosen ? new Set(chosen.map((id) => (hidden(id) ? mainOf.get(id)! : id))) : null;
+  const landings = all.filter((l) => !hidden(l.id) && (!pick || pick.has(l.id)));
   const base = publicBaseUrl();
   return {
     storeName: settings?.storeName?.trim() || 'nuestra tienda',
-    products: landings.length ? landings.map((l) => landingText(l, base, media[l.id])).join('\n\n') : '(No hay productos publicados todavía.)',
+    products: landings.length ? landings.map((l) => landingText(l, base, media[l.id], aliases.get(l.id))).join('\n\n') : '(No hay productos publicados todavía.)',
     landings,
     media,
   };
@@ -454,14 +463,14 @@ const digitsOnly = (v?: string) => (v || '').replace(/\D/g, '');
 const clean = (v: unknown, max = 200) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
 // The customer's newest order of this product that can still change (not shipped, delivered, returned or cancelled).
-async function openOrderFor(phone: string, landingId: string): Promise<OrderItem | null> {
+async function openOrderFor(phone: string, landingId: string, same: string[] = []): Promise<OrderItem | null> {
   const since = new Date(Date.now() - 14 * 24 * 3600 * 1000).toISOString();
   const { data, error } = await (await db()).from('orders').select('data, status').gte('created_at', since).order('created_at', { ascending: false }).limit(500);
   if (error) throw new Error(error.message);
   const closed: string[] = ['shipped', 'delivered', 'returned', 'cancelled', 'duplicate'];
   const row = (data || []).find((r) => {
     const o = r.data as OrderItem;
-    return o.landingPageId === landingId && !closed.includes(r.status) && samePhone(o, phone);
+    return (o.landingPageId === landingId || same.includes(o.landingPageId)) && !closed.includes(r.status) && samePhone(o, phone);
   });
   return row ? { ...(row.data as OrderItem), status: row.status as OrderStatus } : null;
 }
@@ -501,7 +510,9 @@ async function createBotOrder(input: CreateOrderInput, ctx: { phone: string; lan
 
   // The customer already has an order of this product that hasn't left: a new confirmation is a correction of
   // that same order (address, name, phone, offer…), never a second order, unless they asked for another one.
-  const open = await openOrderFor(ctx.phone, landing.id);
+  // Its "same product" names count as this product (an order that came in from another ad).
+  const { mainOf } = productGroups(await (await import('@/lib/server/products')).getProducts().catch(() => []));
+  const open = await openOrderFor(ctx.phone, landing.id, Array.from(mainOf).filter(([, main]) => main === landing.id).map(([id]) => id));
   if (open && !input.pedido_adicional) {
     const same =
       open.customerName === name &&
@@ -597,13 +608,14 @@ function asText(m: WaMessage): string {
 // Chat history → Claude messages (customer = user, store/bot/team = assistant). Starts with the customer.
 // Remembers, per chat, a fingerprint of what the assistant was told (instructions + products). True while the
 // chat still has answers given before the last change (for 3 days after it).
-async function infoChanged(chat: string, prompt: string): Promise<boolean> {
+async function infoChanged(chat: string, prompt: string, quiet = false): Promise<boolean> {
   const hash = createHash('sha1').update(prompt).digest('hex').slice(0, 16);
   const st = await getBotState(chat);
   let changedAt = st.infoChangedAt;
   if (st.infoHash !== hash) {
-    // A chat the assistant never answered in has nothing out of date.
-    if (st.infoHash || (st.replies || 0) > 0) changedAt = new Date().toISOString();
+    // A chat the assistant never answered in has nothing out of date. Another product assistant taking the chat
+    // over (quiet) isn't a change of information either.
+    if (!quiet && (st.infoHash || (st.replies || 0) > 0)) changedAt = new Date().toISOString();
     await setBotState(chat, { infoHash: hash, infoChangedAt: changedAt });
   }
   return !!changedAt && Date.now() - Date.parse(changedAt) < 3 * 86400000;
@@ -644,6 +656,7 @@ export async function runBot(opts: {
   ad?: { headline?: string; body?: string } | null; // the click-to-WhatsApp ad the customer came from
   history: { direction: 'in' | 'out'; text: string }[];
   dryRun?: boolean; // simulator: never creates orders
+  newAssistant?: boolean; // a product assistant just took this chat over (chatAssistant)
 }): Promise<BotRun> {
   const [knowledge, agenda] = await Promise.all([storeKnowledge(opts.settings.productIds ?? null), getAgenda().catch(() => null)]);
   // "Negocio con citas": the assistant books appointments instead of taking orders.
@@ -660,7 +673,7 @@ export async function runBot(opts: {
   // The store changed its instructions or products (prices, offers…) after the assistant already answered in this
   // chat: its earlier messages here are out of date. Said right next to the customer's message, because the model
   // otherwise tends to repeat what it already said in the chat over the new information.
-  const stale = opts.dryRun ? false : await infoChanged(opts.phone, basePrompt).catch(() => false);
+  const stale = opts.dryRun ? false : await infoChanged(opts.phone, basePrompt, Boolean(opts.newAssistant)).catch(() => false);
   if (stale) {
     const last = messages[messages.length - 1];
     last.content = [
@@ -832,6 +845,64 @@ Responde exactamente SKIP (sin nada más) si: el cliente dijo que no le interesa
     .trim();
   if (!text || /^skip\b/i.test(text)) return null;
   return text.slice(0, 1000);
+}
+
+// ---------- one assistant per product line ----------
+
+// Names of every product (landing or WhatsApp product), with the "same product" names under the main one too.
+async function productNames(): Promise<Map<string, string[]>> {
+  const lib = await import('@/lib/server/products');
+  const [all, catalog] = await Promise.all([lib.sellables(100).catch(() => [] as LandingPageConfig[]), lib.getProducts().catch(() => [])]);
+  const names = new Map<string, string[]>();
+  const add = (id: string, n: string) => n && names.set(id, [...(names.get(id) || []), n]);
+  for (const l of all) add(l.id, l.productName || l.title || '');
+  for (const p of catalog) if (!names.has(p.id)) add(p.id, p.name);
+  const { mainOf } = productGroups(catalog);
+  for (const [id, main] of Array.from(mainOf)) for (const n of names.get(id) || []) add(main, n);
+  return names;
+}
+
+// Products of the customer's recent orders (a chat that started with an order confirmation).
+async function recentOrderProducts(phone: string): Promise<string> {
+  if (/^[mi]\d/.test(phone)) return '';
+  const since = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString();
+  const { data } = await (await db()).from('orders').select('data').gte('created_at', since).order('created_at', { ascending: false }).limit(500);
+  return (data || [])
+    .map((r) => r.data as OrderItem)
+    .filter((o) => samePhone(o, phone))
+    .slice(0, 3)
+    .map((o) => [o.productName, ...((o as any).shopifyItems || []).map((i: any) => i?.title || '')].filter(Boolean).join(' '))
+    .join(' ');
+}
+
+// Which product assistant answers this chat: the one whose products the customer's latest messages talk about;
+// otherwise the one already answering; otherwise by the ad, the customer's order and the whole chat. null = the
+// general assistant (it isn't clear yet). Remembers the choice in the chat.
+export async function chatAssistant(
+  settings: BotSettings,
+  opts: { phone: string; ad?: { headline?: string; body?: string } | null; history: { direction: 'in' | 'out'; text: string }[]; dryRun?: boolean },
+): Promise<{ settings: BotSettings; assistant: BotAssistant | null; changed: boolean }> {
+  const list = settings.assistants || [];
+  if (!list.length) return { settings, assistant: null, changed: false };
+  const names = await productNames();
+  const state = opts.dryRun ? ({} as BotChatState) : await getBotState(opts.phone);
+  const current = list.find((a) => a.id === state.assistantId) || null;
+  const lastOut = opts.history.map((h) => h.direction).lastIndexOf('out');
+  const latest = opts.history.slice(lastOut + 1).map((h) => h.text).join('\n');
+  let chosen = pickAssistant(list, names, latest)?.id || current?.id || null;
+  if (!chosen) {
+    const all = [
+      opts.ad?.headline || '',
+      opts.ad?.body || '',
+      await recentOrderProducts(opts.phone).catch(() => ''),
+      ...opts.history.filter((h) => h.direction === 'in' || h.text.startsWith('[Plantilla')).slice(-15).map((h) => h.text),
+    ].join('\n');
+    chosen = pickAssistant(list, names, all)?.id || null;
+  }
+  const assistant = list.find((a) => a.id === chosen) || null;
+  const changed = Boolean(assistant && assistant.id !== current?.id);
+  if (changed && !opts.dryRun) await setBotState(opts.phone, { assistantId: assistant!.id });
+  return { settings: assistantSettings(settings, assistant), assistant, changed };
 }
 
 // History of a stored conversation for runBot.

@@ -18,6 +18,8 @@ export interface CatalogProduct {
   details: string; // benefits, size, colours, guarantee… one per line
   offers: ProductOffer[];
   active: boolean; // the assistant offers it
+  sameAs?: string; // id of the main product this one really is (e.g. "Parlante TikTok" = "Parlante grande", split only to
+  // tell which ad the order came from): the assistant shows only the main one and takes these names as the same thing
   updatedAt: string;
 }
 
@@ -58,8 +60,25 @@ export function cleanProduct(input: any): CatalogProduct | string {
     details: str(input?.details, 2000),
     offers,
     active: input?.active !== false,
+    ...(/^[\w-]{1,80}$/.test(String(input?.sameAs ?? '')) && input.sameAs !== input?.id ? { sameAs: String(input.sameAs) } : {}),
     updatedAt: new Date().toISOString(),
   };
+}
+
+// Groups of the same product: main id → the names it also goes by (its "same as" products), and variant → main.
+// Only one level: a product pointing at a variant counts as pointing at that variant's main product.
+export function productGroups(products: Pick<CatalogProduct, 'id' | 'name' | 'sameAs'>[]): { mainOf: Map<string, string>; aliases: Map<string, string[]> } {
+  const byId = new Map(products.map((p) => [p.id, p]));
+  const mainOf = new Map<string, string>();
+  const aliases = new Map<string, string[]>();
+  for (const p of products) {
+    let main = p.sameAs;
+    if (main && byId.get(main)?.sameAs) main = byId.get(main)!.sameAs;
+    if (!main || main === p.id) continue;
+    mainOf.set(p.id, main);
+    aliases.set(main, [...(aliases.get(main) || []), p.name]);
+  }
+  return { mainOf, aliases };
 }
 
 // Seen by the assistant, the order form and Dropi as if it were a landing (without a page).

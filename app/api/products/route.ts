@@ -37,6 +37,14 @@ export async function PUT(req: NextRequest) {
     const b = await req.json().catch(() => ({}));
     const p = cleanProduct(b.product);
     if (typeof p === 'string') return fail(p, 400);
+    if (p.sameAs) {
+      // "Same product as": must be another product or a landing; pointing at a "same as" product means its main one.
+      const [items, all] = await Promise.all([getProducts(), sellables(100)]);
+      const target = items.find((x) => x.id === p.sameAs);
+      const main = target?.sameAs || p.sameAs;
+      if (main === p.id || !(items.some((x) => x.id === main) || all.some((l) => l.id === main))) delete p.sameAs;
+      else p.sameAs = main;
+    }
     const saved = await saveProduct(p);
     return ok({ product: saved, asLanding: productAsLanding(saved).id });
   } catch (e) {

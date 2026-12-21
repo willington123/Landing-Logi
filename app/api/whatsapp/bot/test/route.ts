@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
 import { cloudEnabled } from '@/lib/server/db';
-import { botConfigured, runBot } from '@/lib/server/bot';
-import { cleanBot } from '@/lib/bot';
+import { botConfigured, chatAssistant, runBot } from '@/lib/server/bot';
+import { assistantSettings, cleanBot } from '@/lib/bot';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -21,8 +21,16 @@ export async function POST(req: NextRequest) {
       .map((h: any) => ({ direction: h?.direction === 'out' ? 'out' : 'in', text: String(h?.text ?? '').slice(0, 2000) }) as const);
     if (!history.length || history[history.length - 1].direction !== 'in') return NextResponse.json({ success: false, error: 'Escribe un mensaje como cliente.' }, { status: 400 });
     const phone = String(body.phone || '').replace(/\D/g, '').slice(0, 15) || '570000000000';
-    const run = await runBot({ settings, phone, customerName: 'Cliente de prueba', history, dryRun: true });
-    return NextResponse.json({ success: true, ...run });
+    // Product assistants: the one the store picked to try, or the one Konnexa would choose for this chat.
+    const want = String(body.assistantId || '');
+    const forced = settings.assistants.find((a) => a.id === want);
+    const pick = forced
+      ? { settings: assistantSettings(settings, forced), assistant: forced }
+      : want === 'general'
+        ? { settings, assistant: null }
+        : await chatAssistant(settings, { phone, history, dryRun: true });
+    const run = await runBot({ settings: pick.settings, phone, customerName: 'Cliente de prueba', history, dryRun: true });
+    return NextResponse.json({ success: true, ...run, assistant: pick.assistant ? { id: pick.assistant.id, label: pick.assistant.label, name: pick.settings.name } : null });
   } catch (e: any) {
     if (e instanceof Anthropic.AuthenticationError) return NextResponse.json({ success: false, error: 'La clave ANTHROPIC_API_KEY no es válida.' }, { status: 502 });
     if (e instanceof Anthropic.RateLimitError) return NextResponse.json({ success: false, error: 'Demasiadas solicitudes a Claude en este momento. Intenta en un minuto.' }, { status: 429 });

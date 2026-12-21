@@ -3,7 +3,8 @@ import { cloudEnabled } from '@/lib/server/db';
 import { botConfigured, getBotSettings, saveBotSettings } from '@/lib/server/bot';
 import { cleanBot } from '@/lib/bot';
 import { followUpStats } from '@/lib/server/followup';
-import { sellables } from '@/lib/server/products';
+import { getProducts, sellables } from '@/lib/server/products';
+import { productGroups } from '@/lib/products';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,8 +15,10 @@ export async function GET() {
   if (!cloudEnabled()) return noDb();
   try {
     // The prices the assistant quotes and charges: the offers of the published landings and WhatsApp products.
+    const { mainOf } = productGroups(await getProducts().catch(() => []));
     const prices = (await sellables(20).catch(() => []))
       .map((l) => ({
+        sameAs: mainOf.get(l.id) || null, // "same product" as another one: shown under that one
         id: l.id,
         name: l.productName || l.title || 'Producto',
         kind: l.kind === 'product' ? 'product' : 'landing',
