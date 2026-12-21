@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { Bot, Check, ChevronDown, Expand, Loader2, MessageCircle, Minimize, X } from 'lucide-react';
+import RetroWindow from '@/components/office/RetroWindow';
 import Sidebar from '@/components/layout/Sidebar';
 import Header from '@/components/layout/Header';
 import StorePicker, { useInboxStores } from '@/components/crm/StorePicker';
@@ -34,7 +35,9 @@ const moodNow = (): OfficeSceneProps['mood'] => {
   const h = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Bogota', hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
   return h >= 19 || h < 6 ? 'night' : h >= 17 ? 'evening' : 'day';
 };
-const MOOD_BG = { day: '#b2e3dd', evening: '#f6c9a4', night: '#1f2a44' };
+const MOOD_BG = { day: '#cbd5e1', evening: '#e8b896', night: '#111827' };
+const PIXEL_KEY = 'kx_office_pixel';
+const HISTORY = 60; // samples kept for the control panel chart (10 min at one every 10 s)
 const DOT: Record<WaitLevel, string> = { ok: 'bg-emerald-500', warn: 'bg-amber-500', late: 'bg-red-500', stale: 'bg-slate-400' };
 
 type Waiting = OfficeData['waiting'][number] & { org: string; store: string; level: WaitLevel };
@@ -51,6 +54,9 @@ export default function OficinaPage() {
   const [personKey, setPersonKey] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null); // waiting key being changed
   const [showStale, setShowStale] = useState(false);
+  const [pixel, setPixel] = useState(true);
+  const [history, setHistory] = useState<{ waiting: number; ai: number }[]>([]);
+  const [ai, setAi] = useState<{ problem: string | null; left: number | null; month: number; planLeft: number | null } | null>(null);
   const seenWaiting = useRef<Set<string> | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const multi = (stores?.length || 0) > 1;
@@ -87,6 +93,31 @@ export default function OficinaPage() {
     const t = setInterval(() => document.visibilityState === 'visible' && load(), POLL_MS);
     return () => clearInterval(t);
   }, [targets, load]);
+
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(PIXEL_KEY) === '0') setPixel(false);
+    } catch {}
+  }, []);
+  const togglePixel = () => {
+    setPixel((v) => {
+      try {
+        localStorage.setItem(PIXEL_KEY, v ? '0' : '1');
+      } catch {}
+      return !v;
+    });
+  };
+  // Claude credit for the control panel (every 3 min).
+  useEffect(() => {
+    const get = () =>
+      fetch('/api/ai-status', { cache: 'no-store' })
+        .then((r) => r.json())
+        .then((d) => d.success && setAi({ problem: d.health?.problem || null, left: d.spend?.left ?? null, month: d.spend?.month || 0, planLeft: d.own ? null : d.plan?.left ?? null }))
+        .catch(() => {});
+    get();
+    const t = setInterval(() => document.visibilityState === 'visible' && get(), 180_000);
+    return () => clearInterval(t);
+  }, []);
 
   useEffect(() => {
     const on = () => setFull(Boolean(document.fullscreenElement));
@@ -144,6 +175,11 @@ export default function OficinaPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view]);
 
+  useEffect(() => {
+    if (view) setHistory((h) => [...h, { waiting: view.waiting.length, ai: view.aiOn ? view.aiTotal : 0 }].slice(-HISTORY));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
+
   // The tab shows how many wait: "(3) Oficina".
   useEffect(() => {
     const n = view?.waiting.length || 0;
@@ -193,6 +229,7 @@ export default function OficinaPage() {
         customers: customers.slice(0, 6),
         extraWaiting: Math.max(0, customers.length - 6),
         mood,
+        pixel,
         onOpenCustomer: openCustomer,
         onOpenPerson: setPersonKey,
         onOpenAi: () => router.push('/automations#asistente'),
@@ -200,6 +237,31 @@ export default function OficinaPage() {
     : null;
   const online = view?.team.filter((p) => p.online).length || 0;
   const person = view?.team.find((p) => p.key === personKey) || null;
+
+  // "Activity" terminal: what each one is doing right now.
+  const activity = useMemo(() => {
+    if (!view) return [];
+    const lines: { who: string; what: string; cls: string }[] = [];
+    for (const p of view.team.filter((x) => x.online))
+      lines.push({ who: p.name.split(/\s+/)[0], what: p.typing ? `escribiendo a ${p.onChat || 'un cliente'}…` : p.onChat ? `en chat con ${p.onChat}…` : p.available ? 'disponible.' : 'no recibe chats nuevos.', cls: 'text-yellow-300' });
+    if (view.aiOn) for (const r of view.robots.slice(0, 3)) lines.push({ who: 'IA', what: `respondiendo a ${r.label}…`, cls: 'text-cyan-300' });
+    if (!view.aiOn) lines.push({ who: 'IA', what: 'apagada.', cls: 'text-slate-400' });
+    for (const w of view.waiting.slice(0, 3)) lines.push({ who: 'Sala', what: `${w.name} espera ${w.since ? ago(w.since, now) : ''}.`, cls: w.level === 'late' ? 'text-red-400' : 'text-amber-300' });
+    return lines.slice(0, 7);
+  }, [view, now]);
+  const chart = (key: 'waiting' | 'ai') => {
+    const max = Math.max(3, ...history.map((h) => Math.max(h.waiting, h.ai)));
+    return history.map((h, i) => `${(i / Math.max(1, HISTORY - 1)) * 200},${58 - (h[key] / max) * 52}`).join(' ');
+  };
+  const aiLine = !ai
+    ? null
+    : ai.problem
+      ? { text: ai.problem === 'no_credit' ? 'SIN CRÉDITO' : 'REVISAR CLAVE', cls: 'text-red-400 animate-pulse' }
+      : ai.planLeft != null
+        ? { text: `${ai.planLeft} RESPUESTAS`, cls: ai.planLeft <= 30 ? 'text-amber-300' : 'text-emerald-400' }
+        : ai.left != null
+          ? { text: `US$${ai.left.toFixed(2)}`, cls: ai.left <= 2 ? 'text-amber-300' : 'text-emerald-400' }
+          : { text: `US$${ai.month.toFixed(2)} ESTE MES`, cls: 'text-emerald-400' };
 
   const waitingRow = (w: Waiting) => {
     const key = `${w.org}|${w.id}`;
@@ -240,6 +302,9 @@ export default function OficinaPage() {
           <div className="flex flex-wrap items-center gap-2">
             {stores && multi && <StorePicker stores={stores} sel={sel} />}
             <p className="text-sm text-slate-500 mr-auto">Tu equipo y la IA trabajando, en vivo. Toca a un cliente que espera para atenderlo.</p>
+            <button onClick={togglePixel} title="Cambiar el estilo de la oficina" className="h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 font-mono">
+              {pixel ? '▦ Pixel' : '◇ Suave'}
+            </button>
             <button onClick={toggleFull} className="h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5">
               {full ? <Minimize className="w-4 h-4" /> : <Expand className="w-4 h-4" />} {full ? 'Salir' : 'Pantalla completa'}
             </button>
@@ -274,52 +339,61 @@ export default function OficinaPage() {
           <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-3">
             <div ref={box} className="relative h-[46vh] sm:h-[58vh] min-h-[300px] xl:h-auto rounded-2xl overflow-hidden border border-slate-200 transition-colors" style={{ background: MOOD_BG[mood] }}>
               {sceneProps ? <OfficeScene {...sceneProps} /> : <div className="absolute inset-0 flex items-center justify-center text-slate-500"><Loader2 className="w-6 h-6 animate-spin" /></div>}
-              <div className="absolute left-3 bottom-3 flex flex-wrap gap-1.5 pointer-events-none text-[11px] font-medium">
-                {[
-                  ['bg-emerald-500', 'Menos de 15 min'],
-                  ['bg-amber-500', '15 min a 1 h'],
-                  ['bg-red-500', 'Más de 1 h'],
-                ].map(([c, t]) => (
-                  <span key={t} className="rounded-full bg-white/90 px-2 py-0.5 text-slate-600 shadow-sm inline-flex items-center gap-1">
-                    <span className={`w-2 h-2 rounded-full ${c}`} /> {t}
-                  </span>
-                ))}
-              </div>
+              {view && (
+                <RetroWindow title="Actividad" className="absolute right-3 top-3 z-30 w-[300px] max-w-[calc(100%-24px)] hidden sm:block">
+                  {activity.map((l, k) => (
+                    <p key={k} className="truncate">
+                      <span className={l.cls}>{l.who}:</span> <span className="text-slate-100">{l.what}</span>
+                    </p>
+                  ))}
+                  {!activity.length && <p className="text-slate-400">Sin movimiento por ahora…</p>}
+                </RetroWindow>
+              )}
+              {view && (
+                <RetroWindow title="Tablero de control" className="absolute left-3 bottom-3 z-30 w-[240px] hidden sm:block">
+                  <svg viewBox="0 0 200 60" className="w-full h-14 border-l border-b border-slate-500">
+                    {history.length < 2 && (
+                      <text x="100" y="34" textAnchor="middle" fill="#64748b" fontSize="11" fontFamily="monospace">
+                        Juntando datos…
+                      </text>
+                    )}
+                    <polyline points={chart('ai')} fill="none" stroke="#22d3ee" strokeWidth="1.5" />
+                    <polyline points={chart('waiting')} fill="none" stroke="#fbbf24" strokeWidth="1.5" />
+                  </svg>
+                  <p className="mt-1">
+                    <span className="text-amber-300">■ Esperando {view.waiting.length}</span> <span className="text-cyan-300">■ IA {view.aiOn ? view.aiTotal : 0}</span>
+                  </p>
+                  <p>
+                    HOY: <span className="text-emerald-400">{view.today.orders} pedidos · {view.today.confirmed} conf.</span>
+                  </p>
+                  {aiLine && (
+                    <p>
+                      SALDO IA: <span className={aiLine.cls}>{aiLine.text}</span>
+                    </p>
+                  )}
+                  <p className="mt-1 text-[10px] text-slate-400">
+                    <span className="text-emerald-400">■</span> &lt;15 min <span className="text-amber-300">■</span> &lt;1 h <span className="text-red-400">■</span> +1 h
+                  </p>
+                </RetroWindow>
+              )}
 
               {/* A team member's card */}
               {person && (
-                <div className="absolute right-3 top-3 w-[260px] max-w-[calc(100%-24px)] bg-white rounded-2xl shadow-lg border border-slate-200 p-4">
-                  <div className="flex items-start gap-3">
-                    <span className="w-10 h-10 rounded-full text-white font-bold flex items-center justify-center shrink-0" style={{ background: person.color }}>
+                <RetroWindow title="Ficha" onClose={() => setPersonKey(null)} className="absolute right-3 bottom-3 z-30 w-[260px] max-w-[calc(100%-24px)]">
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-9 h-9 rounded-sm text-white font-bold flex items-center justify-center shrink-0" style={{ background: person.color }}>
                       {person.name.trim().charAt(0).toUpperCase()}
                     </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-slate-900 truncate">{person.name}</p>
-                      <p className="text-[12px] text-slate-500">{!person.online ? 'Desconectado' : person.typing ? 'Escribiendo…' : person.onChat ? 'En un chat' : 'Conectado'}{person.online && !person.available ? ' · no recibe chats nuevos' : ''}</p>
+                    <div className="min-w-0">
+                      <p className="text-slate-100 font-bold truncate">{person.name}</p>
+                      <p className="text-emerald-400 uppercase">ESTADO: {!person.online ? 'desconectado' : person.typing ? 'escribiendo' : person.onChat ? 'en un chat' : 'conectado'}</p>
                     </div>
-                    <button onClick={() => setPersonKey(null)} aria-label="Cerrar" className="text-slate-400 hover:text-slate-600">
-                      <X className="w-4 h-4" />
-                    </button>
                   </div>
-                  <dl className="mt-3 space-y-1.5 text-[12px]">
-                    {person.onChat && (
-                      <div className="flex justify-between gap-2">
-                        <dt className="text-slate-500">Con</dt>
-                        <dd className="font-medium text-slate-800 truncate">{person.onChat}</dd>
-                      </div>
-                    )}
-                    <div className="flex justify-between gap-2">
-                      <dt className="text-slate-500">Chats asignados (24 h)</dt>
-                      <dd className="font-medium text-slate-800">{person.assigned}</dd>
-                    </div>
-                    {multi && (
-                      <div className="flex justify-between gap-2">
-                        <dt className="text-slate-500">Tiendas</dt>
-                        <dd className="font-medium text-slate-800 truncate">{person.stores.join(', ')}</dd>
-                      </div>
-                    )}
-                  </dl>
-                </div>
+                  {person.online && !person.available && <p className="mt-1.5 text-amber-300">No recibe chats nuevos.</p>}
+                  {person.onChat && <p className="mt-1.5 truncate">CON: <span className="text-slate-100">{person.onChat}</span></p>}
+                  <p className="mt-0.5">CHATS (24 H): <span className="text-slate-100">{person.assigned}</span></p>
+                  {multi && <p className="mt-0.5 truncate">TIENDAS: <span className="text-slate-100">{person.stores.join(', ')}</span></p>}
+                </RetroWindow>
               )}
             </div>
 
