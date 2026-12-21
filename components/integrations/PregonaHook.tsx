@@ -26,9 +26,11 @@ La llave se la enviamos aparte. Sin llave o con otra responde 401.
 
 1) Leer si un pedido está confirmado (antes de despachar)
 GET ${h.ordersUrl}?id_externo=<id_externo>
+  id_externo: el que Konnexa envió al crear la venta (el número del pedido, ej. CA-46950; en ventas
+  antiguas "ord-…"). También sirve el número del pedido, con o sin el prefijo de la página.
   También: ?ids=a,b,c (hasta 100) o sin parámetros (los últimos 200 enviados a Pregona).
 Respuesta:
-  {"ok": true, "pedido": {"id_externo": "ord-…", "id_pregona": "SEC-…", "pedido": "SH-1424",
+  {"ok": true, "pedido": {"id_externo": "CA-46950", "id_pregona": "SEC-…", "pedido": "SH-1424",
    "estado": "CONFIRMADO", "confirmado": true, "confirmado_en": "2026-12-17T19:30:00Z", "cancelado": false,
    "guia": null, "transportadora": null}}
   estado: PENDIENTE | CONFIRMADO | CANCELADO | ENVIADO | ENTREGADO | DEVUELTO
@@ -37,7 +39,7 @@ Respuesta:
 2) Avisarnos el estado del envío (webhook)
 POST ${h.webhookUrl}
 Content-Type: application/json
-  {"id_externo": "ord-…", "guia": "240012345678", "transportadora": "Interrapidísimo",
+  {"id_externo": "CA-46950", "guia": "240012345678", "transportadora": "Interrapidísimo",
    "estado": "Guía generada", "novedad": "", "url_guia": "https://…", "fecha": "2026-12-18 10:00:00"}
   - Enviar cada vez que cambie: guía generada, en tránsito, en reparto, novedad, entregado, devuelto.
   - "novedad": el motivo cuando la hay (dirección errada, cliente ausente…); vacío si no.

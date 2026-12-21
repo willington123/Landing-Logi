@@ -5,7 +5,7 @@ import { findByExterno, notePregonaHook, notePregonaRead, pregonaCaller, pregona
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
 
-// Pregona → Konnexa: is this order confirmed? ?id_externo=ord-… (one), ?ids=a,b,c (up to 100) or nothing (the
+// Pregona → Konnexa: is this order confirmed? ?id_externo=CA-46950 or ord-… (one), ?ids=a,b,c (up to 100) or nothing (the
 // last 200 sent to Pregona). Authorization: Bearer <llave de Konnexa> (or ?k=).
 export async function GET(req: NextRequest, { params }: { params: { orgId: string } }) {
   const who = await pregonaCaller(req, params.orgId);
