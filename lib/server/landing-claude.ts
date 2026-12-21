@@ -76,7 +76,8 @@ export async function writeLandingWithClaude(p: { orgId: string | null; prompt: 
   const images = p.images.map(imageBlock).filter((b): b is Anthropic.Beta.BetaImageBlockParam => Boolean(b));
   if (!images.length) throw new ClaudeLandingError('La foto no está en un formato que Claude pueda leer (JPG, PNG, WEBP o GIF).');
 
-  const client = new Anthropic({ apiKey: key.key, timeout: 200_000, maxRetries: 1 });
+  const health = await import('@/lib/server/ai-health');
+  const client = new Anthropic({ apiKey: key.key, timeout: 200_000, maxRetries: 1, fetch: health.watchedFetch() });
   const schema = toJsonSchema(p.schema);
   // structured = the API enforces the schema. When the schema is too big for that, the same request goes again
   // with the schema written in the prompt and the JSON read from the text.
@@ -122,6 +123,7 @@ export async function writeLandingWithClaude(p: { orgId: string | null; prompt: 
     if (e instanceof Anthropic.APIError) throw new ClaudeLandingError(`Claude respondió con un error (${e.status}): ${e.message}`);
     throw new ClaudeLandingError(`No se pudo hablar con Claude: ${e?.message || e}`);
   }
+  await health.addAiSpend(health.callUsd(message.model, message.usage), p.orgId || undefined).catch(() => {});
   if (message.stop_reason === 'refusal') throw new ClaudeLandingError('Claude no quiso escribir esta landing.');
   if (message.stop_reason === 'max_tokens') throw new ClaudeLandingError('La respuesta de Claude quedó incompleta.');
   const text = message.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
