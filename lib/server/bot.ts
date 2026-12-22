@@ -18,7 +18,7 @@ import { hasAnyMedia, photoName, photosToSend, type ProductMedia } from '@/lib/p
 import { getAgenda } from '@/lib/server/agenda';
 import { AGENDA_TOOLS, AGENDA_TOOL_NAMES, agendaPrompt, runAgendaTool } from '@/lib/server/bot-agenda';
 import { addConversationTags, getConversationTags, getTags } from '@/lib/server/crm-store';
-import { isOrderTag, type CrmTag } from '@/lib/crm';
+import { isOrderTag, waitsForReply, type CrmTag } from '@/lib/crm';
 
 // The store picks the model in Automatizaciones (Sonnet by default).
 const MODEL_IDS: Record<BotModel, string> = { quality: 'claude-opus-5-5', balanced: 'claude-sonnet-5-5', economy: 'claude-haiku-5-5' };
@@ -89,31 +89,69 @@ export async function personAnswered(conversationId: string) {
   if (s.paused && (s.reason === 'handoff' || s.reason === 'limit')) await setBotState(conversationId, { reason: 'human', note: undefined, pausedAt: new Date().toISOString() });
 }
 
-// Chats still marked "needs help" although a person already wrote in them after the handover (older data, or a
-// reply sent before personAnswered existed): marked as attended, saved, and returned with the fix.
+// "Actualizar datos" on a confirmation asks for a person (lib/server/wa-actions.ts). Konnexa may make the change by
+// itself with what the customer writes (lib/server/order-changes.ts): then the notice says what is left, or closes.
+export const changeAsked = (orderNumber: string) => `Quiere cambiar datos del pedido ${orderNumber}`;
+const changeMade = (orderNumber: string, elsewhere: string) => `Ya cambió los datos del pedido ${orderNumber} en Konnexa. Falta cambiarlos en ${elsewhere}`;
+const isChangeNote = (s: BotChatState, orderNumber = '') => /^(Quiere cambiar datos|Ya cambió los datos) del pedido /.test(s.note || '') && ` ${s.note} `.replace(/[.]/g, ' ').includes(orderNumber ? ` ${orderNumber} ` : '');
+
+// The order was corrected and the customer told. elsewhere: where a person still has to repeat the change ('' = nowhere).
+export async function changeApplied(conversationId: string, orderNumber: string, elsewhere: string) {
+  const s = await getBotState(conversationId);
+  if (!s.paused || s.reason !== 'handoff' || !isChangeNote(s, orderNumber)) return;
+  await setBotState(conversationId, elsewhere ? { note: changeMade(orderNumber, elsewhere) } : { paused: false, pausedAt: undefined, reason: undefined, note: undefined });
+}
+
+// Of the chats waiting because of a change of data: those whose order was corrected and already left, so there is
+// nothing left to change. open = the customer wrote something else that still needs an answer.
+async function changesFinished(ids: string[], all: Record<string, BotChatState>): Promise<{ id: string; open: boolean }[]> {
+  const { data: chats } = await (await db()).from('wa_conversations').select('id, order_id, last_message, last_message_at, last_inbound_at').in('id', ids);
+  const orderIds = Array.from(new Set((chats || []).map((c) => c.order_id).filter(Boolean)));
+  if (!orderIds.length) return [];
+  const { data: orders } = await (await db()).from('orders').select('id, status, data').in('id', orderIds);
+  const byId = new Map((orders || []).map((o) => [o.id, o]));
+  return (chats || [])
+    .filter((c) => {
+      const o = byId.get(c.order_id);
+      const at = Date.parse(o?.data?.correctedAt || '');
+      const left = o && (['shipped', 'delivered', 'returned', 'cancelled', 'duplicate'].includes(o.status) || o.data?.trackingNumber);
+      return left && isChangeNote(all[c.id], o.data?.orderNumber || '') && at >= Date.parse(all[c.id].pausedAt!);
+    })
+    .map((c) => ({ id: c.id, open: waitsForReply(c) }));
+}
+
+// Chats still marked "needs help" that no longer do: a person already wrote in them after the handover (older data,
+// or a reply sent before personAnswered existed), or the change of data they waited for is done and the order left.
+// Saved, and returned with the fix.
 export async function getBotStatesSettled(): Promise<Record<string, BotChatState>> {
   const all = await getBotStates();
   const waiting = Object.keys(all).filter((id) => all[id].paused && (all[id].reason === 'handoff' || all[id].reason === 'limit') && all[id].pausedAt);
   if (!waiting.length) return all;
-  const { data, error } = await (await db())
-    .from('wa_messages')
-    .select('conversation_id, created_at')
-    .eq('direction', 'out')
-    .neq('status', 'failed')
-    .not('payload->by', 'is', null)
-    .in('conversation_id', waiting)
-    .order('created_at', { ascending: false })
-    .limit(1000);
+  const changes = waiting.filter((id) => all[id].reason === 'handoff' && isChangeNote(all[id]));
+  const [{ data, error }, finished] = await Promise.all([
+    (await db())
+      .from('wa_messages')
+      .select('conversation_id, created_at')
+      .eq('direction', 'out')
+      .neq('status', 'failed')
+      .not('payload->by', 'is', null)
+      .in('conversation_id', waiting)
+      .order('created_at', { ascending: false })
+      .limit(1000),
+    changes.length ? changesFinished(changes, all).catch(() => []) : [],
+  ]);
   if (error) return all;
   const lastByPerson: Record<string, string> = {};
   for (const r of data || []) if (!lastByPerson[r.conversation_id]) lastByPerson[r.conversation_id] = r.created_at;
-  const answered = waiting.filter((id) => lastByPerson[id] && Date.parse(lastByPerson[id]) > Date.parse(all[id].pausedAt!));
-  if (!answered.length) return all;
+  const settled: Record<string, Partial<BotChatState>> = {};
+  for (const f of finished) settled[f.id] = f.open ? { reason: 'human', note: undefined } : { paused: false, pausedAt: undefined, reason: undefined, note: undefined };
+  for (const id of waiting) if (lastByPerson[id] && Date.parse(lastByPerson[id]) > Date.parse(all[id].pausedAt!)) settled[id] = { reason: 'human', note: undefined, pausedAt: lastByPerson[id] };
+  if (!Object.keys(settled).length) return all;
   // Re-read right before writing so a change made meanwhile isn't lost.
   const fresh = await getBotStates();
-  for (const id of answered) {
+  for (const id of Object.keys(settled)) {
     const s = fresh[id];
-    if (s?.paused && (s.reason === 'handoff' || s.reason === 'limit') && s.pausedAt === all[id].pausedAt) fresh[id] = { ...s, reason: 'human', note: undefined, pausedAt: lastByPerson[id] };
+    if (s?.paused && (s.reason === 'handoff' || s.reason === 'limit') && s.pausedAt === all[id].pausedAt) fresh[id] = { ...s, ...settled[id] };
   }
   await writeSetting('wa_bot_state', fresh);
   return fresh;

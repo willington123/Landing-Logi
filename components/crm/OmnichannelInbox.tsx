@@ -142,6 +142,8 @@ const ms = (iso?: string | null) => (iso ? new Date(iso).getTime() : NaN);
 const isUnanswered = (c: Conversation) => waitsForReply(c);
 // The AI handed it to a person (or hit its daily limit) and nobody has taken it.
 const needsHelp = (c: Conversation) => Boolean(c.bot?.paused && (c.bot.reason === 'handoff' || c.bot.reason === 'limit'));
+// It waits because the customer asked to change the order's data (not because the AI gave up).
+const isDataChange = (c: Conversation) => /^(Quiere cambiar datos|Ya cambió los datos) del pedido /.test(c.bot?.note || '');
 // The AI answered last, the customer has been quiet 2 h, no order, and there's still time inside the 24 h window.
 const isRetake = (c: Conversation, now: number) => {
   if (c.order || c.bot?.paused || !c.last_inbound_at || !c.last_message_at || c.last_message_at <= c.last_inbound_at) return false;
@@ -450,7 +452,7 @@ function reasonText(c: Conversation) {
 }
 
 // "Qué hacer" for the open chat.
-function Guide({ c, now, botOn, botName, busy, onBot, onDone }: { c: Conversation; now: number; botOn: boolean; botName: string; busy: boolean; onBot: (pause: boolean) => void; onDone: (done: boolean) => void }) {
+function Guide({ c, now, botOn, botName, busy, onBot, onDone, onSolved }: { c: Conversation; now: number; botOn: boolean; botName: string; busy: boolean; onBot: (pause: boolean) => void; onSolved: () => void; onDone: (done: boolean) => void }) {
   const left = windowLeft(c.last_inbound_at, now);
   let tone = 'bg-slate-50 border-slate-200 text-slate-700';
   let title = 'Nada pendiente';
@@ -460,8 +462,8 @@ function Guide({ c, now, botOn, botName, busy, onBot, onDone }: { c: Conversatio
     tone = 'bg-amber-50 border-amber-200 text-amber-900';
     title = 'Necesita tu ayuda';
     steps = [
-      c.bot?.reason === 'limit' ? 'La IA llegó a su límite de respuestas del día con este cliente.' : `La IA pidió una persona: ${c.bot?.note || 'no supo seguir sola'}.`,
-      isUnanswered(c) && c.last_inbound_at ? `El cliente lleva ${ago(c.last_inbound_at, now)} esperando. Respóndele tú.` : 'Revisa la conversación y responde tú.',
+      c.bot?.reason === 'limit' ? 'La IA llegó a su límite de respuestas del día con este cliente.' : isDataChange(c) ? `${(c.bot?.note || '').replace(/\.+$/, '')}.` : `La IA pidió una persona: ${(c.bot?.note || 'no supo seguir sola').replace(/\.+$/, '')}.`,
+      isUnanswered(c) && c.last_inbound_at ? `El cliente lleva ${ago(c.last_inbound_at, now)} esperando. Respóndele tú.` : 'Revisa la conversación y responde tú. Si ya está resuelto, toca «Ya está resuelto».',
       botOn ? `Cuando quede resuelto, devuélvelo a ${botName}.` : '',
     ];
   } else if (isRetake(c, now)) {
@@ -493,6 +495,11 @@ function Guide({ c, now, botOn, botName, busy, onBot, onDone }: { c: Conversatio
         ))}
         {left > 0 && left < 2 * 3600000 && <li>• Quedan menos de 2 horas para responder gratis por WhatsApp.</li>}
       </ul>
+      {needsHelp(c) && (
+        <button onClick={onSolved} disabled={busy} className="mt-3 mr-2 h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 disabled:opacity-50">
+          <CheckCheck className="w-3.5 h-3.5" /> Ya está resuelto
+        </button>
+      )}
       {waiting && (
         <button onClick={() => onDone(true)} disabled={busy} className="mt-3 mr-2 h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 bg-white border border-red-200 text-red-800 hover:bg-red-100 disabled:opacity-50">
           <CheckCheck className="w-3.5 h-3.5" /> No necesita respuesta
@@ -1056,6 +1063,15 @@ export default function OmnichannelInbox() {
     }
   };
 
+  // "Ya está resuelto": the chat leaves "Necesitan tu ayuda" without writing in it. With the AI on it stays paused
+  // (there is a button to hand the chat back); a customer's last message no longer counts as waiting.
+  const markSolved = async () => {
+    if (!active) return;
+    const waits = isUnanswered(active);
+    await setBotPaused(Boolean(botInfo?.enabled));
+    if (waits) await markDone(true);
+  };
+
   const assign = async (agentId: string | null) => {
     if (!active) return;
     const d = await crmApi<{ assignee: string | null }>(`/api/whatsapp/conversations/${active.id}/assign`, { method: 'PUT', body: JSON.stringify({ agentId }) });
@@ -1219,7 +1235,7 @@ export default function OmnichannelInbox() {
       tab={panelTab}
       onTab={setPanelTab}
       editCustomer={editCustomer}
-      guide={<Guide c={active} now={now} botOn={Boolean(botInfo?.enabled)} botName={botInfo?.name || 'La IA'} busy={botBusy} onBot={setBotPaused} onDone={markDone} />}
+      guide={<Guide c={active} now={now} botOn={Boolean(botInfo?.enabled)} botName={botInfo?.name || 'La IA'} busy={botBusy} onBot={setBotPaused} onDone={markDone} onSolved={() => markSolved().catch((e) => setSendError(e.message))} />}
     />
   );
 
