@@ -125,7 +125,7 @@ export default function OrdersBoard({
         </div>
       )}
 
-      <div className="flex gap-3 overflow-x-auto pb-3 -mx-4 px-4 sm:mx-0 sm:px-0 snap-x snap-mandatory sm:snap-none">
+      <div className="flex gap-3 overflow-x-auto pb-3 -mx-4 px-4 scroll-px-4 sm:mx-0 sm:px-0 sm:scroll-px-0 snap-x snap-mandatory sm:snap-none">
         {columns.map((c) => {
           const shown = c.list.slice(0, more[c.id] || PAGE);
           return (
