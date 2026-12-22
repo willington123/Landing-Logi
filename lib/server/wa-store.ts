@@ -187,7 +187,11 @@ const STATUS_RANK: Record<string, number> = { sent: 1, delivered: 2, read: 3, fa
 // Applies a sent/delivered/read/failed update. Never moves a status backwards.
 export async function applyStatus(s: StatusUpdate) {
   const { data: row } = await (await db()).from('wa_messages').select('id, status, type, direction, conversation_id, payload').eq('wa_message_id', s.waMessageId).maybeSingle();
-  if (!row) return;
+  if (!row) {
+    // The daily summary isn't kept in Mensajes: a delivery that fails later is told in its settings.
+    if (s.status === 'failed') await (await import('@/lib/server/daily-summary')).noteSummaryFailed(s.waMessageId, s.error || null);
+    return;
+  }
   if ((STATUS_RANK[s.status] || 0) <= (STATUS_RANK[row.status as string] || 0)) return;
   // A voice note WhatsApp couldn't process: sent once more as an MP3 audio, in the same message of the chat.
   if (s.status === 'failed' && (await resendAudioAsMp3(row).catch((e) => (console.error('Nota de voz como MP3', e), false)))) return;

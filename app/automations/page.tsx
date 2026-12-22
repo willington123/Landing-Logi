@@ -5,6 +5,7 @@ import Sidebar from '@/components/layout/Sidebar';
 import Header from '@/components/layout/Header';
 import LandingWizardModal from '@/components/landings/LandingWizardModal';
 import AutomationsOverview from '@/components/automations/AutomationsOverview';
+import DailySummary from '@/components/automations/DailySummary';
 import MyFlows from '@/components/automations/MyFlows';
 import SocialComments from '@/components/automations/SocialComments';
 import WhatsAppAutoReplies from '@/components/automations/WhatsAppAutoReplies';
@@ -26,6 +27,7 @@ export default function AutomationsPage() {
           <SocialComments />
           <WhatsAppBot />
           <WhatsAppAutoReplies />
+          <DailySummary />
         </main>
       </div>
 

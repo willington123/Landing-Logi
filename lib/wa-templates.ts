@@ -71,6 +71,18 @@ export const NOVELTY_PRESET = {
   buttons: [] as string[],
 };
 
+// The store's day, for the owner (lib/daily-summary.ts fills it). The same text goes as a normal message when the
+// owner wrote to the store's number in the last 24 hours.
+export const SUMMARY_PRESET = {
+  name: 'resumen_diario',
+  language: 'es',
+  category: 'UTILITY' as const,
+  body: 'Resumen de la tienda {{1}} del {{2}}.\n\nPedidos recibidos: {{3}}\nConfirmados: {{4}}\nCancelados o anulados: {{5}}\n\nPendiente en este momento:\nPor confirmar: {{6}}\nPor despachar: {{7}}\nCon novedad de entrega: {{8}}\n\nRecibes este informe porque lo activaste en la configuración de tu tienda.',
+  examples: ['Mi Tienda', 'martes 4 de noviembre', '35 por $4.200.000', '20 por $2.400.000 (74% de confirmación)', '7', '8', '20', '2'],
+  buttons: [] as string[],
+};
+export const summaryText = (vars: string[]) => SUMMARY_PRESET.body.replace(/\{\{(\d)\}\}/g, (_, i) => vars[Number(i) - 1] ?? '');
+
 export interface NoveltyFields {
   summary: string; // "es para recoger en la oficina"
   name: string;
