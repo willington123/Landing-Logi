@@ -2,6 +2,7 @@
 
 // WhatsApp automatic replies: answers by keyword and an out-of-hours message (stored in Supabase, sent by the webhook).
 import React, { useEffect, useState } from 'react';
+import { ManagerFields, ManagersNote } from '@/components/account/ManagersOnly';
 import { Bot, CheckCircle2, Clock, Loader2, MoonStar, Plus, Trash2 } from 'lucide-react';
 import { TIMEZONES, type AutoSettings } from '@/lib/crm';
 import { isCloud } from '@/lib/cloud';
@@ -107,7 +108,8 @@ export default function WhatsAppAutoReplies() {
       {!cfg && !error && <Loader2 className="w-5 h-5 animate-spin text-slate-300" />}
 
       {cfg && away && (
-        <>
+        <ManagerFields className="space-y-5">
+          <ManagersNote />
           {/* Out of hours */}
           <div className="rounded-2xl border border-slate-200 p-4 space-y-3">
             <div className="flex items-center gap-3">
@@ -211,7 +213,7 @@ export default function WhatsAppAutoReplies() {
             </button>
             {msg && <p className={`text-sm ${msg.ok ? 'text-emerald-700' : 'text-red-600'}`}>{msg.text}</p>}
           </div>
-        </>
+        </ManagerFields>
       )}
     </section>
   );

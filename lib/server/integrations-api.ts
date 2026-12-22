@@ -9,11 +9,11 @@ export class Forbidden extends Error {
   status = 403;
 }
 
-// Connecting or removing keys: owners and admins.
-export async function requireManager() {
+// What only owners and admins do: connections, store settings, the assistant and deleting orders or landings.
+export async function requireManager(what = 'cambiar las conexiones') {
   const orgId = await currentOrgId();
   const role = await currentRole();
-  if (role !== 'owner' && role !== 'admin') throw new Forbidden('Solo el dueño o un administrador pueden cambiar las conexiones.');
+  if (role !== 'owner' && role !== 'admin') throw new Forbidden(`Solo el dueño o un administrador pueden ${what}.`);
   return orgId;
 }
 

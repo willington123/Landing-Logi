@@ -6,6 +6,7 @@ import Sidebar from '@/components/layout/Sidebar';
 import Header from '@/components/layout/Header';
 import LandingWizardModal from '@/components/landings/LandingWizardModal';
 import { logiStore } from '@/lib/store';
+import { useManager } from '@/components/account/ManagersOnly';
 import { CLOUD_SYNC_EVENT, deleteLandingCloud } from '@/lib/cloud';
 import { LandingPageConfig } from '@/lib/types';
 import { landingLink, storeDomain } from '@/components/account/DomainsCard';
@@ -52,10 +53,16 @@ export default function LandingsPage() {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const handleDelete = (id: string) => {
+  const { can } = useManager();
+  const handleDelete = async (id: string) => {
     if (confirm('¿Estás seguro de que deseas eliminar esta landing page?')) {
+      try {
+        await deleteLandingCloud(id);
+      } catch (e: any) {
+        alert(`No se eliminó la landing. ${e?.message || ''}`);
+        return;
+      }
       logiStore.deleteLanding(id);
-      deleteLandingCloud(id);
       refreshData();
     }
   };
@@ -177,14 +184,16 @@ export default function LandingsPage() {
                         >
                           {copiedId === landing.id ? <CheckCircle className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
                         </button>
-                        <button
-                          onClick={() => handleDelete(landing.id)}
-                          title="Eliminar"
-                          aria-label="Eliminar"
-                          className="w-9 h-9 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        {can() && (
+                          <button
+                            onClick={() => handleDelete(landing.id)}
+                            title="Eliminar"
+                            aria-label="Eliminar"
+                            className="w-9 h-9 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>

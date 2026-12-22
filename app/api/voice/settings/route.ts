@@ -3,6 +3,7 @@ import { cloudEnabled } from '@/lib/server/db';
 import { publicBaseUrl, vapiStatus } from '@/lib/server/vapi';
 import { getVoiceConfig, saveVoiceConfig } from '@/lib/server/voice-store';
 import { DEFAULT_VOICE_CONFIG, sanitizeVoiceConfig } from '@/lib/voice-config';
+import { requireManager } from '@/lib/server/integrations-api';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +21,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   if (!cloudEnabled()) return NextResponse.json({ success: false, error: 'La base de datos no está configurada.' }, { status: 503 });
   try {
+    await requireManager('cambiar las llamadas con IA');
     const config = sanitizeVoiceConfig(await req.json().catch(() => ({})));
     await saveVoiceConfig(config);
     return NextResponse.json({ success: true, config });

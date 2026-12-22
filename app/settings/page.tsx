@@ -5,6 +5,7 @@ import React, { useEffect, useState } from 'react';
 import { logiStore } from '@/lib/store';
 import { pushSettings, CLOUD_SYNC_EVENT } from '@/lib/cloud';
 import Sidebar from '@/components/layout/Sidebar';
+import { ManagerFields, ManagersNote } from '@/components/account/ManagersOnly';
 import Header from '@/components/layout/Header';
 import LandingWizardModal from '@/components/landings/LandingWizardModal';
 import TeamSettings from '@/components/account/TeamSettings';
@@ -52,7 +53,8 @@ export default function SettingsPage() {
     return () => window.removeEventListener(CLOUD_SYNC_EVENT, load);
   }, []);
 
-  const handleSave = (e: React.FormEvent) => {
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const next = {
       storeName: storeName.trim(),
@@ -62,8 +64,14 @@ export default function SettingsPage() {
       guaranteeDays: Number(defaultGuaranteeDays) || 30,
       metaPixelId: metaPixelId.trim(),
     };
+    setSaveError(null);
+    try {
+      await pushSettings(next);
+    } catch (err: any) {
+      setSaveError(err?.message || 'No se pudo guardar.');
+      return;
+    }
     logiStore.saveStoreSettings(next);
-    pushSettings(next);
     // The store name is also the account's name (shown in the menu and invitations).
     if (next.storeName) fetch('/api/account', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: next.storeName }) }).catch(() => {});
     setSavedSuccess(true);
@@ -89,7 +97,9 @@ export default function SettingsPage() {
             <p className="text-xs text-slate-500">Barberías, consultorios, spas, estética… Activa la Agenda: el asistente agenda por WhatsApp y Konnexa envía los recordatorios. →</p>
           </Link>
 
+          <ManagersNote />
           <form onSubmit={handleSave} className="space-y-6">
+            <ManagerFields className="space-y-6">
             {/* General Info */}
             <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
               <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
@@ -190,6 +200,8 @@ export default function SettingsPage() {
               </div>
             </div>
 
+            </ManagerFields>
+
             {/* Notices on this phone/computer */}
             <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-3">
               <div className="border-b border-slate-100 pb-3">
@@ -201,6 +213,7 @@ export default function SettingsPage() {
               </div>
             </div>
 
+            <ManagerFields className="space-y-6">
             {/* Meta Pixel */}
             <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
               <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
@@ -237,7 +250,7 @@ export default function SettingsPage() {
                   ¡Configuración guardada correctamente!
                 </span>
               ) : (
-                <div></div>
+                <span className="text-xs text-red-600">{saveError}</span>
               )}
 
               <button
@@ -248,6 +261,7 @@ export default function SettingsPage() {
                 <span>Guardar Ajustes</span>
               </button>
             </div>
+            </ManagerFields>
           </form>
           <DomainsCard />
           <TeamSettings />
