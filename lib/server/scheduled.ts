@@ -5,6 +5,7 @@ import { timingSafeEqual } from 'crypto';
 import { cloudEnabled, db } from '@/lib/server/db';
 import { processCallQueue } from '@/lib/server/voice-actions';
 import { processWaFallback } from '@/lib/server/wa-actions';
+import { processDailySummary } from '@/lib/server/daily-summary';
 import { processFollowUps } from '@/lib/server/followup';
 import { processAppointmentReminders, processComeBack } from '@/lib/server/agenda-reminders';
 import { integrationsOrg, runWithOrg } from '@/lib/server/tenant';
@@ -99,6 +100,8 @@ async function runScheduledForOrg(origin: string | undefined, source: RunSource,
     processAppointmentReminders(new Date(), deadline).catch((e) => ({ sent: 0, failed: 0, error: String(e?.message || e) })),
     processComeBack(new Date(), deadline).catch((e) => ({ sent: 0, failed: 0, error: String(e?.message || e) })),
   ]);
+  // The owner's summary of the day.
+  await processDailySummary().catch((e) => console.error('Resumen diario:', e));
   // The store's own flows: waits that ended and chats that went quiet.
   await processFlows(new Date(), deadline).catch((e) => console.error('Flujos:', e));
   // Shopify abandoned carts whose wait ended.

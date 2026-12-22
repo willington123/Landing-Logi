@@ -11,6 +11,7 @@ import { getConversionSettings } from '@/lib/server/conversions';
 import { capiConfig } from '@/lib/server/integrations';
 import { getAgenda } from '@/lib/server/agenda';
 import { getSchedulerInfo } from '@/lib/server/scheduled';
+import { getDaily, getDailyState } from '@/lib/server/daily-summary';
 import { getSocialSettings, getSocialStats } from '@/lib/server/social';
 import { currentOrgId } from '@/lib/server/tenant';
 import { storedIntegrations } from '@/lib/server/integrations';
@@ -137,6 +138,9 @@ export async function GET() {
       href: '#asistente',
     };
 
+    const [daily, dailyState] = await Promise.all([getDaily().catch(() => null), getDailyState().catch(() => null)]);
+    const dailyError = dailyState?.last?.results.find((r) => !r.ok)?.error;
+
     if (appointments && agenda) {
       const rem = agenda.reminder24h || agenda.reminder2h;
       const when = [agenda.reminder24h ? '24 h' : '', agenda.reminder2h ? '2 h' : ''].filter(Boolean).join(' y ');
@@ -198,11 +202,19 @@ export async function GET() {
           href: '/integrations',
         },
         socialItem,
+        {
+          id: 'daily',
+          when: 'Termina el día',
+          does: 'Te manda a tu WhatsApp el resumen de pedidos, ventas y pendientes',
+          state: daily?.enabled ? (connected && !dailyError ? 'on' : 'warn') : 'off',
+          detail: daily?.enabled ? (!connected ? noWa : dailyError ? `El último no salió: ${dailyError}` : `Todos los días a las ${daily.time}.`) : 'Apagado.',
+          href: '#resumen',
+        },
       );
     }
 
     // Reminders, follow-ups, call retries and the confirmation fallback need the 5-minute check.
-    const needsCheck = items.some((i) => i.state === 'on' && ['reminders', 'comeback', 'followup', 'call'].includes(i.id)) || (waSet.mode === 'customer_first' && waSet.fallbackMinutes > 0);
+    const needsCheck = items.some((i) => i.state === 'on' && ['reminders', 'comeback', 'followup', 'call', 'daily'].includes(i.id)) || (waSet.mode === 'customer_first' && waSet.fallbackMinutes > 0);
     // Only the scheduled task counts (opening the panel also runs the checks, but nobody is there at night).
     const last = (sched as any).lastCronAt as string | undefined;
     const checkOk = Boolean(last && Date.now() - new Date(last).getTime() < 15 * 60000);
