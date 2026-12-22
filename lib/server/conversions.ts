@@ -3,10 +3,12 @@
 // - WhatsApp orders from click-to-WhatsApp ads: Conversions API for Business Messaging (ctwa_clid + the WABA's dataset).
 import { db, patchOrderData, getLandingById } from '@/lib/server/db';
 import { getConversationAds } from '@/lib/server/crm-store';
-import { capiConfig, tiktokConfig, waConfig } from '@/lib/server/integrations';
+import { capiConfig, waConfig } from '@/lib/server/integrations';
+import { serverPixels, type ServerPixel } from '@/lib/server/pixels';
+import { FORM_EVENT, pixelKey, type PixelEvent, type PixelPlatform } from '@/lib/pixels';
 import { sendTiktokEvent, type TiktokClient } from '@/lib/server/tiktok-events';
 import { GRAPH_VERSION, sendCapiPurchase } from '@/lib/server/meta-capi';
-import type { OrderItem } from '@/lib/types';
+import type { LandingPageConfig, OrderItem } from '@/lib/types';
 
 export type SaleEvent = 'submit' | 'confirmed' | 'delivered';
 export interface ConversionSettings {
@@ -19,7 +21,7 @@ export interface ConversionLogItem {
   at: string;
   orderNumber: string;
   channel: 'landing' | 'whatsapp' | 'tiktok';
-  event: 'Purchase' | 'Lead';
+  event: 'Purchase';
   value: number;
   ok: boolean;
   error?: string;
@@ -73,17 +75,11 @@ async function addLog(item: ConversionLogItem) {
   await writeSetting('conversions_log', { items: [item, ...items].slice(0, 20) }).catch(() => {});
 }
 
-// Which event the landing form sends (browser pixel + server, same event_id).
-// With the Conversions API on and "confirmed"/"delivered", the form is a Lead and the Purchase comes later.
-export async function submitEvent(): Promise<'Purchase' | 'Lead'> {
-  if (!(await capiConfig())) return 'Purchase';
-  return (await getConversionSettings()).saleEvent === 'submit' ? 'Purchase' : 'Lead';
-}
-
-// Same rule for the TikTok pixel, on its own Events API connection.
-export async function tiktokSubmitEvent(): Promise<'Purchase' | 'Lead'> {
-  if (!(await tiktokConfig())) return 'Purchase';
-  return (await getConversionSettings()).saleEvent === 'submit' ? 'Purchase' : 'Lead';
+// Which event each pixel gets when the order form is sent (browser + server, same event_id). With its token and
+// "confirmed"/"delivered", the form is a lead and the Purchase comes later; without a token only the browser tells, so it is the Purchase.
+export async function formEvents(pixels: ServerPixel[]): Promise<PixelEvent[]> {
+  const later = pixels.some((p) => p.token) && (await getConversionSettings()).saleEvent !== 'submit';
+  return pixels.map((p) => ({ platform: p.platform, pixelId: p.pixelId, event: later && p.token ? FORM_EVENT[p.platform] : 'Purchase' }));
 }
 
 const isChatOrder = (o: OrderItem) => o.source === 'whatsapp_bot' || o.adChannel === 'whatsapp';
@@ -99,6 +95,7 @@ export async function reportSale(order: OrderItem): Promise<void> {
 
   let result: { ok: boolean; error?: string } | null = null;
   let channel: 'landing' | 'whatsapp' = 'landing';
+  let sentTo: string[] | undefined;
   if (isChatOrder(order)) {
     channel = 'whatsapp';
     if (!s.whatsapp) return;
@@ -110,10 +107,12 @@ export async function reportSale(order: OrderItem): Promise<void> {
     // "submit": the Purchase already went out with the form.
     if (s.saleEvent === 'submit') return;
     const landing = order.landingPageId ? await getLandingById(order.landingPageId).catch(() => null) : null;
-    if (!landing?.metaPixelId || !(await capiConfig())) return;
+    if (!landing) return;
     const client = ((order as any).capiClient || {}) as CapiClient;
-    result = await sendCapiPurchase({
-      pixelId: landing.metaPixelId,
+    const { pixels, done } = await salePixels(order, landing, 'meta', (order as any).capiSale);
+    if (!pixels.length) return;
+    const each = await Promise.all(pixels.map((pixel) => sendCapiPurchase({
+      pixel,
       eventId: `${order.id}-sale`,
       eventSourceUrl: client.url,
       value: Number(order.totalAmount) || 0,
@@ -124,22 +123,44 @@ export async function reportSale(order: OrderItem): Promise<void> {
       customer: { name: order.customerName, phone: order.phone, city: order.city, region: order.department, country: landing.country },
       client: { ip: client.ip, userAgent: client.userAgent, fbp: client.fbp, fbc: client.fbc },
       externalId: String(order.phone || '').replace(/\D/g, ''),
-    });
+    })));
+    ({ result, sent: sentTo } = summary(pixels, each, done));
   }
   const at = new Date().toISOString();
-  await patchOrderData(order.id, { capiSale: { ok: result.ok, error: result.error || null, at, channel } }).catch(() => {});
+  await patchOrderData(order.id, { capiSale: { ok: result.ok, error: result.error || null, at, channel, ...(sentTo ? { sent: sentTo } : {}) } }).catch(() => {});
   await addLog({ at, orderNumber: order.orderNumber, channel, event: 'Purchase', value: Number(order.totalAmount) || 0, ok: result.ok, error: result.error });
 }
 
-// TikTok: Purchase on the landing's TikTok pixel when the order counts as a sale (once per order).
+// The landing's pixels that still have to hear about this sale: with a token, not told before, and not already told
+// "Purchase" by the form (pixelEvents is what the form sent; a pixel added after the order isn't in it).
+async function salePixels(order: OrderItem, landing: LandingPageConfig, platform: PixelPlatform, before?: { sent?: string[] }) {
+  const done = before?.sent || [];
+  const form = (order as any).pixelEvents as PixelEvent[] | undefined;
+  const pixels = (await serverPixels(landing)).filter(
+    (p) => p.platform === platform && p.token && !done.includes(p.pixelId) && (!form || form.some((f) => pixelKey(f) === pixelKey(p) && f.event !== 'Purchase')),
+  );
+  return { pixels, done };
+}
+
+export function summary(pixels: ServerPixel[], each: { ok: boolean; error?: string }[], done: string[] = []) {
+  const bad = pixels.map((p, i) => ({ p, r: each[i] })).filter((x) => !x.r.ok);
+  return {
+    result: { ok: !bad.length, error: bad.map((x) => `Píxel ${x.p.pixelId}: ${x.r.error}`).join(' · ') || undefined },
+    sent: [...done, ...pixels.filter((_, i) => each[i].ok).map((p) => p.pixelId)],
+  };
+}
+
+// TikTok: Purchase on the landing's TikTok pixels when the order counts as a sale (once per order).
 async function reportTiktokSale(order: OrderItem, s: ConversionSettings): Promise<void> {
   if ((order as any).tiktokSale?.ok || s.saleEvent === 'submit' || isChatOrder(order)) return;
   const landing = order.landingPageId ? await getLandingById(order.landingPageId).catch(() => null) : null;
-  if (!landing?.tiktokPixelId || !(await tiktokConfig())) return;
+  if (!landing) return;
+  const { pixels, done } = await salePixels(order, landing, 'tiktok', (order as any).tiktokSale);
+  if (!pixels.length) return;
   const client = ((order as any).tiktokClient || {}) as TiktokClient;
-  const result = await sendTiktokEvent({
+  const each = await Promise.all(pixels.map((pixel) => sendTiktokEvent({
     event: 'Purchase',
-    pixelId: landing.tiktokPixelId,
+    pixel,
     eventId: `${order.id}-sale`,
     value: Number(order.totalAmount) || 0,
     currency: landing.currency || 'COP',
@@ -149,9 +170,10 @@ async function reportTiktokSale(order: OrderItem, s: ConversionSettings): Promis
     phone: order.phone,
     country: landing.country,
     client,
-  });
+  })));
+  const { result, sent } = summary(pixels, each, done);
   const at = new Date().toISOString();
-  await patchOrderData(order.id, { tiktokSale: { ok: result.ok, error: result.error || null, at } }).catch(() => {});
+  await patchOrderData(order.id, { tiktokSale: { ok: result.ok, error: result.error || null, at, sent } }).catch(() => {});
   await addLog({ at, orderNumber: order.orderNumber, channel: 'tiktok', event: 'Purchase', value: Number(order.totalAmount) || 0, ok: result.ok, error: result.error });
 }
 

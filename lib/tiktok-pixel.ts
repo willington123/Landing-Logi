@@ -16,9 +16,11 @@ export function isValidTiktokPixel(id?: string): boolean {
   return Boolean(id && /^[A-Z0-9]{15,30}$/.test(id.trim()));
 }
 
-export function initTiktokPixel(pixelId: string) {
-  if (typeof window === 'undefined' || !isValidTiktokPixel(pixelId)) return;
-  const id = pixelId.trim();
+// Several pixels can share the page: all are loaded first and one page view goes to all of them.
+export function initTiktokPixels(pixelIds: string[]) {
+  if (typeof window === 'undefined') return;
+  const ids = pixelIds.map((id) => id.trim()).filter((id) => isValidTiktokPixel(id) && !loaded.has(id));
+  if (!ids.length) return;
   if (!window.ttq) {
     window.TiktokAnalyticsObject = 'ttq';
     const ttq: any = [];
@@ -49,14 +51,14 @@ export function initTiktokPixel(pixelId: string) {
       document.head.appendChild(s);
     };
   }
-  if (!loaded.has(id)) {
+  for (const id of ids) {
     loaded.add(id);
     window.ttq.load(id);
-    window.ttq.page();
   }
+  window.ttq.page();
 }
 
-type TiktokEventName = 'ViewContent' | 'InitiateCheckout' | 'Lead' | 'Purchase';
+type TiktokEventName = 'ViewContent' | 'InitiateCheckout' | 'SubmitForm' | 'Purchase';
 
 export interface TiktokProduct {
   id: string;
@@ -67,16 +69,18 @@ export interface TiktokProduct {
 }
 
 // eventId lets TikTok deduplicate against the server event (Events API) with the same id.
-export function trackTiktok(event: TiktokEventName, p: TiktokProduct, eventId?: string) {
+// With pixelId only that pixel gets it (each can count the order form differently).
+export function trackTiktok(event: TiktokEventName, p: TiktokProduct, eventId?: string, pixelId?: string) {
   if (typeof window === 'undefined' || !window.ttq) return;
+  const ttq = pixelId ? window.ttq.instance(pixelId) : window.ttq;
   const props = {
     contents: [{ content_id: p.id, content_type: 'product', content_name: p.name, quantity: p.quantity }],
     content_type: 'product',
     value: p.value,
     currency: p.currency,
   };
-  if (eventId) window.ttq.track(event, props, { event_id: eventId });
-  else window.ttq.track(event, props);
+  if (eventId) ttq.track(event, props, { event_id: eventId });
+  else ttq.track(event, props);
 }
 
 const sentOnce = new Set<string>();

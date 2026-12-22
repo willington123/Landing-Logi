@@ -871,7 +871,7 @@ export function MetaAdsConnection({ info, onChanged }: { info: IntegrationsInfo;
 type SaleEvent = 'submit' | 'confirmed' | 'delivered';
 interface ConvLog { at: string; orderNumber: string; channel: 'landing' | 'whatsapp' | 'tiktok'; value: number; ok: boolean; error?: string }
 
-export function ConversionsCard({ info }: { info: IntegrationsInfo }) {
+export function ConversionsCard({ canManage, whatsapp: wa }: { canManage: boolean; whatsapp?: IntegrationsInfo['whatsapp'] | null }) {
   const [settings, setSettings] = useState<{ saleEvent: SaleEvent; whatsapp: boolean } | null>(null);
   const [log, setLog] = useState<ConvLog[]>([]);
   const [busy, setBusy] = useState(false);
@@ -902,23 +902,22 @@ export function ConversionsCard({ info }: { info: IntegrationsInfo }) {
   };
   if (!settings) return null;
   const options: [SaleEvent, string, string][] = [
-    ['confirmed', 'Cuando se confirma (recomendado)', 'El formulario cuenta como "Lead" y la compra se avisa cuando el cliente confirma por WhatsApp, llamada o a mano.'],
-    ['delivered', 'Cuando se entrega', 'Lo más exacto, pero llega días después y Meta aprende más lento.'],
+    ['confirmed', 'Cuando se confirma (recomendado)', 'El formulario cuenta como cliente potencial y la compra se avisa cuando el cliente confirma por WhatsApp, llamada o a mano.'],
+    ['delivered', 'Cuando se entrega', 'Lo más exacto, pero llega días después y los anuncios aprenden más lento.'],
     ['submit', 'Al llenar el formulario', 'Como antes: cuenta también los pedidos que luego se cancelan.'],
   ];
-  const wa = info.whatsapp;
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3 md:col-span-2">
+    <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3 ">
       <div>
-        <h3 className="text-[15px] font-semibold text-slate-900">Ventas reales a Meta</h3>
-        <p className="text-xs text-slate-500">Meta optimiza tus anuncios con las compras que le avisas. Avisarle solo las ventas confirmadas hace que busque compradores reales, no curiosos.</p>
+        <h3 className="text-[15px] font-semibold text-slate-900">¿Cuándo cuenta como venta?</h3>
+        <p className="text-xs text-slate-500">Facebook y TikTok buscan más personas como las que les avisas que compraron. Si avisas solo las ventas confirmadas, buscan compradores reales. Vale para los píxeles con token; sin token, la venta se cuenta al llenar el formulario.</p>
       </div>
       <div className="grid sm:grid-cols-3 gap-2">
         {options.map(([id, title, text]) => (
           <button
             key={id}
             type="button"
-            disabled={busy || !info.canManage}
+            disabled={busy || !canManage}
             onClick={() => save({ saleEvent: id })}
             className={`text-left p-3 rounded-xl border text-xs disabled:cursor-default ${settings.saleEvent === id ? 'border-[#0A6CF0] bg-[#0A6CF0]/5 ring-2 ring-[#0A6CF0]/15' : 'border-slate-200 bg-slate-50 hover:border-slate-300'}`}
           >
@@ -928,18 +927,13 @@ export function ConversionsCard({ info }: { info: IntegrationsInfo }) {
         ))}
       </div>
       <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50 text-xs">
-        <input type="checkbox" className="mt-0.5 accent-[#0A6CF0]" checked={settings.whatsapp} disabled={busy || !info.canManage} onChange={(e) => save({ whatsapp: e.target.checked })} />
+        <input type="checkbox" className="mt-0.5 accent-[#0A6CF0]" checked={settings.whatsapp} disabled={busy || !canManage} onChange={(e) => save({ whatsapp: e.target.checked })} />
         <span className="text-slate-600">
           <strong className="text-slate-900 block">Avisar también las ventas por WhatsApp</strong>
           Cuando el bot cierra un pedido de alguien que llegó desde un anuncio a WhatsApp, Meta recibe la compra con el clic de ese anuncio. Usa la conexión de WhatsApp (el token necesita el permiso whatsapp_business_manage_events).
-          {wa.connected && !wa.wabaId && <span className="block mt-1 text-amber-700">Falta el ID de la cuenta de WhatsApp Business en la conexión de WhatsApp.</span>}
+          {wa?.connected && !wa.wabaId && <span className="block mt-1 text-amber-700">Falta el ID de la cuenta de WhatsApp Business en la conexión de WhatsApp.</span>}
         </span>
       </label>
-      {!info.capi.connected && (
-        <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-          Para las ventas de tus landings conecta la API de conversiones (tarjeta de arriba) y pon tu píxel en cada landing. Sin eso, el píxel del navegador sigue avisando "Purchase" al llenar el formulario.
-        </p>
-      )}
       {log.length > 0 && (
         <div>
           <p className="text-[11px] font-semibold text-slate-500 mb-1">Últimas ventas avisadas</p>

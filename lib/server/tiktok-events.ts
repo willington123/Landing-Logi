@@ -2,7 +2,7 @@
 // Sends the same event_id as the browser pixel so TikTok deduplicates them.
 import { createHash } from 'crypto';
 import { normalizePhone } from '@/lib/phone';
-import { tiktokConfig } from '@/lib/server/integrations';
+import type { ServerPixel } from '@/lib/server/pixels';
 
 export const TIKTOK_PIXEL_RE = /^[A-Z0-9]{15,30}$/;
 
@@ -18,8 +18,8 @@ export interface TiktokClient {
 }
 
 export interface TiktokEvent {
-  event: 'Purchase' | 'Lead';
-  pixelId: string;
+  event: 'Purchase' | 'SubmitForm';
+  pixel: Pick<ServerPixel, 'pixelId' | 'token' | 'testCode'>;
   eventId: string;
   value: number;
   currency: string;
@@ -32,8 +32,8 @@ export interface TiktokEvent {
 }
 
 export async function sendTiktokEvent(p: TiktokEvent): Promise<{ ok: boolean; error?: string }> {
-  const cfg = await tiktokConfig();
-  if (!cfg || !TIKTOK_PIXEL_RE.test(p.pixelId || '')) return { ok: false, error: 'TikTok no configurado' };
+  const { pixelId, token, testCode } = p.pixel;
+  if (!token || !TIKTOK_PIXEL_RE.test(pixelId || '')) return { ok: false, error: 'TikTok no configurado' };
 
   const digits = normalizePhone(p.phone, p.country);
   const user: Record<string, string | undefined> = {
@@ -48,7 +48,7 @@ export async function sendTiktokEvent(p: TiktokEvent): Promise<{ ok: boolean; er
 
   const body: Record<string, unknown> = {
     event_source: 'web',
-    event_source_id: p.pixelId,
+    event_source_id: pixelId,
     data: [
       {
         event: p.event,
@@ -65,12 +65,34 @@ export async function sendTiktokEvent(p: TiktokEvent): Promise<{ ok: boolean; er
       },
     ],
   };
-  if (cfg.testCode) body.test_event_code = cfg.testCode;
+  if (testCode) body.test_event_code = testCode;
+  return post(token, body);
+}
 
+// One visit marked with the "Test events" code of TikTok's Events Manager.
+export async function sendTiktokTest(p: { pixelId: string; token: string; code: string; url: string; userAgent: string }) {
+  return post(p.token, {
+    event_source: 'web',
+    event_source_id: p.pixelId,
+    test_event_code: p.code,
+    data: [
+      {
+        event: 'ViewContent',
+        event_time: Math.floor(Date.now() / 1000),
+        event_id: `test-${Date.now()}`,
+        user: { user_agent: p.userAgent, external_id: sha256('konnexa-test') },
+        page: { url: p.url },
+        properties: { content_type: 'product', contents: [{ content_id: 'prueba', content_name: 'Prueba de Konnexa', quantity: 1 }] },
+      },
+    ],
+  });
+}
+
+async function post(token: string, body: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {
   try {
     const res = await fetch('https://business-api.tiktok.com/open_api/v1.3/event/track/', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Access-Token': cfg.token },
+      headers: { 'Content-Type': 'application/json', 'Access-Token': token },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(5000),
       cache: 'no-store',

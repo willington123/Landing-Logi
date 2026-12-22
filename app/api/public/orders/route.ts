@@ -2,8 +2,10 @@ import { AD_ID_RE } from '@/lib/ads';
 import { NextRequest, NextResponse } from 'next/server';
 import { cloudEnabled, createOrder, getPublicLandingWithOrg, patchOrderData } from '@/lib/server/db';
 import { runWithOrg } from '@/lib/server/tenant';
-import { capiEnabled, sendCapiPurchase } from '@/lib/server/meta-capi';
-import { submitEvent, tiktokSubmitEvent, type CapiClient } from '@/lib/server/conversions';
+import { sendCapiPurchase } from '@/lib/server/meta-capi';
+import { formEvents, summary, type CapiClient } from '@/lib/server/conversions';
+import { serverPixels } from '@/lib/server/pixels';
+import type { PixelEvent } from '@/lib/pixels';
 import { sendTiktokEvent, type TiktokClient } from '@/lib/server/tiktok-events';
 import { confirmTemplateEnabled } from '@/lib/server/whatsapp';
 import { sendOrderConfirmation } from '@/lib/server/wa-actions';
@@ -75,66 +77,12 @@ async function placeOrder(req: NextRequest, b: any, landing: LandingPageConfig) 
     };
     await createOrder(order);
 
-    // Meta Conversions API: same event_id (order.id) as the browser pixel's event.
-    // "Lead" now and "Purchase" when the order is confirmed (or "Purchase" now if the store chose so).
-    let pixelEvent: 'Purchase' | 'Lead' = 'Purchase';
-    if (landing.metaPixelId && (await capiEnabled())) {
-      pixelEvent = await submitEvent();
-      const fbclid = clean(b.fbclid, 500);
-      const fbc = req.cookies.get('_fbc')?.value || (fbclid ? `fb.1.${Date.now()}.${fbclid}` : undefined);
-      const client: CapiClient = {
-        ip: (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || undefined,
-        userAgent: req.headers.get('user-agent') || undefined,
-        fbp: req.cookies.get('_fbp')?.value,
-        fbc,
-        url: clean(b.pageUrl, 500) || req.headers.get('referer') || undefined,
-      };
-      const capi = await sendCapiPurchase({
-        eventName: pixelEvent,
-        pixelId: landing.metaPixelId,
-        eventId: order.id,
-        eventSourceUrl: clean(b.pageUrl, 500) || req.headers.get('referer') || undefined,
-        value: order.totalAmount,
-        currency: landing.currency || 'COP',
-        contentIds: [landing.id],
-        contentName: landing.productName,
-        numItems: order.units,
-        customer: { name, phone, city, region: order.department, country: landing.country },
-        client,
-        externalId: phone.replace(/\D/g, ''),
-      });
-      await patchOrderData(order.id, { capi: { ok: capi.ok, error: capi.error, event: pixelEvent, at: new Date().toISOString() }, capiClient: client }).catch(() => {});
-    }
-
-    // TikTok Events API: same event_id (order.id) as the browser TikTok pixel's event.
-    let tiktokEvent: 'Purchase' | 'Lead' = 'Purchase';
-    if (landing.tiktokPixelId) {
-      tiktokEvent = await tiktokSubmitEvent();
-      const ttclid = clean(b.ttclid, 500) || undefined;
-      const tclient: TiktokClient = {
-        ip: (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || undefined,
-        userAgent: req.headers.get('user-agent') || undefined,
-        ttp: req.cookies.get('_ttp')?.value,
-        ttclid,
-        url: clean(b.pageUrl, 500) || req.headers.get('referer') || undefined,
-      };
-      const tt = await sendTiktokEvent({
-        event: tiktokEvent,
-        pixelId: landing.tiktokPixelId,
-        eventId: order.id,
-        value: order.totalAmount,
-        currency: landing.currency || 'COP',
-        contentId: landing.id,
-        contentName: landing.productName,
-        quantity: order.units,
-        phone,
-        country: landing.country,
-        client: tclient,
-      });
-      if (tt.error !== 'TikTok no configurado') {
-        await patchOrderData(order.id, { tiktok: { ok: tt.ok, error: tt.error, event: tiktokEvent, at: new Date().toISOString() }, tiktokClient: tclient }).catch(() => {});
-      }
-    }
+    // Pixels: the same event_id (order.id) from here and from the browser, so each platform counts it once.
+    // Never blocks the order.
+    const events = await reportForm(req, b, landing, order).catch((e) => {
+      console.error('Píxeles', e);
+      return [] as PixelEvent[];
+    });
 
     // WhatsApp order confirmation (template with "Confirmar pedido" / "Cancelar"). Never blocks the order.
     // Mode "customer writes first": no template now; optionally schedule one if they don't confirm in time.
@@ -154,8 +102,69 @@ async function placeOrder(req: NextRequest, b: any, landing: LandingPageConfig) 
     // AI confirmation call (Vapi): now, or scheduled by call hours / delay. Never blocks the order.
     await onNewOrder(order, req.nextUrl.origin);
 
-    return NextResponse.json({ success: true, order, pixelEvent, tiktokEvent });
+    return NextResponse.json({ success: true, order, pixelEvents: events });
   } catch (e: any) {
     return NextResponse.json({ success: false, error: e.message }, { status: [401, 402, 403].includes((e as any)?.status) ? (e as any).status : 500 });
   }
+}
+
+// Tells each pixel of the landing (those with a token) about the order, and says which event the browser must send.
+async function reportForm(req: NextRequest, b: any, landing: LandingPageConfig, order: OrderItem): Promise<PixelEvent[]> {
+  const pixels = await serverPixels(landing);
+  if (!pixels.length) return [];
+  const events = await formEvents(pixels);
+  const eventOf = (id: string, platform: string) => events.find((e) => e.pixelId === id && e.platform === platform)!.event;
+  const at = new Date().toISOString();
+  const url = clean(b.pageUrl, 500) || req.headers.get('referer') || undefined;
+  const ip = (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || undefined;
+  const userAgent = req.headers.get('user-agent') || undefined;
+  const currency = landing.currency || 'COP';
+  const patch: Record<string, unknown> = { pixelEvents: events };
+
+  const meta = pixels.filter((p) => p.platform === 'meta' && p.token);
+  const tiktok = pixels.filter((p) => p.platform === 'tiktok' && p.token);
+  const fbclid = clean(b.fbclid, 500);
+  const client: CapiClient = { ip, userAgent, fbp: req.cookies.get('_fbp')?.value, fbc: req.cookies.get('_fbc')?.value || (fbclid ? `fb.1.${Date.now()}.${fbclid}` : undefined), url };
+  const tclient: TiktokClient = { ip, userAgent, ttp: req.cookies.get('_ttp')?.value, ttclid: clean(b.ttclid, 500) || undefined, url };
+  const [m, t] = await Promise.all([
+    Promise.all(
+      meta.map((pixel) =>
+        sendCapiPurchase({
+          eventName: eventOf(pixel.pixelId, 'meta') as 'Purchase' | 'Lead',
+          pixel,
+          eventId: order.id,
+          eventSourceUrl: url,
+          value: order.totalAmount,
+          currency,
+          contentIds: [landing.id],
+          contentName: landing.productName,
+          numItems: order.units,
+          customer: { name: order.customerName, phone: order.phone, city: order.city, region: order.department, country: landing.country },
+          client,
+          externalId: order.phone.replace(/\D/g, ''),
+        }),
+      ),
+    ),
+    Promise.all(
+      tiktok.map((pixel) =>
+        sendTiktokEvent({
+          event: eventOf(pixel.pixelId, 'tiktok') as 'Purchase' | 'SubmitForm',
+          pixel,
+          eventId: order.id,
+          value: order.totalAmount,
+          currency,
+          contentId: landing.id,
+          contentName: landing.productName,
+          quantity: order.units,
+          phone: order.phone,
+          country: landing.country,
+          client: tclient,
+        }),
+      ),
+    ),
+  ]);
+  if (meta.length) Object.assign(patch, { capi: { ...summary(meta, m).result, event: eventOf(meta[0].pixelId, 'meta'), at }, capiClient: client });
+  if (tiktok.length) Object.assign(patch, { tiktok: { ...summary(tiktok, t).result, event: eventOf(tiktok[0].pixelId, 'tiktok'), at }, tiktokClient: tclient });
+  await patchOrderData(order.id, patch).catch(() => {});
+  return events;
 }

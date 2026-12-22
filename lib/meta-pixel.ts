@@ -16,9 +16,11 @@ export function isValidPixelId(id?: string): boolean {
   return Boolean(id && /^\d{10,20}$/.test(id.trim()));
 }
 
-export function initMetaPixel(pixelId: string) {
-  if (typeof window === 'undefined' || !isValidPixelId(pixelId)) return;
-  const id = pixelId.trim();
+// Several pixels can share the page: all are started first and one PageView goes to all of them.
+export function initMetaPixels(pixelIds: string[]) {
+  if (typeof window === 'undefined') return;
+  const ids = pixelIds.map((id) => id.trim()).filter((id) => isValidPixelId(id) && !initialized.has(id));
+  if (!ids.length) return;
   if (!window.fbq) {
     // Official Meta base code (same behavior as the snippet Meta gives you).
     const n: any = function (...args: unknown[]) {
@@ -35,11 +37,17 @@ export function initMetaPixel(pixelId: string) {
     script.src = 'https://connect.facebook.net/en_US/fbevents.js';
     document.head.appendChild(script);
   }
-  if (!initialized.has(id)) {
+  for (const id of ids) {
     window.fbq!('init', id);
     initialized.add(id);
-    window.fbq!('track', 'PageView');
   }
+  window.fbq!('track', 'PageView');
+}
+
+// One pixel only (each can count the order form differently).
+export function trackPixelOn(id: string, event: PixelEvent, params: Record<string, unknown>, eventID: string) {
+  if (typeof window === 'undefined' || !window.fbq) return;
+  window.fbq('trackSingle', id, event, params, { eventID });
 }
 
 type PixelEvent = 'ViewContent' | 'InitiateCheckout' | 'AddPaymentInfo' | 'Purchase' | 'Lead';

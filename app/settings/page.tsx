@@ -31,7 +31,7 @@ export default function SettingsPage() {
   const [currency, setCurrency] = useState('COP');
   const [defaultGuaranteeDays, setDefaultGuaranteeDays] = useState(30);
   const [metaPixelId, setMetaPixelId] = useState('');
-  const [capiOn, setCapiOn] = useState<boolean | null>(null);
+  const [hadPixel, setHadPixel] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
   useEffect(() => {
@@ -43,12 +43,9 @@ export default function SettingsPage() {
     setCurrency(st.currency);
     setDefaultGuaranteeDays(st.guaranteeDays);
     setMetaPixelId(st.metaPixelId);
+    if (st.metaPixelId) setHadPixel(true);
     };
     load();
-    fetch('/api/status')
-      .then((r) => r.json())
-      .then((d) => setCapiOn(Boolean(d.capi)))
-      .catch(() => setCapiOn(false));
     window.addEventListener(CLOUD_SYNC_EVENT, load);
     return () => window.removeEventListener(CLOUD_SYNC_EVENT, load);
   }, []);
@@ -214,31 +211,24 @@ export default function SettingsPage() {
             </div>
 
             <ManagerFields className="space-y-6">
-            {/* Meta Pixel */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
-              <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-                <span className="w-4 h-4 rounded bg-[#0866FF] text-white text-[9px] font-bold flex items-center justify-center">f</span>
-                <h3 className="text-[15px] font-semibold text-slate-900">Píxel de Meta (Facebook / Instagram Ads)</h3>
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">ID del píxel por defecto</label>
-                <input
-                  value={metaPixelId}
-                  onChange={(e) => setMetaPixelId(e.target.value.replace(/\D/g, ''))}
-                  inputMode="numeric"
-                  placeholder="Ej. 123456789012345"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-sm text-slate-800 focus:bg-white focus:ring-1 focus:ring-brand-blue"
-                />
-                <p className="text-xs text-slate-500 mt-1.5">
-                  Se aplica a cada landing nueva (puedes cambiarlo por landing en el editor). Lo encuentras en Meta Events Manager → Orígenes de datos → tu píxel.
-                </p>
-              </div>
-              {capiOn !== null && (
-                <div className={`rounded-xl px-4 py-3 text-xs leading-relaxed ${capiOn ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-slate-50 text-slate-600 border border-slate-200'}`}>
-                  <strong className="block text-[13px] mb-0.5">{capiOn ? 'Conversions API activa' : 'Conversions API desactivada'}</strong>
-                  {capiOn
-                    ? 'Cada pedido se envía también desde el servidor como Purchase (deduplicado con el píxel), así Meta no pierde compras por bloqueadores o iPhone.'
-                    : 'Para activarla, añade la variable META_CAPI_ACCESS_TOKEN (token de Events Manager → Configuración → Conversions API) en Vercel y en tu .env.local.'}
+            {/* Pixels live in /pixeles; the default one from before stays editable while it has a value. */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-3">
+              <h3 className="text-[15px] font-semibold text-slate-900">Píxeles de Facebook y TikTok</h3>
+              <p className="text-xs text-slate-500">Ahora se agregan en un solo lugar y ahí eliges en qué landings funcionan.</p>
+              <Link href="/pixeles" className="inline-flex items-center h-9 px-4 rounded-lg bg-slate-900 text-white text-[13px] font-semibold">
+                Abrir Píxeles
+              </Link>
+              {hadPixel && (
+                <div>
+                  <label htmlFor="default-pixel" className="block text-xs font-bold text-slate-600 mb-1">Píxel de Facebook para landings nuevas</label>
+                  <input
+                    id="default-pixel"
+                    value={metaPixelId}
+                    onChange={(e) => setMetaPixelId(e.target.value.replace(/\D/g, ''))}
+                    inputMode="numeric"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-sm text-slate-800 focus:bg-white focus:ring-1 focus:ring-brand-blue"
+                  />
+                  <p className="text-xs text-slate-500 mt-1.5">Se escribe solo en cada landing nueva. Si ese píxel ya está en Píxeles para todas las landings, puedes borrarlo de aquí.</p>
                 </div>
               )}
             </div>

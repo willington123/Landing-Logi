@@ -204,19 +204,19 @@ const SECTIONS: Section[] = [
     need: ['Un píxel (conjunto de datos) en el Administrador de eventos.', 'Acceso a tus cuentas publicitarias.'],
     steps: [
       { text: <><b>Píxel.</b> En el Administrador de eventos copia el <b>ID del píxel</b> (solo números).</>, link: { label: 'Administrador de eventos', href: 'https://business.facebook.com/events_manager2' }, ui: { kind: 'copy', app: 'meta', rows: [{ label: 'ID del píxel', value: '1234567890123456' }] } },
-      { text: <>Pégalo en Konnexa → <b>Configuración → Píxel de Meta</b> (sirve para todas tus landings) o dentro de una landing si esa usa otro píxel.</>, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'Píxel de Meta', value: '1234567890123456' }], button: 'Guardar' } },
+      { text: <>En Konnexa abre <b>Píxeles → Agregar píxel → Facebook e Instagram</b> y pega el ID. Elige si funciona en todas tus landings o solo en algunas.</>, link: { label: 'Abrir Píxeles', href: '/pixeles' }, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'ID del píxel', value: '1234567890123456' }], button: 'Agregar píxel' } },
       { text: <><b>API de conversiones.</b> En el Administrador de eventos → tu píxel → <b>Configuración</b> → sección API de conversiones → <b>Generar token de acceso</b>. Cópialo.</>, ui: { kind: 'path', app: 'meta', items: ['Tu píxel', 'Configuración', 'API de conversiones', 'Generar token de acceso'] } },
-      { text: <>En Konnexa → <b>Integraciones → Meta</b>, pégalo en la tarjeta de la API de conversiones y toca <b>Conectar</b>. Desde ahí Konnexa avisa a Meta cada Lead (pedido en la landing) y cada Compra (pedido confirmado).</>, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'Token de la API de conversiones', value: 'EAAxxxxxxxxxxx', secret: true }], button: 'Conectar' } },
+      { text: <>Pégalo en ese mismo píxel, en <b>Token de acceso</b>. Desde ahí Konnexa avisa a Meta cada Lead (pedido en la landing) y cada Compra (pedido confirmado).</>, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'Token de acceso', value: 'EAAxxxxxxxxxxx', secret: true }], button: 'Guardar cambios' } },
       { text: <><b>Anuncios.</b> En la tarjeta <b>Meta Ads</b> toca <b>Conectar con Facebook</b> y elige las cuentas publicitarias de esta tienda. Es solo lectura: no cambia tus campañas.</>, ui: { kind: 'tap', app: 'konnexa', label: 'Conectar con Facebook', fb: true } },
     ],
     check: [
       'En el Administrador de eventos → Probar eventos, haz un pedido de prueba en tu landing: ves PageView y Lead del navegador y del servidor.',
-      'En la tarjeta Conversiones aparece el registro de los últimos envíos.',
+      'En Píxeles → «¿Cuándo cuenta como venta?» aparece el registro de los últimos envíos.',
       'En Creativos ves el gasto de tus anuncios.',
     ],
     problems: [
       ['Eventos duplicados', 'Es normal ver navegador y servidor: Meta los une solo porque llevan el mismo código de evento.'],
-      ['«Token inválido»', 'El token es de otro píxel. Genéralo dentro del mismo píxel que pusiste en la landing.'],
+      ['«Token inválido»', 'El token es de otro píxel. Genéralo dentro del mismo píxel que agregaste y usa «Probar» en Píxeles para confirmarlo.'],
     ],
   },
   {
@@ -233,13 +233,14 @@ const SECTIONS: Section[] = [
     need: ['Una cuenta de TikTok Ads Manager.'],
     steps: [
       { text: <>En TikTok Ads Manager → <b>Herramientas → Eventos → Eventos web → Configurar</b>. Crea un píxel con conexión <b>manual</b>.</>, link: { label: 'TikTok Events Manager', href: 'https://ads.tiktok.com/i18n/events_manager' }, ui: { kind: 'path', app: 'tiktok', items: ['Herramientas', 'Eventos', 'Eventos web', 'Configurar', 'Manual'] } },
-      { text: <>Copia el <b>ID del píxel</b> (letras y números, por ejemplo C4A1B2…). En Konnexa abre tu landing → pestaña <b>SEO</b> → <b>Píxel de TikTok</b> y pégalo.</>, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'Píxel de TikTok', value: 'C4A1B2C3D4E5F6G7H8I9' }], button: 'Guardar' } },
+      { text: <>Copia el <b>ID del píxel</b> (letras y números, por ejemplo C4A1B2…). En Konnexa abre <b>Píxeles → Agregar píxel → TikTok</b> y pégalo.</>, link: { label: 'Abrir Píxeles', href: '/pixeles' }, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'ID del píxel', value: 'C4A1B2C3D4E5F6G7H8I9' }], button: 'Agregar píxel' } },
       { text: <>En TikTok, dentro del píxel → <b>Configuración</b> → <b>Events API → Generar token de acceso</b>. Cópialo.</>, ui: { kind: 'path', app: 'tiktok', items: ['Tu píxel', 'Configuración', 'Events API', 'Generar token'] } },
-      { text: <>En Konnexa → <b>Integraciones → TikTok</b>, pégalo y toca <b>Conectar</b>.</>, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'Token de Events API', value: 'xxxxxxxxxxxxxxxx', secret: true }], button: 'Conectar' } },
+      { text: <>Pégalo en ese mismo píxel, en <b>Token de acceso</b>.</>, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'Token de acceso', value: 'xxxxxxxxxxxxxxxx', secret: true }], button: 'Guardar cambios' } },
+      { text: <>En <b>Píxeles → Enlace para tu anuncio</b> elige tu landing y TikTok, copia el enlace y ponlo como destino del anuncio.</>, ui: { kind: 'copy', app: 'konnexa', rows: [{ label: 'Enlace para tu anuncio', value: 'https://…?utm_source=tiktok&…' }] } },
     ],
-    check: ['En TikTok → tu píxel → Probar eventos, haz un pedido de prueba: ves ViewContent y Lead.'],
+    check: ['En TikTok → tu píxel → Probar eventos, haz un pedido de prueba: ves ViewContent y SubmitForm.'],
     problems: [
-      ['No aparecen eventos', 'Revisa que el ID del píxel esté en la landing que estás probando y que la landing esté publicada.'],
+      ['No aparecen eventos', 'Revisa en Píxeles que esté encendido y que funcione en la landing que estás probando, y que la landing esté publicada.'],
       ['Campañas de mensajes a WhatsApp', 'Usa el objetivo Generación de clientes potenciales → Apps de mensajería → WhatsApp. Konnexa marca esos chats con la etiqueta TikTok cuando el cliente lo menciona.'],
     ],
   },
