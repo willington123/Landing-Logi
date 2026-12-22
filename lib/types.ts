@@ -299,6 +299,7 @@ export interface OrderItem {
   previousPhone?: string;
   editedAt?: string; // last time the team edited the order ("Editar pedido")
   correctedAt?: string; // last time the customer corrected the order in the chat (assistant) // phone before the team corrected it (e.g. the number had no WhatsApp)
+  confirmedBy?: { uid: string; name: string; at: string }; // who of the team confirmed it in the panel (Asesores)
   confirmedVia?: string; // 'whatsapp' or 'call' when the customer confirmed there; 'manual' = typed by the team
   riskReviewed?: { at: string; by?: string | null; reasons: string[] } | null; // return risks the team already checked (lib/risk.ts)
   whatsappFrom?: string;

@@ -4,6 +4,7 @@ import { sellables } from '@/lib/server/products';
 import { reportSale } from '@/lib/server/conversions';
 import { linkConversationOrder } from '@/lib/server/wa-store';
 import { addNote } from '@/lib/server/crm-store';
+import { sessionUserId } from '@/lib/server/tenant';
 import { localPhoneDigits, validateName, validatePhone } from '@/lib/order-form';
 import type { OrderItem } from '@/lib/types';
 
@@ -66,6 +67,7 @@ export async function createManualOrder(input: ManualOrderInput, by: string | nu
     confirmedVia: 'manual',
     source: 'manual',
     createdBy: by,
+    ...(sessionUserId() ? { confirmedBy: { uid: sessionUserId()!, name: by || 'Equipo', at: now } } : {}),
     utmSource: 'whatsapp',
     utmCampaign: 'venta-asesor',
     createdAt: now,

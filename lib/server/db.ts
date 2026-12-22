@@ -6,6 +6,7 @@ import { cloudEnabled, rawDb } from '@/lib/server/supabase';
 import { currentOrgId } from '@/lib/server/tenant';
 import { access, assertCanAddLanding } from '@/lib/server/billing';
 import type { LandingPageConfig, OrderItem } from '@/lib/types';
+import { isConfirmedStatus } from '@/lib/order-filters';
 import type { VslStats } from '@/lib/vsl';
 
 export { cloudEnabled };
@@ -312,12 +313,20 @@ export async function listOrders(limit = 500): Promise<OrderItem[]> {
   return (data || []).map((r) => ({ ...(r.data as OrderItem), status: r.status as OrderItem['status'] }));
 }
 
-export async function updateOrderStatus(id: string, status: OrderItem['status']) {
+// by: the person who changed it in the panel. Whoever confirms the order is kept for Asesores.
+export async function updateOrderStatus(id: string, status: OrderItem['status'], by?: { uid: string; name: string }) {
   const { data: row, error: readErr } = await (await db()).from('orders').select('data').eq('id', id).maybeSingle();
   if (readErr) throw new Error(readErr.message);
   if (!row) return;
   const from = (row.data as OrderItem).status;
-  const data = { ...(row.data as OrderItem), status, ...(status === 'confirmed_by_voice' ? { confirmedAt: new Date().toISOString() } : {}) };
+  const now = new Date().toISOString();
+  const closes = isConfirmedStatus(status) && !isConfirmedStatus(from);
+  const data: OrderItem = {
+    ...(row.data as OrderItem),
+    status,
+    ...(status === 'confirmed_by_voice' ? { confirmedAt: now } : {}),
+    ...(closes ? { confirmedBy: by ? { ...by, at: now } : undefined } : {}),
+  };
   const { error } = await (await db()).from('orders').update({ status, data }).eq('id', id);
   if (error) throw new Error(error.message);
   // A confirmed/delivered order is a real sale: tell Meta (never blocks the status change).
