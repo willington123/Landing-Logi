@@ -10,7 +10,7 @@ import InstallApp from '@/components/layout/InstallApp';
 import StoreAvatar, { STORE_LOGO_EVENT } from '@/components/layout/StoreAvatar';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutDashboard, Sparkles, Layers, ShoppingBag, PhoneCall, MessageSquare, Workflow, BarChart3, Plug, Settings, X, LogOut, CreditCard, ShieldCheck, FileText, ChevronsUpDown, ChevronDown, Check, Megaphone, Plus, Store, CalendarDays, Globe, Menu, Package, Users, Building2, Wallet, Send, PackageX, Target } from 'lucide-react';
+import { LayoutDashboard, Sparkles, Layers, ShoppingBag, PhoneCall, MessageSquare, Workflow, BarChart3, Plug, Settings, X, LogOut, CreditCard, ShieldCheck, FileText, ChevronsUpDown, ChevronDown, Check, Megaphone, Plus, Store, CalendarDays, Globe, Menu, Package, Users, Building2, Wallet, Send, PackageX, Target, Trophy } from 'lucide-react';
 
 interface AccountInfo {
   user: { id: string; email: string; name: string | null } | null;
@@ -40,6 +40,7 @@ const NAV_GROUPS = [
       { href: '/crm', label: 'Mensajes', icon: MessageSquare },
       { href: '/novedades', label: 'Novedades', icon: PackageX },
       { href: '/oficina', label: 'Oficina', icon: Building2 },
+      { href: '/asesores', label: 'Asesores', icon: Trophy, managers: true },
       { href: '/plantillas', label: 'Plantillas', icon: FileText },
     ],
   },

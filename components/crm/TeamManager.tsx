@@ -1,7 +1,7 @@
 'use client';
 
-// Mensajes → Equipo: the people who answer chats (linked to their accounts), automatic assignment in turns,
-// and how each person is doing.
+// Mensajes → Equipo: the people who answer chats (linked to their accounts), automatic assignment in turns.
+// How each person is doing: /asesores.
 import React, { useEffect, useState } from 'react';
 import { chatOrgHeaders } from '@/lib/inbox-stores';
 import Link from 'next/link';
@@ -21,19 +21,6 @@ interface Info {
   members: Member[];
   me: { userId: string | null; agentId: string | null; role: string | null; canManage: boolean };
 }
-interface Row {
-  key: string;
-  name: string;
-  color: string | null;
-  assigned: number;
-  chats: number;
-  messages: number;
-  medianReplyMin: number | null;
-  orders: number;
-  confirmed: number;
-  revenue: number;
-}
-
 const ROLE: Record<string, string> = { owner: 'Dueño', admin: 'Administrador', member: 'Miembro' };
 const COLORS = Object.keys(TAG_COLORS) as TagColor[];
 
@@ -43,9 +30,6 @@ async function call(url: string, init?: RequestInit) {
   if (!r.ok || !d.success) throw new Error(d.error || `HTTP ${r.status}`);
   return d;
 }
-
-const minutes = (m: number | null) => (m === null ? '—' : m < 1 ? '< 1 min' : m < 60 ? `${Math.round(m)} min` : `${Math.round((m / 60) * 10) / 10} h`);
-const money = (v: number) => `$${Math.round(v).toLocaleString('es-CO')}`;
 
 function Switch({ on, onChange, label, disabled }: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
@@ -67,12 +51,9 @@ export default function TeamManager({ onClose, onSaved }: { onClose: () => void;
   const [info, setInfo] = useState<Info | null>(null);
   const [items, setItems] = useState<Agent[]>([]);
   const [routing, setRouting] = useState<RoutingSettings>({ enabled: false, when: 'new' });
-  const [tab, setTab] = useState<'people' | 'routing' | 'report'>('people');
+  const [tab, setTab] = useState<'people' | 'routing'>('people');
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [days, setDays] = useState<7 | 30>(7);
-  const [report, setReport] = useState<Row[] | null>(null);
-  const [reportError, setReportError] = useState<string | null>(null);
 
   useEffect(() => {
     call('/api/whatsapp/agents')
@@ -83,15 +64,6 @@ export default function TeamManager({ onClose, onSaved }: { onClose: () => void;
       })
       .catch((e) => setMsg({ ok: false, text: e.message }));
   }, []);
-
-  useEffect(() => {
-    if (tab !== 'report') return;
-    setReport(null);
-    setReportError(null);
-    call(`/api/whatsapp/team-report?days=${days}`)
-      .then((d) => setReport(d.rows))
-      .catch((e) => setReportError(e.message));
-  }, [tab, days]);
 
   const can = Boolean(info?.me.canManage);
   const set = (i: number, p: Partial<Agent>) => setItems((xs) => xs.map((x, j) => (j === i ? { ...x, ...p } : x)));
@@ -128,13 +100,17 @@ export default function TeamManager({ onClose, onSaved }: { onClose: () => void;
             [
               ['people', 'Personas'],
               ['routing', 'Reparto automático'],
-              ...(can ? [['report', 'Rendimiento']] : []),
             ] as [typeof tab, string][]
           ).map(([k, l]) => (
             <button key={k} onClick={() => setTab(k)} className={`h-9 px-4 rounded-full text-[13px] font-medium whitespace-nowrap ${tab === k ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600'}`}>
               {l}
             </button>
           ))}
+          {can && (
+            <Link href="/asesores" className="h-9 px-4 rounded-full text-[13px] font-medium whitespace-nowrap bg-white border border-slate-200 text-slate-600 inline-flex items-center">
+              Rendimiento →
+            </Link>
+          )}
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
@@ -250,56 +226,9 @@ export default function TeamManager({ onClose, onSaved }: { onClose: () => void;
               )}
             </div>
           )}
-
-          {tab === 'report' && (
-            <div className="space-y-3">
-              <div className="flex gap-2">
-                {([7, 30] as const).map((d) => (
-                  <button key={d} onClick={() => setDays(d)} className={`h-8 px-3 rounded-full text-[12px] font-medium ${days === d ? 'bg-slate-900 text-white' : 'border border-slate-200 text-slate-600'}`}>
-                    Últimos {d} días
-                  </button>
-                ))}
-              </div>
-              {reportError && <p className="text-[13px] text-red-600">{reportError}</p>}
-              {!report && !reportError && <div className="h-24 rounded-xl bg-slate-50 animate-pulse" />}
-              {report && (
-                <div className="overflow-x-auto rounded-xl border border-slate-200">
-                  <table className="w-full text-[12px]">
-                    <thead className="bg-slate-50 text-slate-500 text-left">
-                      <tr>
-                        <th className="px-3 py-2 font-medium">Persona</th>
-                        <th className="px-3 py-2 font-medium text-right">Chats suyos</th>
-                        <th className="px-3 py-2 font-medium text-right">Atendió</th>
-                        <th className="px-3 py-2 font-medium text-right">Mensajes</th>
-                        <th className="px-3 py-2 font-medium text-right" title="Mediana del tiempo que el cliente esperó la respuesta">Responde en</th>
-                        <th className="px-3 py-2 font-medium text-right">Pedidos</th>
-                        <th className="px-3 py-2 font-medium text-right">Confirmados</th>
-                        <th className="px-3 py-2 font-medium text-right">Ventas</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {report.map((r) => (
-                        <tr key={r.key}>
-                          <td className="px-3 py-2 font-semibold text-slate-800 whitespace-nowrap">{r.name}</td>
-                          <td className="px-3 py-2 text-right">{r.assigned}</td>
-                          <td className="px-3 py-2 text-right">{r.chats}</td>
-                          <td className="px-3 py-2 text-right">{r.messages}</td>
-                          <td className="px-3 py-2 text-right">{minutes(r.medianReplyMin)}</td>
-                          <td className="px-3 py-2 text-right">{r.orders}</td>
-                          <td className="px-3 py-2 text-right">{r.confirmed}</td>
-                          <td className="px-3 py-2 text-right whitespace-nowrap">{money(r.revenue)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              <p className="text-[11px] text-slate-500">“Responde en”: cuánto esperó el cliente desde que escribió hasta que esa persona le respondió. Pedidos: los de los chats que tiene asignados.</p>
-            </div>
-          )}
         </div>
 
-        {info && can && tab !== 'report' && (
+        {info && can && (
           <div className="flex justify-end gap-2 px-5 py-3 border-t border-slate-100 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             <button onClick={onClose} className="h-10 px-4 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700">
               Cerrar
