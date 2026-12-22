@@ -3,6 +3,8 @@
 // Admin plataforma: every store, its plan and status, manual actions and the plans editor.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2, Lock, Save, Search } from 'lucide-react';
+import UsersPanel from '@/components/admin/UsersPanel';
+import MailPanel from '@/components/admin/MailPanel';
 import { DEFAULT_PLANS, STATUS_LABEL, cop, type Plan, type SubStatus } from '@/lib/plans';
 
 interface Store {
@@ -214,6 +216,13 @@ function PlansEditor({ plans, onSaved }: { plans: Plan[]; onSaved: (p: Plan[]) =
   );
 }
 
+type Tab = 'tiendas' | 'usuarios' | 'comunicados';
+const TABS: [Tab, string][] = [
+  ['tiendas', 'Tiendas'],
+  ['usuarios', 'Usuarios'],
+  ['comunicados', 'Comunicados'],
+];
+
 export default function AdminPanel() {
   const [data, setData] = useState<Data | null>(null);
   const [denied, setDenied] = useState(false);
@@ -221,6 +230,15 @@ export default function AdminPanel() {
   const [notice, setNotice] = useState('');
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
+  const [tab, setTab] = useState<Tab>('tiendas');
+  useEffect(() => {
+    const t = window.location.hash.slice(1) as Tab;
+    if (TABS.some(([id]) => id === t)) setTab(t);
+  }, []);
+  const go = (t: Tab) => {
+    setTab(t);
+    window.history.replaceState(null, '', `#${t}`);
+  };
 
   const load = useCallback(async () => {
     try {
@@ -257,6 +275,24 @@ export default function AdminPanel() {
 
   return (
     <div className="space-y-6">
+      <div role="tablist" aria-label="Admin plataforma" className="inline-flex rounded-xl bg-slate-200/60 p-1">
+        {TABS.map(([id, label]) => (
+          <button
+            key={id}
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => go(id)}
+            className={`h-9 px-3.5 rounded-lg text-[13px] font-medium transition ${tab === id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'usuarios' && <UsersPanel onDenied={() => setDenied(true)} />}
+      {tab === 'comunicados' && <MailPanel onDenied={() => setDenied(true)} />}
+      {tab === 'tiendas' && (
+        <>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
           ['Tiendas', data.summary.total.toLocaleString('es-CO')],
@@ -274,7 +310,7 @@ export default function AdminPanel() {
       {!data.emailEnabled && (
         <div className="rounded-xl bg-amber-50 text-amber-800 text-sm px-4 py-2.5">
           Los correos están apagados (falta <code>RESEND_API_KEY</code> en Vercel): no se envían bienvenidas, avisos de pago ni enlaces para recuperar contraseña. Mientras tanto usa
-          “Enlace para cambiar contraseña” en cada tienda.
+          “Copiar enlace” en Usuarios.
         </div>
       )}
       {notice && <div className="rounded-xl bg-emerald-50 text-emerald-800 text-sm px-4 py-2.5">{notice}</div>}
@@ -350,6 +386,8 @@ export default function AdminPanel() {
       </section>
 
       <PlansEditor plans={data.plans} onSaved={(plans) => setData((d) => (d ? { ...d, plans } : d))} />
+        </>
+      )}
     </div>
   );
 }

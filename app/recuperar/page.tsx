@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { MailCheck, KeyRound } from 'lucide-react';
@@ -12,6 +12,14 @@ function ForgotForm() {
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const [support, setSupport] = useState<{ email: string | null; whatsapp: string | null } | null>(null);
+  useEffect(() => {
+    fetch('/api/auth/state', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => setSupport(d?.support || null))
+      .catch(() => {});
+  }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,6 +60,22 @@ function ForgotForm() {
             <FormError error={error} />
             <SubmitButton busy={busy} disabled={!email} label="Enviar enlace" busyLabel="Enviando…" />
           </form>
+          <p className="mt-6 text-[13px] leading-relaxed text-slate-600">
+            <b className="font-semibold text-slate-700">¿No recuerdas con qué correo entras?</b> El dueño de tu tienda lo ve en Equipo.
+            {(support?.whatsapp || support?.email) && (
+              <>
+                {' '}
+                También puedes{' '}
+                <a
+                  href={support.whatsapp ? `https://wa.me/${support.whatsapp}?text=${encodeURIComponent('Hola, no recuerdo con qué correo entro a Konnexa. Mi tienda es: ')}` : `mailto:${support.email}`}
+                  className="font-medium text-brand-navy hover:underline"
+                >
+                  escribirnos
+                </a>
+                .
+              </>
+            )}
+          </p>
         </>
       )}
       <p className="mt-6 text-sm text-slate-600 text-center lg:text-left">

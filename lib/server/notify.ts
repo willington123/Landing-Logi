@@ -28,16 +28,23 @@ async function toOwners(orgId: string, build: (store: string) => { subject: stri
   return sendEmail({ to, subject: m.subject, html, text });
 }
 
-export function sendPasswordReset(p: { email: string; name: string | null; url: string }) {
+// byAdmin: the platform admin sent it from /admin because the person could not get in.
+export function sendPasswordReset(p: { email: string; name: string | null; url: string; byAdmin?: boolean }) {
   const { html, text } = emailLayout({
     title: 'Cambia tu contraseña',
-    paragraphs: [
-      `Hola${p.name ? ` ${esc(p.name)}` : ''}, recibimos una solicitud para cambiar la contraseña de tu cuenta en Konnexa.`,
-      'El enlace sirve una sola vez y vence en 1 hora. Si no fuiste tú, ignora este correo: tu contraseña sigue igual.',
-    ],
+    paragraphs: p.byAdmin
+      ? [
+          `Hola${p.name ? ` ${esc(p.name)}` : ''}, te enviamos este enlace para que vuelvas a entrar a Konnexa.`,
+          `Tu usuario es este correo: <b>${esc(p.email)}</b>.`,
+          'Con el botón creas una contraseña nueva. El enlace sirve una sola vez y vence en 24 horas. Si no lo necesitas, ignora este correo: tu contraseña sigue igual.',
+        ]
+      : [
+          `Hola${p.name ? ` ${esc(p.name)}` : ''}, recibimos una solicitud para cambiar la contraseña de tu cuenta en Konnexa.`,
+          'El enlace sirve una sola vez y vence en 1 hora. Si no fuiste tú, ignora este correo: tu contraseña sigue igual.',
+        ],
     cta: { label: 'Crear nueva contraseña', url: p.url },
   });
-  return sendEmail({ to: p.email, subject: 'Cambia tu contraseña de Konnexa', html, text });
+  return sendEmail({ to: p.email, subject: p.byAdmin ? 'Tu acceso a Konnexa' : 'Cambia tu contraseña de Konnexa', html, text });
 }
 
 export function sendWelcome(p: { email: string; name: string; store: string; trialEndsAt: string | null }) {
