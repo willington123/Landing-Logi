@@ -46,6 +46,7 @@ import {
 } from 'lucide-react';
 import { downloadOrdersExcel } from '@/lib/orders-export';
 import { OrderFilterBar } from '@/components/orders/OrderFilterBar';
+import { useManager } from '@/components/account/ManagersOnly';
 import PhoneOrdersBar from '@/components/orders/PhoneOrdersBar';
 import OrdersBoard from '@/components/orders/OrdersBoard';
 import { BulkStatus, OrderStatusActions } from '@/components/orders/OrderStatusActions';
@@ -221,6 +222,7 @@ export default function OrdersPage() {
       return next;
     });
 
+  const { can } = useManager(); // only the owner and admins of each store delete its orders
   const askDelete = (ids: string[]) => {
     setDeleteError(null);
     setConfirmIds(ids);
@@ -510,14 +512,16 @@ export default function OrdersPage() {
                 >
                   Quitar selección
                 </button>
-                <button
-                  type="button"
-                  onClick={() => askDelete(visibleChecked.map((o) => o.id))}
-                  className="h-8 px-3 text-[13px] font-medium rounded-lg bg-red-600 hover:bg-red-700 text-white inline-flex items-center gap-1.5 transition"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Eliminar
-                </button>
+                {visibleChecked.every((o) => can(o._org)) && (
+                  <button
+                    type="button"
+                    onClick={() => askDelete(visibleChecked.map((o) => o.id))}
+                    className="h-8 px-3 text-[13px] font-medium rounded-lg bg-red-600 hover:bg-red-700 text-white inline-flex items-center gap-1.5 transition"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Eliminar
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -772,13 +776,15 @@ export default function OrdersPage() {
 
             <div className="flex gap-2 pt-2">
               <CallButton order={selectedOrder} variant="wide" onCalled={reloadAll} />
-              <button
-                onClick={() => askDelete([selectedOrder.id])}
-                className="h-10 px-4 border border-red-200 text-red-600 hover:bg-red-50 font-semibold text-sm rounded-xl transition flex items-center justify-center gap-2"
-              >
-                <Trash2 className="w-4 h-4" />
-                <span>Eliminar</span>
-              </button>
+              {can(selectedOrder._org) && (
+                <button
+                  onClick={() => askDelete([selectedOrder.id])}
+                  className="h-10 px-4 border border-red-200 text-red-600 hover:bg-red-50 font-semibold text-sm rounded-xl transition flex items-center justify-center gap-2"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>Eliminar</span>
+                </button>
+              )}
             </div>
           </div>
         </div>

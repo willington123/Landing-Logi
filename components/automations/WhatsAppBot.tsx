@@ -1,6 +1,7 @@
 'use client';
 
 // AI assistant for WhatsApp (Claude): settings and a simulator to try it before turning it on.
+import { ManagerFields, ManagersNote } from '@/components/account/ManagersOnly';
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Loader2, Plus, RotateCcw, Search, Send, Sparkles, Trash2, UserRound } from 'lucide-react';
 import { BOT_MODELS, DEFAULT_BOT, FOLLOW_UP_HOURS, MAX_ASSISTANTS, MAX_BUSINESS_INFO, RESUME_HOURS, type BotAssistant, type BotSettings } from '@/lib/bot';
@@ -190,7 +191,9 @@ export default function WhatsAppBot() {
         {cfg && (
           <div className="flex items-center gap-2">
             <span className={`text-xs font-semibold ${cfg.enabled ? 'text-emerald-700' : 'text-slate-400'}`}>{cfg.enabled ? 'Activo' : 'Apagado'}</span>
-            <Toggle on={cfg.enabled} onChange={(v) => save({ ...cfg, enabled: v })} label="Activar asistente" />
+            <ManagerFields>
+              <Toggle on={cfg.enabled} onChange={(v) => save({ ...cfg, enabled: v })} label="Activar asistente" />
+            </ManagerFields>
           </div>
         )}
       </div>
@@ -211,7 +214,8 @@ export default function WhatsAppBot() {
       {cfg && (
         <div className="grid lg:grid-cols-2 gap-5">
           {/* Settings */}
-          <div className="space-y-4">
+          <ManagerFields className="space-y-4">
+            <ManagersNote />
             <AiCreditCard />
             <div className="grid sm:grid-cols-2 gap-3">
               <label className="block">
@@ -375,7 +379,7 @@ export default function WhatsAppBot() {
               <p>• Cuando pasa un chat a una persona, queda en “Esperan asesor” y “Sin responder” con una nota del motivo.</p>
               <p>• Sus mensajes salen marcados como “Asistente IA” en Mensajes.</p>
             </div>
-          </div>
+          </ManagerFields>
 
           {/* Simulator */}
           <div className="rounded-2xl border border-slate-200 flex flex-col min-h-[460px] max-h-[620px] overflow-hidden">

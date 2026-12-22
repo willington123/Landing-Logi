@@ -5,6 +5,7 @@ import { cleanBot } from '@/lib/bot';
 import { followUpStats } from '@/lib/server/followup';
 import { getProducts, sellables } from '@/lib/server/products';
 import { productGroups } from '@/lib/products';
+import { requireManager } from '@/lib/server/integrations-api';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,6 +36,7 @@ export async function GET() {
 export async function PUT(req: NextRequest) {
   if (!cloudEnabled()) return noDb();
   try {
+    await requireManager('cambiar el asistente');
     const { settings } = await req.json().catch(() => ({}));
     const clean = cleanBot(settings);
     if (typeof clean === 'string') return NextResponse.json({ success: false, error: clean }, { status: 400 });

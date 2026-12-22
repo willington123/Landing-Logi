@@ -4,6 +4,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import Sidebar from '@/components/layout/Sidebar';
+import { ManagerFields, ManagersNote } from '@/components/account/ManagersOnly';
 import Header from '@/components/layout/Header';
 import LandingWizardModal from '@/components/landings/LandingWizardModal';
 import { AlertCircle, CheckCircle2, ChevronDown, Clock, ExternalLink, Loader2, PhoneCall, PhoneOff, Save } from 'lucide-react';
@@ -214,6 +215,8 @@ export default function VoiceAiPage() {
           </section>
 
           {/* Settings */}
+          <ManagersNote />
+          <ManagerFields>
           <section className={`${card} p-6 space-y-5`}>
             <div className="flex items-center justify-between gap-3">
               <h3 className="text-[15px] font-semibold text-slate-900">Agente y reglas de llamada</h3>
@@ -313,6 +316,7 @@ export default function VoiceAiPage() {
               Si usas la confirmación por WhatsApp, pon por ejemplo 15 minutos de espera: si el cliente confirma por WhatsApp antes, no se le llama.
             </p>
           </section>
+          </ManagerFields>
 
           {/* Test call */}
           <section className={`${card} p-6 space-y-3`}>

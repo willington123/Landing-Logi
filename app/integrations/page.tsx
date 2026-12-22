@@ -1,5 +1,6 @@
 'use client';
 
+import { ManagerFields, ManagersNote } from '@/components/account/ManagersOnly';
 import React, { useCallback, useEffect, useState } from 'react';
 import WhatsAppProfile from '@/components/integrations/WhatsAppProfile';
 import DropiConnection from '@/components/integrations/DropiConnection';
@@ -456,16 +457,19 @@ function WhatsAppCard({ status, integ, onChanged }: { status: WaStatus | null | 
       )}
 
       {status?.sending && (
-        <WhatsAppModePicker
-          mode={mode}
-          fallback={fallback}
-          cron={Boolean(status.cron)}
-          templateReady={Boolean(status.confirmTemplate)}
-          onChange={(m, fb) => {
-            setMode(m);
-            setFallback(fb);
-          }}
-        />
+        <ManagerFields className="space-y-2">
+          <ManagersNote />
+          <WhatsAppModePicker
+            mode={mode}
+            fallback={fallback}
+            cron={Boolean(status.cron)}
+            templateReady={Boolean(status.confirmTemplate)}
+            onChange={(m, fb) => {
+              setMode(m);
+              setFallback(fb);
+            }}
+          />
+        </ManagerFields>
       )}
       {status?.sending && <WhatsAppTester />}
 

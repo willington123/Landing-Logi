@@ -11,7 +11,7 @@ const PLURAL: Record<Role, [string, string]> = { owner: ['dueño', 'dueños'], a
 const ROLE_HELP: Record<Role, string> = {
   owner: 'Control total, incluido manejar a otros dueños',
   admin: 'Todo: conectar WhatsApp e integraciones, plantillas, pagos e invitar personas (menos dueños)',
-  member: 'Atiende mensajes y pedidos; no cambia conexiones ni pagos',
+  member: 'Atiende mensajes, pedidos y landings; no elimina ni cambia el asistente, la configuración, las conexiones o los pagos',
 };
 
 interface Member {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cloudEnabled } from '@/lib/server/db';
 import { getWaSettings, saveWaSettings } from '@/lib/server/wa-store';
+import { requireManager } from '@/lib/server/integrations-api';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +22,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: 'Modo no válido.' }, { status: 400 });
   }
   try {
+    await requireManager('cambiar cómo se confirman los pedidos');
     return NextResponse.json({ success: true, ...(await saveWaSettings(body)) });
   } catch (e: any) {
     return NextResponse.json({ success: false, error: e.message }, { status: [401, 402, 403].includes((e as any)?.status) ? (e as any).status : 500 });

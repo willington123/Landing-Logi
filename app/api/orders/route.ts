@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { cloudEnabled, deleteOrders, ordersPage } from '@/lib/server/db';
 import { ORDERS_PAGE } from '@/lib/orders-sync';
 import { maybeRunScheduled } from '@/lib/server/scheduled';
+import { requireManager } from '@/lib/server/integrations-api';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,6 +23,7 @@ export async function GET(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   if (!cloudEnabled()) return NextResponse.json({ success: false, error: 'La base de datos no está configurada.' }, { status: 503 });
   try {
+    await requireManager('eliminar pedidos');
     const { ids } = await req.json().catch(() => ({}));
     const valid = Array.isArray(ids) ? Array.from(new Set(ids.filter((id) => typeof id === 'string' && /^[\w-]{1,80}$/.test(id)))) : [];
     if (!valid.length || valid.length > 1000) return NextResponse.json({ success: false, error: 'No hay pedidos válidos para eliminar.' }, { status: 400 });

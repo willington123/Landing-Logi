@@ -153,14 +153,20 @@ export async function pushLanding(landing: LandingPageConfig): Promise<{ landing
   return { landing: data.landing, replaced: data.replaced || {} };
 }
 
+// Throws the server's reason, so the panel never shows as done something that wasn't saved.
+async function sent(res: Response) {
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
+}
+
 export async function deleteLandingCloud(id: string) {
   if (!(await isCloud())) return;
-  await fetch(`/api/landings/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  await sent(await fetch(`/api/landings/${encodeURIComponent(id)}`, { method: 'DELETE' }));
 }
 
 export async function pushSettings(settings: StoreSettings) {
   if (!(await isCloud())) return;
-  await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings) });
+  await sent(await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings) }));
 }
 
 // Deletes orders in Supabase (when configured), then from the local cache.
