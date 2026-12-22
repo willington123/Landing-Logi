@@ -1,22 +1,8 @@
 // Turns orders into an Excel sheet (Pedidos page → "Descargar Excel").
 import { ORIGIN_LABEL, orderOrigin } from '@/lib/order-filters';
+import { orderStatusName } from '@/lib/order-status';
 import type { OrderItem } from '@/lib/types';
 import { downloadXlsx, type Cell, type SheetColumn } from '@/lib/xlsx';
-
-export const ORDER_STATUS_LABEL: Record<string, string> = {
-  pending_call: 'Por llamar',
-  calling: 'Llamando',
-  confirmed_by_voice: 'Confirmado',
-  needs_review: 'Por revisar',
-  unanswered: 'No contesta',
-  retry_scheduled: 'Reintento',
-  cancelled: 'Cancelado',
-  duplicate: 'Duplicado',
-  no_coverage: 'Fuera de cobertura',
-  shipped: 'En camino',
-  delivered: 'Entregado',
-  returned: 'Devuelto',
-};
 
 const PAYMENT_LABEL: Record<string, string> = {
   cash_on_delivery: 'Contraentrega',
@@ -36,7 +22,7 @@ const dateTime = (iso?: string) => {
 const COLUMNS: (SheetColumn & { value: (o: OrderItem & { whatsapp?: { ok?: boolean } }) => Cell })[] = [
   { header: 'Pedido', width: 11, value: (o) => o.orderNumber },
   { header: 'Fecha', width: 17, value: (o) => dateTime(o.createdAt) },
-  { header: 'Estado', width: 13, value: (o) => ORDER_STATUS_LABEL[o.status] || o.status },
+  { header: 'Estado', width: 13, value: (o) => orderStatusName(o.status) },
   { header: 'Cliente', width: 26, value: (o) => o.customerName },
   { header: 'Celular', width: 16, value: (o) => o.phone },
   { header: 'Departamento', width: 16, value: (o) => o.department },

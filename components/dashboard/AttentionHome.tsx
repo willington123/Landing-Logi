@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { AlertTriangle, ArrowRight, Bot, Clock, Loader2, Megaphone, RefreshCw, ShoppingCart, UserRound } from 'lucide-react';
 import { TAG_COLORS } from '@/lib/crm';
 import { ago, greeting, mergeHome, WINDOW_MS, type HomeChat, type HomeData } from '@/lib/home';
+import { orderStatusName } from '@/lib/order-status';
 import StorePicker, { useInboxStores } from '@/components/crm/StorePicker';
 import { storeColor } from '@/lib/inbox-stores';
 import { daysLabel, rangeQuery, todayCo, type RangeValue } from '@/components/ads/DateRangePicker';
@@ -30,21 +31,6 @@ const EMPTY: HomeData = {
   ai: { chats: 0, solo: 0, team: 0, waiting: 0 },
 };
 const POLL_MS = 60_000;
-
-const ORDER_LABEL: Record<string, string> = {
-  pending_call: 'Pendiente',
-  retry_scheduled: 'Pendiente',
-  needs_review: 'Revisar',
-  unanswered: 'No contesta',
-  calling: 'Llamando',
-  confirmed_by_voice: 'Confirmado',
-  cancelled: 'Cancelado',
-  duplicate: 'Duplicado',
-  no_coverage: 'Fuera de cobertura',
-  shipped: 'En camino',
-  delivered: 'Entregado',
-  returned: 'Devuelto',
-};
 
 const money = (v: number) => `$${(v || 0).toLocaleString('es-CO')}`;
 const MEDIA_LABEL: Record<string, string> = { image: '📷 Foto', audio: '🎤 Nota de voz', video: '🎬 Video', document: '📄 Documento', sticker: '🙂 Sticker' };
@@ -119,7 +105,7 @@ function ChatRow({ c, now, multi }: { c: HomeChat; now: number; multi: boolean }
           {c.order ? (
             <>
               <p className="font-semibold text-slate-900">
-                {c.order.number} · {ORDER_LABEL[c.order.status] || c.order.status}
+                {c.order.number} · {orderStatusName(c.order.status)}
               </p>
               <p className="text-slate-500 truncate">
                 {c.order.product} · {money(c.order.total)}

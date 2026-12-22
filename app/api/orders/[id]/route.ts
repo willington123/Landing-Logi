@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { cloudEnabled, editOrder, patchOrderData, updateOrderAddress, updateOrderCustomer, updateOrderStatus } from '@/lib/server/db';
+import { cloudEnabled, db, editOrder, patchOrderData, updateOrderAddress, updateOrderCustomer, updateOrderStatus } from '@/lib/server/db';
 import type { OrderStatus } from '@/lib/types';
 import { getAgents, myAgent } from '@/lib/server/crm-store';
 import { getUser } from '@/lib/server/accounts';
 import { sessionUserId } from '@/lib/server/tenant';
 import { sellables } from '@/lib/server/products';
+import { fail, failFrom, ok } from '@/lib/server/http';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +19,19 @@ async function whoAmI(): Promise<string | null> {
 }
 
 const STATUSES: OrderStatus[] = ['pending_call', 'calling', 'confirmed_by_voice', 'needs_review', 'unanswered', 'retry_scheduled', 'cancelled', 'shipped', 'delivered', 'returned', 'duplicate', 'no_coverage'];
+
+// One order (the search opens it before the list has loaded).
+export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+  if (!cloudEnabled()) return fail('La base de datos no está configurada.', 503);
+  try {
+    const { data, error } = await (await db()).from('orders').select('data, status').eq('id', params.id).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data) return fail('Este pedido ya no existe.', 404);
+    return ok({ order: { ...(data.data as object), status: data.status } });
+  } catch (e: any) {
+    return failFrom(e);
+  }
+}
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
   if (!cloudEnabled()) return NextResponse.json({ success: false, error: 'La base de datos no está configurada.' }, { status: 503 });

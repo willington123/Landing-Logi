@@ -29,7 +29,7 @@ const OUTCOME: Record<string, { label: string; cls: string }> = {
   confirmed: { label: 'Confirmado', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-600/15' },
   cancelled: { label: 'Cancelado', cls: 'bg-red-50 text-red-700 ring-red-600/15' },
   callback: { label: 'Volver a llamar', cls: 'bg-purple-50 text-purple-700 ring-purple-600/15' },
-  review: { label: 'Revisar', cls: 'bg-blue-50 text-blue-700 ring-blue-600/15' },
+  review: { label: 'Por revisar', cls: 'bg-blue-50 text-blue-700 ring-blue-600/15' },
 };
 
 const ENDED: Record<string, string> = {
@@ -166,7 +166,7 @@ export default function VoiceAiPage() {
             <h2 className="text-xl font-semibold text-slate-900 tracking-tight">Confirmación de pedidos por llamada</h2>
             <p className="text-sm text-slate-500 mt-0.5">
               Un agente de voz con IA (Vapi) llama al cliente, confirma producto, total y dirección, y marca el pedido como Confirmado, Cancelado o
-              Revisar.
+              Por revisar.
             </p>
           </div>
 

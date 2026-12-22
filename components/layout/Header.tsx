@@ -9,6 +9,7 @@ import { SIDEBAR_TOGGLE_EVENT } from './Sidebar';
 import { logiStore } from '@/lib/store';
 import { CLOUD_SYNC_EVENT } from '@/lib/cloud';
 import { fetchAccount } from '@/lib/account-client';
+import GlobalSearch from '@/components/layout/GlobalSearch';
 import StoreAvatar, { STORE_LOGO_EVENT } from '@/components/layout/StoreAvatar';
 
 interface HeaderProps {
@@ -56,6 +57,7 @@ export default function Header({ title }: HeaderProps) {
       <h1 className="text-[17px] font-semibold text-slate-900 tracking-tight truncate">{title || 'Inicio'}</h1>
 
       <div className="ml-auto flex items-center gap-2">
+        <GlobalSearch />
         {currency && (
           <Link
             href="/settings"

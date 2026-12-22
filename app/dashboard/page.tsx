@@ -1,5 +1,6 @@
 'use client';
 
+import { orderStatusName } from '@/lib/order-status';
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Sidebar from '@/components/layout/Sidebar';
@@ -73,12 +74,12 @@ export default function DashboardPage() {
 
   const money = (v: number) => `$${v.toLocaleString('es-CO')}`;
   const statusChip: Record<string, { label: string; cls: string; Icon: typeof Clock }> = {
-    confirmed_by_voice: { label: 'Confirmado', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-600/15', Icon: CheckCircle2 },
-    pending_call: { label: 'Por llamar', cls: 'bg-amber-50 text-amber-700 ring-amber-600/15', Icon: Clock },
-    needs_review: { label: 'Revisar', cls: 'bg-blue-50 text-blue-700 ring-blue-600/15', Icon: AlertCircle },
-    cancelled: { label: 'Cancelado', cls: 'bg-slate-100 text-slate-600 ring-slate-500/15', Icon: AlertCircle },
-    duplicate: { label: 'Duplicado', cls: 'bg-slate-100 text-slate-500 ring-slate-500/15', Icon: AlertCircle },
-    no_coverage: { label: 'Fuera de cobertura', cls: 'bg-fuchsia-50 text-fuchsia-700 ring-fuchsia-600/15', Icon: AlertCircle },
+    confirmed_by_voice: { label: orderStatusName('confirmed_by_voice'), cls: 'bg-emerald-50 text-emerald-700 ring-emerald-600/15', Icon: CheckCircle2 },
+    pending_call: { label: orderStatusName('pending_call'), cls: 'bg-amber-50 text-amber-700 ring-amber-600/15', Icon: Clock },
+    needs_review: { label: orderStatusName('needs_review'), cls: 'bg-blue-50 text-blue-700 ring-blue-600/15', Icon: AlertCircle },
+    cancelled: { label: orderStatusName('cancelled'), cls: 'bg-slate-100 text-slate-600 ring-slate-500/15', Icon: AlertCircle },
+    duplicate: { label: orderStatusName('duplicate'), cls: 'bg-slate-100 text-slate-500 ring-slate-500/15', Icon: AlertCircle },
+    no_coverage: { label: orderStatusName('no_coverage'), cls: 'bg-fuchsia-50 text-fuchsia-700 ring-fuchsia-600/15', Icon: AlertCircle },
   };
 
   const stats = [
@@ -242,7 +243,7 @@ export default function DashboardPage() {
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {orders.slice(0, 5).map((order) => {
-                        const chip = statusChip[order.status] || { label: order.status, cls: 'bg-slate-100 text-slate-600 ring-slate-500/15', Icon: Clock };
+                        const chip = statusChip[order.status] || { label: orderStatusName(order.status), cls: 'bg-slate-100 text-slate-600 ring-slate-500/15', Icon: Clock };
                         return (
                           <tr key={order.id} className="hover:bg-slate-50/70 transition">
                             <td className="px-5 py-3 font-mono text-[13px] text-slate-500">{order.orderNumber}</td>
