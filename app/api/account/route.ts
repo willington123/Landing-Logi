@@ -1,5 +1,7 @@
 import { isAppointmentsBusiness } from '@/lib/server/agenda';
 import { NextRequest } from 'next/server';
+import { waitUntil } from '@vercel/functions';
+import { noteSeen } from '@/lib/server/platform-users';
 import { getUser, renameOrg, userOrgs } from '@/lib/server/accounts';
 import { getSubscription, isPlatformAdmin } from '@/lib/server/billing';
 import { currentOrgId, currentRole, envIntegrationsAllowed, sessionUserId } from '@/lib/server/tenant';
@@ -13,6 +15,7 @@ export async function GET() {
     const orgId = await currentOrgId();
     const uid = sessionUserId()!;
     const [user, orgs, role, sub, appointments] = await Promise.all([getUser(uid), userOrgs(uid), currentRole(), getSubscription(orgId).catch(() => null), isAppointmentsBusiness().catch(() => false)]);
+    waitUntil(noteSeen(uid).catch(() => {})); // for the platform admin's list of people
     const org = orgs.find((o) => o.id === orgId);
     return ok({
       user: user ? { id: user.id, email: user.email, name: user.name } : null,

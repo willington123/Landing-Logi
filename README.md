@@ -198,7 +198,8 @@ Cada tienda nueva tiene **7 días de prueba gratis** del plan Pro, sin tarjeta. 
 - **¿Olvidaste tu contraseña?** en el inicio de sesión envía un enlace que sirve una vez y vence en 1 hora. Al cambiarla se cierran las otras sesiones.
 - Correos automáticos: bienvenida al crear la tienda, pago recibido, cobro automático rechazado, prueba por terminar (2 días antes), plan sin cobro automático por vencer (3 días antes) y plan vencido. Cada aviso se envía una sola vez.
 - **Activarlo:** crea una cuenta en resend.com, verifica tu dominio (Domains → Add domain, y copias los registros DNS que te da) y agrega en Vercel `RESEND_API_KEY` y `EMAIL_FROM` (ej. `Konnexa <hola@tudominio.com>`).
-- Sin correos configurados: en **Admin plataforma** cada tienda tiene **Enlace para cambiar contraseña** (vence en 24 horas) para enviarlo por WhatsApp.
+- **Admin plataforma → Usuarios:** todas las personas con cuenta, sus tiendas y cuándo entraron por última vez. **Enviar acceso** le manda a la persona su usuario y un enlace para crear una contraseña nueva (vence en 24 horas); **Copiar enlace** sirve sin correos configurados, para enviarlo por WhatsApp.
+- **Admin plataforma → Comunicados:** un correo a todas las personas o a un grupo. El plan gratis de Resend deja enviar 100 correos al día: si se acaba, sigue al otro día con **Seguir enviando**.
 
 ## Anuncios de Meta: de qué anuncio viene cada venta
 - **Clic a WhatsApp** (campañas de mensajes): cuando alguien escribe desde un anuncio, el chat queda marcado con **📣 Anuncio** y el título del anuncio. El asistente IA sabe qué anuncio vio el cliente, y el pedido que salga de ese chat queda ligado al anuncio.
