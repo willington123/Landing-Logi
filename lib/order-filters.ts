@@ -29,9 +29,10 @@ export interface OrderFilters {
   noGuide: boolean;
   noDropi: boolean; // confirmed orders not yet in Dropi
   origin: OriginFilter;
+  risk: boolean; // may come back (lib/risk.ts); the page applies it, it needs the whole history
 }
 
-export const EMPTY_FILTERS: OrderFilters = { date: 'all', from: '', to: '', status: 'all', landing: '', place: '', wa: '', utm: '', noGuide: false, noDropi: false, origin: '' };
+export const EMPTY_FILTERS: OrderFilters = { date: 'all', from: '', to: '', status: 'all', landing: '', place: '', wa: '', utm: '', noGuide: false, noDropi: false, origin: '', risk: false };
 
 export const DATE_LABEL: Record<DateRange, string> = {
   all: 'Todas las fechas',
@@ -174,7 +175,7 @@ export function summarize(list: OrderItem[]) {
 }
 
 export function activeFilterCount(f: OrderFilters) {
-  return (f.date !== 'all' ? 1 : 0) + (f.landing ? 1 : 0) + (f.place ? 1 : 0) + (f.wa ? 1 : 0) + (f.utm ? 1 : 0) + (f.noGuide ? 1 : 0) + (f.noDropi ? 1 : 0) + (f.origin ? 1 : 0);
+  return (f.date !== 'all' ? 1 : 0) + (f.landing ? 1 : 0) + (f.place ? 1 : 0) + (f.wa ? 1 : 0) + (f.utm ? 1 : 0) + (f.noGuide ? 1 : 0) + (f.noDropi ? 1 : 0) + (f.origin ? 1 : 0) + (f.risk ? 1 : 0);
 }
 
 export function cleanSavedFilters(raw: unknown): OrderFilters {
@@ -190,6 +191,7 @@ export function cleanSavedFilters(raw: unknown): OrderFilters {
   if (typeof r.utm === 'string') f.utm = r.utm;
   f.noGuide = Boolean(r.noGuide);
   f.noDropi = Boolean(r.noDropi);
+  f.risk = Boolean(r.risk);
   if (r.origin && r.origin in ORIGIN_LABEL) f.origin = r.origin;
   return f;
 }

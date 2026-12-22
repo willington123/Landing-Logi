@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cloudEnabled, db, editOrder, patchOrderData, updateOrderAddress, updateOrderCustomer, updateOrderStatus } from '@/lib/server/db';
-import type { OrderStatus } from '@/lib/types';
+import type { OrderItem, OrderStatus } from '@/lib/types';
 import { getAgents, myAgent } from '@/lib/server/crm-store';
 import { getUser } from '@/lib/server/accounts';
 import { sessionUserId } from '@/lib/server/tenant';
@@ -45,6 +45,18 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
         : null;
       await patchOrderData(params.id, { inDropi });
       return NextResponse.json({ success: true, inDropi });
+    }
+    // "Ya lo revisé" in the return risk warning: { riskReviewed: string[] } (the reasons checked)
+    if (status === undefined && Array.isArray(body.riskReviewed)) {
+      const reasons = body.riskReviewed.filter((x: unknown): x is string => typeof x === 'string' && /^[a-z]{1,20}$/.test(x)).slice(0, 10);
+      const { data: found, error } = await (await db()).from('orders').select('data').eq('id', params.id).maybeSingle();
+      if (error) throw new Error(error.message);
+      if (!found) return fail('Pedido no encontrado.', 404);
+      const before = ((found.data as OrderItem).riskReviewed?.reasons || []).filter((x) => !reasons.includes(x));
+      const riskReviewed = { at: new Date().toISOString(), by: await whoAmI(), reasons: [...before, ...reasons] };
+      const saved = await (await db()).from('orders').update({ data: { ...(found.data as object), riskReviewed } }).eq('id', params.id);
+      if (saved.error) throw new Error(saved.error.message);
+      return ok({ riskReviewed });
     }
     // "Editar pedido": { edit: { customerName, phone, department, city, address, notes, productId?, offerName?, units, totalAmount } }
     if (status === undefined && body.edit && typeof body.edit === 'object') {

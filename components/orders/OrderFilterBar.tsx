@@ -2,7 +2,7 @@
 
 // Pedidos: filter bar, summary cards and status tabs.
 import React, { useMemo, useState } from 'react';
-import { CalendarDays, ChevronDown, FilterX, Package, Truck, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, FilterX, Package, ShieldAlert, Truck, X } from 'lucide-react';
 import type { OrderItem } from '@/lib/types';
 import {
   DATE_LABEL,
@@ -37,6 +37,7 @@ export function OrderFilterBar({
   landingNames,
   hideStatus,
   phoneOpen,
+  riskCount = 0,
 }: {
   all: OrderItem[]; // every order (for the option lists)
   base: OrderItem[]; // orders matching every filter except the status tab
@@ -44,6 +45,7 @@ export function OrderFilterBar({
   onChange: (f: OrderFilters) => void;
   landingNames: Record<string, string>;
   hideStatus?: boolean; // the board shows statuses as columns
+  riskCount?: number; // orders that may come back
   phoneOpen?: boolean; // on a phone: the filters are unfolded
 }) {
   const set = (patch: Partial<OrderFilters>) => onChange({ ...filters, ...patch });
@@ -112,6 +114,7 @@ export function OrderFilterBar({
   if (filters.utm) active.push({ label: filters.utm, off: { utm: '' } });
   if (filters.noGuide) active.push({ label: 'Sin guía', off: { noGuide: false } });
   if (filters.noDropi) active.push({ label: 'Falta en Dropi', off: { noDropi: false } });
+  if (filters.risk) active.push({ label: 'Con riesgo', off: { risk: false } });
 
   return (
     <div className="space-y-3">
@@ -222,6 +225,17 @@ export function OrderFilterBar({
         >
           <Package className="w-4 h-4" /> Falta en Dropi
         </button>
+        {(riskCount > 0 || filters.risk) && (
+          <button
+            type="button"
+            onClick={() => set({ risk: !filters.risk })}
+            aria-pressed={filters.risk}
+            title="Sin despachar, con señales de que se pueden devolver"
+            className={`h-9 px-3 rounded-lg border max-md:justify-center text-[13px] inline-flex items-center gap-1.5 transition ${filters.risk ? `${selectOn}` : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+          >
+            <ShieldAlert className="w-4 h-4" /> Con riesgo ({riskCount})
+          </button>
+        )}
         {(nFilters > 0 || filters.status !== 'all') && (
           <button type="button" onClick={() => onChange({ ...EMPTY_FILTERS })} className="h-9 px-2.5 rounded-lg text-[13px] text-slate-500 hover:text-slate-900 hover:bg-slate-100 inline-flex items-center gap-1.5">
             <FilterX className="w-4 h-4" /> Limpiar filtros

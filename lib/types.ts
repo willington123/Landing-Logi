@@ -299,7 +299,8 @@ export interface OrderItem {
   previousPhone?: string;
   editedAt?: string; // last time the team edited the order ("Editar pedido")
   correctedAt?: string; // last time the customer corrected the order in the chat (assistant) // phone before the team corrected it (e.g. the number had no WhatsApp)
-  confirmedVia?: string; // 'whatsapp' when the customer confirmed by WhatsApp
+  confirmedVia?: string; // 'whatsapp' or 'call' when the customer confirmed there; 'manual' = typed by the team
+  riskReviewed?: { at: string; by?: string | null; reasons: string[] } | null; // return risks the team already checked (lib/risk.ts)
   whatsappFrom?: string;
   carrier?: string | null; // transportadora, set when marked as shipped
   trackingNumber?: string | null; // número de guía

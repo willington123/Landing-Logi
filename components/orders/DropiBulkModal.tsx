@@ -1,13 +1,15 @@
 'use client';
 
 // "Para Dropi": confirmed orders in Dropi's bulk upload Excel, with what Dropi may reject marked before downloading.
+import { RiskBadge } from '@/components/orders/RiskBox';
+import { riskKey, type Risk } from '@/lib/risk';
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, Download, Loader2, X } from 'lucide-react';
 import type { OrderItem } from '@/lib/types';
 import { bulkRows, downloadDropiBulk, type BulkLink } from '@/lib/dropi-bulk';
 
-export default function DropiBulkModal({ orders, onClose, onDone }: { orders: OrderItem[]; onClose: () => void; onDone: () => void }) {
+export default function DropiBulkModal({ orders, risks, onClose, onDone }: { orders: OrderItem[]; risks?: Map<string, Risk>; onClose: () => void; onDone: () => void }) {
   const [links, setLinks] = useState<Record<string, BulkLink | null> | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [again, setAgain] = useState(false);
@@ -93,7 +95,7 @@ export default function DropiBulkModal({ orders, onClose, onDone }: { orders: Or
                       <input type="checkbox" className="mt-1 w-4 h-4 accent-slate-900 shrink-0" checked={picked?.has(r.order.id) ?? false} onChange={() => toggle(r.order.id)} aria-label={`Incluir ${r.order.orderNumber}`} />
                       <div className="min-w-0 flex-1">
                         <p className="text-[13px] text-slate-900 truncate">
-                          <span className="font-mono text-slate-400">{r.order.orderNumber}</span> · <b>{r.order.customerName}</b> · {r.order.productName} × {r.order.units}
+                          <span className="font-mono text-slate-400">{r.order.orderNumber}</span> · <b>{r.order.customerName}</b> · {r.order.productName} × {r.order.units} <RiskBadge risk={risks?.get(riskKey(r.order))} />
                         </p>
                         <p className="text-[12px] text-slate-500 truncate">
                           {r.cells[4]}, {r.cells[3]} · ${Math.round(r.order.totalAmount).toLocaleString('es-CO')}

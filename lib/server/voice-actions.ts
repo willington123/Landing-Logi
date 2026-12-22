@@ -158,7 +158,7 @@ export async function applyToolResult(call: CallRow, r: ToolResult): Promise<str
   switch (r.outcome) {
     case 'confirmed': {
       const address = r.correctedAddress && r.correctedAddress !== row.order.address ? { address: r.correctedAddress, previousAddress: row.order.address } : {};
-      await setOrderCallState(row.order.id, 'confirmed_by_voice', { nextCallAt: null, patch: { ...notes, ...address } });
+      await setOrderCallState(row.order.id, 'confirmed_by_voice', { nextCallAt: null, patch: { ...notes, ...address, confirmedVia: 'call' } });
       return 'Pedido confirmado. Despídete del cliente.';
     }
     case 'cancelled':

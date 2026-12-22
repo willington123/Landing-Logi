@@ -12,6 +12,8 @@ import HokoOrderStatus from '@/components/orders/HokoOrderStatus';
 import PregonaOrderStatus from '@/components/orders/PregonaOrderStatus';
 import OrderEditor from '@/components/orders/OrderEditor';
 import ShippingBox, { ShipBadges } from '@/components/orders/ShippingBox';
+import RiskBox, { RiskBadge } from '@/components/orders/RiskBox';
+import { orderRisks, riskKey } from '@/lib/risk';
 import NoveltyBox from '@/components/orders/NoveltyBox';
 import CopyForDropi from '@/components/orders/CopyForDropi';
 import DropiBulkModal from '@/components/orders/DropiBulkModal';
@@ -302,7 +304,9 @@ export default function OrdersPage() {
   };
 
   const bounds = dateBounds(filters);
-  const baseOrders = orders.filter((o) => matchesBase(o, filters, searchQuery, bounds));
+  // Orders that may come back, judged with the store's whole history.
+  const risks = useMemo(() => orderRisks(orders), [orders]);
+  const baseOrders = orders.filter((o) => matchesBase(o, filters, searchQuery, bounds) && (!filters.risk || risks.has(riskKey(o))));
   const filteredOrders = baseOrders.filter((o) => inTab(o, filters.status));
   // The list shows them in parts (thousands of rows would freeze the page). "Select all" takes only the rows shown.
   const [shown, setShown] = useState(LIST_PAGE);
@@ -521,9 +525,9 @@ export default function OrdersPage() {
             </p>
           )}
 
-          <OrderFilterBar all={orders} base={baseOrders} filters={filters} onChange={changeFilters} landingNames={landingNames} hideStatus={view === 'board'} phoneOpen={phoneFilters} />
+          <OrderFilterBar all={orders} base={baseOrders} filters={filters} onChange={changeFilters} landingNames={landingNames} hideStatus={view === 'board'} phoneOpen={phoneFilters} riskCount={risks.size} />
 
-          {view === 'board' && <OrdersBoard orders={baseOrders} landingNames={landingNames} onOpen={setSelectedOrder} onChanged={() => (refreshData(), loadExtra())} currentStoreId={currentStore?.id} />}
+          {view === 'board' && <OrdersBoard orders={baseOrders} risks={risks} landingNames={landingNames} onOpen={setSelectedOrder} onChanged={() => (refreshData(), loadExtra())} currentStoreId={currentStore?.id} />}
 
           {view === 'list' && bulkMsg && (
             <p className="flex items-center justify-between gap-3 rounded-xl bg-emerald-50 border border-emerald-100 px-4 py-2 text-[13px] text-emerald-800">
@@ -597,7 +601,7 @@ export default function OrdersPage() {
                       {order.city} · {order.comboName}
                     </p>
                     <p className="text-[11px] font-mono text-slate-400 flex items-center gap-1.5">
-                      {order.orderNumber} <OriginBadge order={order} /> {storeTag(order)} <ShipBadges order={order} />
+                      {order.orderNumber} <OriginBadge order={order} /> {storeTag(order)} <ShipBadges order={order} /> <RiskBadge risk={risks.get(riskKey(order))} />
                     </p>
                     <div className="mt-2 flex items-center justify-between gap-2">
                       <div className="flex flex-col items-start">
@@ -665,7 +669,7 @@ export default function OrdersPage() {
                         <div className="mt-1 flex gap-1 font-sans">
                           <OriginBadge order={order} />
                           {storeTag(order)}
-                          <ShipBadges order={order} />
+                          <ShipBadges order={order} /> <RiskBadge risk={risks.get(riskKey(order))} />
                         </div>
                       </td>
                       <td className="py-3.5 px-3">
@@ -713,7 +717,7 @@ export default function OrdersPage() {
 
       {/* Order Detail Modal */}
       {newOrder && <NewOrderModal onClose={() => setNewOrder(false)} onCreated={() => pullFromCloud()} />}
-      {dropiBulk && <DropiBulkModal orders={localOrders} onClose={() => setDropiBulk(false)} onDone={() => pullFromCloud()} />}
+      {dropiBulk && <DropiBulkModal orders={localOrders} risks={risks} onClose={() => setDropiBulk(false)} onDone={() => pullFromCloud()} />}
       {selectedOrder && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in">
           <div className="bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl max-w-lg w-full p-5 sm:p-6 space-y-4 ring-1 ring-inset ring-slate-600/15 max-h-[92vh] overflow-y-auto pb-[max(1.25rem,env(safe-area-inset-bottom))]">
@@ -738,6 +742,7 @@ export default function OrdersPage() {
 
             <div className="space-y-3 text-xs">
               <OrderStatusActions order={selectedOrder} onChanged={reloadAll} />
+              <RiskBox order={selectedOrder} risk={risks.get(riskKey(selectedOrder))} onChanged={reloadAll} />
               <OrderEditor order={selectedOrder} onSaved={reloadAll} />
               <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 rounded-xl">
                 <div>

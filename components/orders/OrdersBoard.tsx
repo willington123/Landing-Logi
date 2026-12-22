@@ -3,6 +3,8 @@
 // Pedidos as a board: one column per stage, cards you drag from one to the next (on phones, "Mover a…").
 // Moving a card changes the order's status like everywhere else (flows, Meta sales, reports follow).
 import { OriginBadge } from '@/components/orders/OriginBadge';
+import { RiskBadge } from '@/components/orders/RiskBox';
+import { riskKey, type Risk } from '@/lib/risk';
 import React, { useMemo, useState } from 'react';
 import { orderOrgHeaders, storeColor } from '@/lib/inbox-stores';
 import { AlertTriangle, Loader2, MapPin, Truck, X } from 'lucide-react';
@@ -61,11 +63,13 @@ export default function OrdersBoard({
   onOpen,
   onChanged,
   currentStoreId,
+  risks,
 }: {
   orders: OrderItem[]; // already filtered (every filter except the status tab)
   landingNames: Record<string, string>;
   onOpen: (o: OrderItem) => void;
   onChanged: () => void;
+  risks?: Map<string, Risk>; // orders that may come back
   currentStoreId?: string; // color of the session's store chip
 }) {
   const [dragId, setDragId] = useState<string | null>(null);
@@ -186,6 +190,11 @@ export default function OrdersBoard({
                       {o.source && ['shopify', 'shopify_cart', 'whatsapp_bot'].includes(o.source) && (
                         <span className="inline-block mt-1 mr-1">
                           <OriginBadge order={o} />
+                        </span>
+                      )}
+                      {risks?.has(riskKey(o)) && (
+                        <span className="inline-block mt-1 mr-1">
+                          <RiskBadge risk={risks.get(riskKey(o))} />
                         </span>
                       )}
                       {o._store && <span className={`inline-block mt-1 text-[10px] font-semibold px-1.5 py-0.5 rounded max-w-full truncate ${storeColor(o._org || currentStoreId || '')}`}>{o._store}</span>}
