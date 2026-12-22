@@ -7,8 +7,9 @@ import React, { useEffect, useState } from 'react';
 import HighImpactLandingRenderer from '@/components/landings/HighImpactLandingRenderer';
 import { logiStore } from '@/lib/store';
 import { LandingPageConfig } from '@/lib/types';
-import { initMetaPixel, trackPixelOnce } from '@/lib/meta-pixel';
-import { initTiktokPixel, trackTiktokOnce } from '@/lib/tiktok-pixel';
+import { initMetaPixels, trackPixelOnce } from '@/lib/meta-pixel';
+import { initTiktokPixels, trackTiktokOnce } from '@/lib/tiktok-pixel';
+import { pixelsFor, type PixelPlatform, type PublicPixel } from '@/lib/pixels';
 
 function NotFound() {
   return (
@@ -20,7 +21,7 @@ function NotFound() {
   );
 }
 
-export default function PublicLanding({ initial, slug, cloud }: { initial: LandingPageConfig | null; slug: string; cloud: boolean }) {
+export default function PublicLanding({ initial, slug, cloud, pixels }: { initial: LandingPageConfig | null; slug: string; cloud: boolean; pixels?: PublicPixel[] }) {
   const [config, setConfig] = useState<LandingPageConfig | null>(initial);
   const [loading, setLoading] = useState(!cloud && !initial);
 
@@ -49,31 +50,21 @@ export default function PublicLanding({ initial, slug, cloud }: { initial: Landi
     }
   }, [config, cloud]);
 
-  // Meta Pixel
+  // Pixels (Meta, TikTok): the store's list plus the ones written in this landing.
   useEffect(() => {
-    if (!config?.metaPixelId) return;
-    initMetaPixel(config.metaPixelId);
-    trackPixelOnce(`view-${config.id}`, 'ViewContent', {
-      content_name: config.productName,
-      content_ids: [config.id],
-      content_type: 'product',
-      value: config.promoPrice,
-      currency: config.currency || 'COP',
-    });
-  }, [config]);
-
-  // TikTok Pixel
-  useEffect(() => {
-    if (!config?.tiktokPixelId) return;
-    initTiktokPixel(config.tiktokPixelId);
-    trackTiktokOnce(`view-${config.id}`, 'ViewContent', {
-      id: config.id,
-      name: config.productName,
-      quantity: 1,
-      value: config.promoPrice,
-      currency: config.currency || 'COP',
-    });
-  }, [config]);
+    if (!config) return;
+    const all = pixels || pixelsFor([], config);
+    const ids = (platform: PixelPlatform) => all.filter((p) => p.platform === platform).map((p) => p.pixelId);
+    const currency = config.currency || 'COP';
+    if (ids('meta').length) {
+      initMetaPixels(ids('meta'));
+      trackPixelOnce(`view-${config.id}`, 'ViewContent', { content_name: config.productName, content_ids: [config.id], content_type: 'product', value: config.promoPrice, currency });
+    }
+    if (ids('tiktok').length) {
+      initTiktokPixels(ids('tiktok'));
+      trackTiktokOnce(`view-${config.id}`, 'ViewContent', { id: config.id, name: config.productName, quantity: 1, value: config.promoPrice, currency });
+    }
+  }, [config, pixels]);
 
   const submitOrder = async (order: any) => {
     if (!cloud) return logiStore.createOrder(order);
@@ -95,7 +86,7 @@ export default function PublicLanding({ initial, slug, cloud }: { initial: Landi
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.success) throw new Error(data.error || 'No pudimos registrar tu pedido. Inténtalo de nuevo.');
-    return { ...data.order, pixelEvent: data.pixelEvent, tiktokEvent: data.tiktokEvent };
+    return { ...data.order, pixelEvents: data.pixelEvents };
   };
 
   if (loading) return <div className="min-h-screen bg-white" />;
@@ -103,6 +94,12 @@ export default function PublicLanding({ initial, slug, cloud }: { initial: Landi
   return (
     <main className="min-h-screen bg-white">
       <HighImpactLandingRenderer config={config} previewMode={false} onOrderSubmit={submitOrder} />
+      <div className={`bg-[#0b0b0f] px-4 pt-4 text-center text-[12px] text-slate-400 ${config.enableStickyBar !== false ? 'pb-28 sm:pb-4' : 'pb-4'}`}>
+        <a href="?privacidad=1" className="underline underline-offset-2 hover:text-white">
+          Política de privacidad
+        </a>{' '}
+        · <a href="?privacidad=1#contacto" className="underline underline-offset-2 hover:text-white">Contacto</a>
+      </div>
     </main>
   );
 }

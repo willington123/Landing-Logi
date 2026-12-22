@@ -11,11 +11,14 @@ import PregonaConnection from '@/components/integrations/PregonaConnection';
 import LogiGhoConnection from '@/components/integrations/LogiGhoConnection';
 import McpConnection from '@/components/integrations/McpConnection';
 import PhoneCallsCard from '@/components/integrations/PhoneCallsCard';
-import { KeyConnection, ConversionsCard, MetaAdsConnection, VapiConnection, WhatsAppConnection, loadIntegrations, type IntegrationsInfo } from '@/components/integrations/Connections';
+import { KeyConnection, MetaAdsConnection, VapiConnection, WhatsAppConnection, loadIntegrations, type IntegrationsInfo } from '@/components/integrations/Connections';
 import Sidebar from '@/components/layout/Sidebar';
 import Header from '@/components/layout/Header';
 import LandingWizardModal from '@/components/landings/LandingWizardModal';
+import Link from 'next/link';
 import {
+  ChevronRight,
+  Target,
   Plug,
   Loader2,
   CheckCircle2,
@@ -652,11 +655,24 @@ export default function IntegrationsPage() {
                   onChanged={reload}
                 />
               )}
-              {show('meta') && (
+              {(show('meta') || show('tiktok')) && (
+                <Link href="/pixeles" className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex items-center gap-3 hover:border-slate-300">
+                  <span className="w-10 h-10 rounded-xl bg-brand-navy text-white flex items-center justify-center shrink-0">
+                    <Target className="w-5 h-5" />
+                  </span>
+                  <span className="min-w-0">
+                    <strong className="block text-[15px] font-semibold text-slate-900">Píxeles de Facebook y TikTok</strong>
+                    <span className="block text-xs text-slate-500">Agrega tus píxeles, elige en qué landings funcionan y cuándo cuenta una venta. Todo en un solo lugar.</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-slate-400 ml-auto shrink-0" />
+                </Link>
+              )}
+              {/* Store-wide tokens from before /pixeles: shown only while connected. */}
+              {show('meta') && integ.capi.connected && (
                 <KeyConnection
                   kind="capi"
-                  title="Meta: API de conversiones"
-                  description="Envía cada compra a Meta desde el servidor para que tus anuncios optimicen mejor (el píxel va en cada landing o en Configuración)."
+                  title="Meta: token general de conversiones"
+                  description="Lo usan los píxeles escritos dentro de una landing y los que trajiste a Píxeles sin token propio. Para un píxel nuevo, pon su token en Píxeles."
                   placeholder="Token de acceso de la API de conversiones"
                   docs={{ label: 'Events Manager → tu píxel → Configuración', href: 'https://business.facebook.com/events_manager2' }}
                   state={integ.capi}
@@ -665,11 +681,11 @@ export default function IntegrationsPage() {
                   extra={{ placeholder: 'Código de prueba (opcional)', field: 'testCode' }}
                 />
               )}
-              {show('tiktok') && (
+              {show('tiktok') && integ.tiktok?.connected && (
                 <KeyConnection
                   kind="tiktok"
-                  title="TikTok: API de eventos"
-                  description="Envía cada pedido y cada venta confirmada a TikTok desde el servidor, junto al píxel de TikTok de cada landing, para que tus anuncios de TikTok optimicen mejor."
+                  title="TikTok: token general de eventos"
+                  description="Lo usan los píxeles escritos dentro de una landing y los que trajiste a Píxeles sin token propio. Para un píxel nuevo, pon su token en Píxeles."
                   placeholder="Token de la API de eventos de TikTok"
                   docs={{ label: 'TikTok Ads Manager → Herramientas → Eventos', href: 'https://ads.tiktok.com/i18n/events_manager' }}
                   state={integ.tiktok || { connected: false }}
@@ -680,7 +696,6 @@ export default function IntegrationsPage() {
               )}
               {show('mcp') && <McpConnection />}
               {show('meta') && <MetaAdsConnection info={integ} onChanged={reload} />}
-              {show('meta') && <ConversionsCard info={integ} />}
               {show('envios') && <DropiConnection />}
               {show('envios') && <HokoConnection />}
               {show('envios') && <PregonaConnection />}

@@ -172,6 +172,16 @@ export async function upsertLanding(input: LandingPageConfig) {
   return { landing, replaced };
 }
 
+// Just what the pixels page needs of each landing.
+export async function listLandingRefs(): Promise<{ id: string; name: string; slug: string; published: boolean; metaPixelId?: string; tiktokPixelId?: string }[]> {
+  const { data, error } = await (await db())
+    .from('landings')
+    .select('id, slug, published, name:data->>productName, meta:data->>metaPixelId, tiktok:data->>tiktokPixelId')
+    .order('updated_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data || []).map((r: any) => ({ id: r.id, name: r.name || r.slug, slug: r.slug, published: Boolean(r.published), metaPixelId: r.meta || undefined, tiktokPixelId: r.tiktok || undefined }));
+}
+
 export async function listLandings(): Promise<LandingPageConfig[]> {
   const { data, error } = await (await db()).from('landings').select('data').order('updated_at', { ascending: false });
   if (error) throw new Error(error.message);

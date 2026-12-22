@@ -47,6 +47,8 @@ export interface StoredIntegrations {
   capi?: { token: string; testCode?: string | null; connectedAt: string };
   // TikTok Events API (server-side events for the TikTok pixel).
   tiktok?: { token: string; testCode?: string | null; connectedAt: string };
+  // Advertising pixels (page /pixeles), each with its own token. capi/tiktok above are the store-wide tokens from before.
+  pixels?: import('@/lib/server/pixels').StoredPixel[];
   anthropic?: { apiKey: string; connectedAt: string };
   // Meta Ads (read-only): spend and creatives of the store's ad account. accountId null = signed in, account not chosen yet.
   metaAds?: {

@@ -73,8 +73,9 @@ import {
 import confetti from 'canvas-confetti';
 import { LandingPageConfig, LandingDesign, ProductCombo } from '@/lib/types';
 import { logiStore } from '@/lib/store';
-import { trackPixel } from '@/lib/meta-pixel';
+import { trackPixel, trackPixelOn } from '@/lib/meta-pixel';
 import { trackTiktok } from '@/lib/tiktok-pixel';
+import type { PixelEvent } from '@/lib/pixels';
 
 const inter = Inter({ subsets: ['latin'], display: 'swap' });
 const playfair = Playfair_Display({ weight: ['600', '700'], style: ['normal', 'italic'], subsets: ['latin'], display: 'swap', preload: false });
@@ -285,24 +286,22 @@ export default function SalesPageRenderer({ config, previewMode = false, onOrder
       return;
     }
     if (!previewMode) {
-      // The server says which event this store counts at the form ("Lead" when the Purchase is sent on confirmation).
-      trackPixel(
-        (saved as any)?.pixelEvent === 'Lead' ? 'Lead' : 'Purchase',
-        {
-          content_name: config.productName,
-          content_ids: [config.id],
-          content_type: 'product',
-          num_items: combo.units,
-          value: combo.promoPrice,
-          currency: config.currency || 'COP',
-        },
-        saved.id || `order-${Date.now()}`
-      );
-      trackTiktok(
-        (saved as any)?.tiktokEvent === 'Lead' ? 'Lead' : 'Purchase',
-        { id: config.id, name: config.productName, quantity: combo.units, value: combo.promoPrice, currency: config.currency || 'COP' },
-        saved.id || `order-${Date.now()}`
-      );
+      const eventId = saved.id || `order-${Date.now()}`;
+      const value = combo.promoPrice;
+      const currency = config.currency || 'COP';
+      const meta = { content_name: config.productName, content_ids: [config.id], content_type: 'product', num_items: combo.units, value, currency };
+      const tiktok = { id: config.id, name: config.productName, quantity: combo.units, value, currency };
+      const events = (saved as any)?.pixelEvents as PixelEvent[] | undefined;
+      if (events) {
+        // The server says what each pixel counts at the form (a lead when its Purchase is sent on confirmation).
+        for (const e of events) {
+          if (e.platform === 'meta') trackPixelOn(e.pixelId, e.event === 'Lead' ? 'Lead' : 'Purchase', meta, eventId);
+          else trackTiktok(e.event === 'SubmitForm' ? 'SubmitForm' : 'Purchase', tiktok, eventId, e.pixelId);
+        }
+      } else {
+        trackPixel('Purchase', meta, eventId);
+        trackTiktok('Purchase', tiktok, eventId);
+      }
     }
     setSubmitting(false);
     setDone(saved);

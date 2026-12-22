@@ -3,6 +3,7 @@
 import { createHash } from 'crypto';
 import { CALLING_CODES, normalizePhone } from '@/lib/phone';
 import { capiConfig } from '@/lib/server/integrations';
+import type { ServerPixel } from '@/lib/server/pixels';
 
 export { normalizePhone };
 
@@ -22,7 +23,7 @@ const norm = (v?: string) =>
 
 export interface CapiPurchase {
   eventName?: 'Purchase' | 'Lead'; // Purchase by default
-  pixelId: string;
+  pixel: Pick<ServerPixel, 'pixelId' | 'token' | 'testCode'>;
   eventId: string;
   eventSourceUrl?: string;
   value: number;
@@ -36,8 +37,8 @@ export interface CapiPurchase {
 }
 
 export async function sendCapiPurchase(p: CapiPurchase): Promise<{ ok: boolean; error?: string; eventsReceived?: number }> {
-  const cfg = await capiConfig();
-  if (!cfg || !/^\d{10,20}$/.test(p.pixelId || '')) return { ok: false, error: 'CAPI no configurado' };
+  const { pixelId, token, testCode } = p.pixel;
+  if (!token || !/^\d{10,20}$/.test(pixelId || '')) return { ok: false, error: 'CAPI no configurado' };
 
   const [first, ...rest] = norm(p.customer.name).split(/\s+/);
   const cc = CALLING_CODES[p.customer.country || 'Colombia'] || CALLING_CODES.Colombia;
@@ -78,10 +79,31 @@ export async function sendCapiPurchase(p: CapiPurchase): Promise<{ ok: boolean; 
       },
     ],
   };
-  if (cfg.testCode) body.test_event_code = cfg.testCode;
+  if (testCode) body.test_event_code = testCode;
+  return post(pixelId, token, body);
+}
 
+// One visit marked with the "Probar eventos" code: it shows up there and checks that the token is this pixel's.
+export async function sendCapiTest(p: { pixelId: string; token: string; code: string; url: string; userAgent: string }) {
+  return post(p.pixelId, p.token, {
+    test_event_code: p.code,
+    data: [
+      {
+        event_name: 'ViewContent',
+        event_time: Math.floor(Date.now() / 1000),
+        event_id: `test-${Date.now()}`,
+        action_source: 'website',
+        event_source_url: p.url,
+        user_data: { client_user_agent: p.userAgent, external_id: [sha256('konnexa-test')] },
+        custom_data: { content_name: 'Prueba de Konnexa', content_type: 'product' },
+      },
+    ],
+  });
+}
+
+async function post(pixelId: string, token: string, body: Record<string, unknown>): Promise<{ ok: boolean; error?: string; eventsReceived?: number }> {
   try {
-    const res = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${p.pixelId}/events?access_token=${encodeURIComponent(cfg.token)}`, {
+    const res = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${pixelId}/events?access_token=${encodeURIComponent(token)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),

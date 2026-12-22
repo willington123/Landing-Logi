@@ -127,8 +127,6 @@ export default function AnalyticsDashboard() {
     return Array.from(m.values()).sort((a, b) => b.revenue - a.revenue);
   }, [filtered]);
 
-  const pixelDefault = logiStore.getStoreSettings().metaPixelId;
-  const withPixel = landings.filter((l) => l.metaPixelId).length;
 
   const stats = [
     { label: 'Pedidos', value: filtered.length.toLocaleString('es-CO'), hint: 'en el periodo', Icon: ShoppingBag },
@@ -315,8 +313,8 @@ export default function AnalyticsDashboard() {
         <div className="flex-1">
           <h3 className="text-[15px] font-semibold text-slate-900">Píxel de Meta</h3>
           <p className="text-sm text-slate-500">
-            {pixelDefault ? `Píxel por defecto: ${pixelDefault}. ` : 'No tienes un píxel por defecto. '}
-            {withPixel} de {landings.length} landings lo tienen configurado. Las conversiones y el costo por compra los ves en Meta Ads Manager.
+            Tus píxeles y las landings donde funcionan están en{' '}
+            <a href="/pixeles" className="font-semibold text-brand-navy hover:underline">Píxeles</a>. Las conversiones y el costo por compra los ves en Meta Ads Manager.
           </p>
         </div>
         <a

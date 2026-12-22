@@ -9,6 +9,7 @@ import { getAutoSettings } from '@/lib/server/crm-store';
 import { followUpStats } from '@/lib/server/followup';
 import { getConversionSettings } from '@/lib/server/conversions';
 import { capiConfig } from '@/lib/server/integrations';
+import { pixelsOverview } from '@/lib/server/pixels';
 import { getAgenda } from '@/lib/server/agenda';
 import { getSchedulerInfo } from '@/lib/server/scheduled';
 import { getDaily, getDailyState } from '@/lib/server/daily-summary';
@@ -60,7 +61,8 @@ export async function GET() {
       getBotSettings(),
       getAutoSettings(),
       getConversionSettings(),
-      capiConfig().catch(() => null),
+      // A pixel with its own token, or the store-wide connection from before.
+      Promise.all([capiConfig(), pixelsOverview()]).then(([c, p]) => Boolean(c || p.pixels.some((x) => x.active && x.token))).catch(() => false),
       getAgenda().catch(() => null),
       getSchedulerInfo().catch(() => ({}) as Record<string, any>),
       recent<{ type: string }>('wa_messages', 'type', (q) => q.eq('direction', 'out')).catch(() => []),
@@ -197,7 +199,7 @@ export async function GET() {
           when: conv.saleEvent === 'delivered' ? 'Un pedido se entrega' : conv.saleEvent === 'submit' ? 'Entra un pedido' : 'Un pedido se confirma',
           does: 'Le reporta la venta a Meta para que tus anuncios encuentren más compradores',
           state: capi ? 'on' : 'off',
-          detail: capi ? `Ventas de landings${conv.whatsapp ? ' y de chats de anuncios' : ''}.` : 'Falta conectar Meta (token de conversiones) en Integraciones.',
+          detail: capi ? `Ventas de landings${conv.whatsapp ? ' y de chats de anuncios' : ''}.` : 'Falta un píxel con su token de acceso en Píxeles.',
           count: capi ? n(orders.filter((o) => o.sale?.ok).length, 'venta reportada', 'ventas reportadas') : undefined,
           href: '/integrations',
         },
