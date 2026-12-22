@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { cloudEnabled, deleteOrders, listOrders } from '@/lib/server/db';
+import { cloudEnabled, deleteOrders, ordersPage } from '@/lib/server/db';
+import { ORDERS_PAGE } from '@/lib/orders-sync';
 import { maybeRunScheduled } from '@/lib/server/scheduled';
 
 export const dynamic = 'force-dynamic';
@@ -7,9 +8,11 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   if (!cloudEnabled()) return NextResponse.json({ success: false, error: 'La base de datos no está configurada.' }, { status: 503 });
   try {
+    // ?offset=500: the next page of older orders (the panel joins them, see lib/cloud.ts).
+    const offset = Math.min(1_000_000, Math.max(0, Math.floor(Number(req.nextUrl.searchParams.get('offset')) || 0)));
     // With Pedidos open, overdue WhatsApp templates and calls go out even if the scheduled task isn't running.
-    await maybeRunScheduled(req.nextUrl.origin, 'panel');
-    return NextResponse.json({ success: true, orders: await listOrders() });
+    if (!offset) await maybeRunScheduled(req.nextUrl.origin, 'panel');
+    return NextResponse.json({ success: true, ...(await ordersPage(offset, ORDERS_PAGE)) });
   } catch (e: any) {
     return NextResponse.json({ success: false, error: e.message }, { status: [401, 402, 403].includes((e as any)?.status) ? (e as any).status : 500 });
   }

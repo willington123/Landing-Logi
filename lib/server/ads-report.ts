@@ -1,5 +1,5 @@
 // "Creativos": Meta spend per ad joined with what Konnexa knows (chats from the ad, orders, confirmed sales).
-import { db } from '@/lib/server/db';
+import { allRows, db } from '@/lib/server/db';
 import { getConversationAds } from '@/lib/server/crm-store';
 import { adCreatives, adInsights } from '@/lib/server/meta-ads';
 import type { AdsConfig } from '@/lib/server/integrations';
@@ -110,12 +110,14 @@ export async function buildAdsReport(cfg: AdsConfig, range: AdRange, dates = ran
       }
     }),
   );
-  const [ordersRes, chatAds] = await Promise.all([
-    (await db()).from('orders').select('data, status').gte('created_at', fromIso).lte('created_at', toIso).limit(10000),
+  const d = await db();
+  const [orderRows, chatAds] = await Promise.all([
+    allRows<any>((a, b) =>
+      d.from('orders').select('data, status').gte('created_at', fromIso).lte('created_at', toIso).order('created_at', { ascending: true }).order('id', { ascending: true }).range(a, b),
+    ),
     getConversationAds().catch(() => ({}) as Record<string, { id: string; at: string }>),
   ]);
-  if (ordersRes.error) throw new Error(ordersRes.error.message);
-  const orders = (ordersRes.data || []).map((r: any) => ({ ...(r.data as OrderItem), status: r.status || r.data?.status }));
+  const orders = orderRows.map((r: any) => ({ ...(r.data as OrderItem), status: r.status || r.data?.status }));
 
   const rows = new Map<string, AdRow>();
   const row = (adId: string): AdRow => {

@@ -58,6 +58,20 @@ export async function db(): Promise<ScopedDb> {
   };
 }
 
+// Supabase returns at most 1000 rows per request, whatever .limit() says: anything that adds up orders or messages
+// reads page by page. The query needs a fixed order (created_at, then id) so no row is skipped between pages.
+const ROWS_PAGE = 1000;
+export async function allRows<T>(query: (from: number, to: number) => PromiseLike<{ data: any[] | null; error: { message: string } | null }>, max = 100_000): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; from < max; from += ROWS_PAGE) {
+    const { data, error } = await query(from, from + ROWS_PAGE - 1);
+    if (error) throw new Error(error.message);
+    out.push(...((data || []) as T[]));
+    if (!data || data.length < ROWS_PAGE) break;
+  }
+  return out;
+}
+
 // ---------- images ----------
 
 // Uploads every base64 image inside the landing to Storage and swaps it for its public URL.
@@ -257,6 +271,22 @@ export async function createOrder(order: OrderItem) {
   // "💰 ¡Nuevo pedido!" on the team's phones (never throws, waits at most 4 s).
   await (await import('@/lib/server/push')).pushNewOrder(order as any).catch(() => 0);
   return order;
+}
+
+// One page of orders for the panel, newest first, and how many there are in all.
+export async function ordersPage(offset: number, limit: number): Promise<{ orders: OrderItem[]; total: number }> {
+  const { data, error, count } = await (await db())
+    .from('orders')
+    .select('data, status', { count: 'exact' })
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .range(offset, offset + limit - 1);
+  // Asking past the end (orders were deleted meanwhile) is an empty page, not a failure.
+  if (error) {
+    if (offset > 0 && (error as { code?: string }).code === 'PGRST103') return { orders: [], total: 0 };
+    throw new Error(error.message);
+  }
+  return { orders: (data || []).map((r) => ({ ...(r.data as OrderItem), status: r.status as OrderItem['status'] })), total: count ?? (data || []).length };
 }
 
 // Merges extra fields into an order's JSON (e.g. the Conversions API result).

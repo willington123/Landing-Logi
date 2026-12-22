@@ -433,4 +433,6 @@ export interface AutomationFlow {
 }
 
 // Cancelled or duplicate: not a sale (left out of counts and totals, not dispatched, cancelled in Pregona).
+// The same statuses for a database filter: .not('status', 'in', VOID_STATUS_FILTER).
+export const VOID_STATUS_FILTER = '(cancelled,duplicate,no_coverage)';
 export const isVoidStatus = (s?: string | null) => s === 'cancelled' || s === 'duplicate' || s === 'no_coverage';

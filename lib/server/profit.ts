@@ -1,6 +1,6 @@
 // Rentabilidad: stored per store in the "settings" table (rows "profit_config" and "profit_ledger").
 // Only the owner and admins see or change it.
-import { db, listLandings } from '@/lib/server/db';
+import { allRows, db, listLandings } from '@/lib/server/db';
 import { getProducts } from '@/lib/server/products';
 import { adsConfig } from '@/lib/server/integrations';
 import { adDailySpend } from '@/lib/server/meta-ads';
@@ -62,9 +62,11 @@ async function ordersFor(since: string, until: string): Promise<{ inRange: Profi
   const from = new Date(new Date(`${since}T00:00:00-05:00`).getTime() - 90 * DAY).toISOString();
   const fromRange = new Date(`${since}T00:00:00-05:00`).toISOString();
   const to = new Date(`${until}T23:59:59.999-05:00`).toISOString();
-  const { data, error } = await (await db()).from('orders').select('data, status, created_at').gte('created_at', from).lte('created_at', to).limit(20000);
-  if (error) throw new Error(error.message);
-  const all = (data || []).map((r: any) => {
+  const d = await db();
+  const data = await allRows<any>((a, b) =>
+    d.from('orders').select('data, status, created_at').gte('created_at', from).lte('created_at', to).order('created_at', { ascending: true }).order('id', { ascending: true }).range(a, b),
+  );
+  const all = data.map((r: any) => {
     const o = r.data as OrderItem;
     return { createdAt: o.createdAt || r.created_at, status: r.status || o.status, totalAmount: Number(o.totalAmount) || 0, units: Number(o.units) || 1, productId: o.landingPageId || '', adId: o.adId || null };
   });

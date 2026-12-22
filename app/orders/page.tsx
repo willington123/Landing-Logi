@@ -18,7 +18,8 @@ import DropiBulkModal from '@/components/orders/DropiBulkModal';
 import NewOrderModal from '@/components/orders/NewOrderModal';
 import { WaFallbackBadge, WhatsAppOrderStatus, useNow, waFallbackPending } from '@/components/orders/WhatsAppOrderStatus';
 import { logiStore } from '@/lib/store';
-import { CLOUD_SYNC_EVENT, deleteOrders, pullFromCloud } from '@/lib/cloud';
+import { CLOUD_SYNC_EVENT, deleteOrders, pullFromCloud, useAllOrders } from '@/lib/cloud';
+import { fetchOrdersPage, fetchRest, mergeFirstPage } from '@/lib/orders-sync';
 import { OrderItem, OrderStatus } from '@/lib/types';
 import {
   ShoppingBag,
@@ -60,6 +61,7 @@ const ORIGIN_DETAIL: Record<Origin, string> = {
 
 const FILTERS_KEY = 'lp_order_filters';
 const VIEW_KEY = 'lp_orders_view';
+const LIST_PAGE = 100; // orders shown in the list before "Ver más"
 
 export default function OrdersPage() {
   const [localOrders, setLocalOrders] = useState<OrderItem[]>([]); // the session's store (synced cache)
@@ -73,20 +75,30 @@ export default function OrdersPage() {
   const othersRef = useRef(others);
   othersRef.current = others;
   const showCurrent = !stores || !stores.length || Boolean(chosen?.some((s) => s.current));
-  const loadExtra = useCallback(async () => {
+  const mainLoad = useAllOrders();
+  const [extraLoading, setExtraLoading] = useState(false);
+  const extraRef = useRef(extra);
+  extraRef.current = extra;
+  const extraSeq = useRef(0);
+  // newestOnly: a timed refresh, the older orders already loaded stay.
+  const loadExtra = useCallback(async (newestOnly = false) => {
     const list = othersRef.current;
-    if (!list.length) return setExtra({});
+    if (!list.length) {
+      setExtraLoading(false);
+      return setExtra({});
+    }
+    if (newestOnly && list.some((s) => !extraRef.current[s.id])) return; // the full load is still running
+    const seq = newestOnly ? extraSeq.current : ++extraSeq.current;
+    if (!newestOnly) setExtraLoading(true);
     const results = await Promise.allSettled(
       list.map((s) =>
-        fetch('/api/orders', { cache: 'no-store', headers: { 'x-kx-org': s.id } })
-          .then((r) => r.json())
-          .then((d) => {
-            if (!d.success) throw new Error(d.error || 'Error');
-            return (d.orders as OrderItem[]).map((o) => ({ ...o, _org: s.id, _store: s.name }));
-          }),
+        fetchOrdersPage(0, s.id)
+          .then((first) => (newestOnly ? mergeFirstPage(extraRef.current[s.id] || [], first) : fetchRest(first, s.id)))
+          .then((all) => all.map((o) => ({ ...o, _org: s.id, _store: s.name }))),
       ),
     );
-    if (othersRef.current !== list) return;
+    if (othersRef.current !== list || seq !== extraSeq.current) return;
+    if (!newestOnly) setExtraLoading(false);
     const next: Record<string, OrderItem[]> = {};
     const failed: string[] = [];
     results.forEach((r, i) => (r.status === 'fulfilled' ? (next[list[i].id] = r.value) : failed.push(list[i].name)));
@@ -104,6 +116,12 @@ export default function OrdersPage() {
     pullFromCloud();
     loadExtra();
   };
+  const refreshNewest = () => {
+    pullFromCloud({ newestOnly: true });
+    loadExtra(true);
+  };
+  // Older orders still on their way: totals and the Excel wait for them.
+  const loadingOlder = (showCurrent && mainLoad.loading) || extraLoading;
   const [filters, setFilters] = useState<OrderFilters>(EMPTY_FILTERS);
   const [landingNames, setLandingNames] = useState<Record<string, string>>({});
   const [searchQuery, setSearchQuery] = useState('');
@@ -176,7 +194,7 @@ export default function OrdersPage() {
   useEffect(() => {
     if (!anyCalling) return;
     const t = setInterval(() => {
-      if (document.visibilityState === 'visible') reloadAll();
+      if (document.visibilityState === 'visible') refreshNewest();
     }, 10000);
     return () => clearInterval(t);
   }, [anyCalling]);
@@ -188,7 +206,7 @@ export default function OrdersPage() {
   useEffect(() => {
     if (!anyWaPending) return;
     const t = setInterval(() => {
-      if (document.visibilityState === 'visible') reloadAll();
+      if (document.visibilityState === 'visible') refreshNewest();
     }, 30000);
     return () => clearInterval(t);
   }, [anyWaPending]);
@@ -241,13 +259,17 @@ export default function OrdersPage() {
   const bounds = dateBounds(filters);
   const baseOrders = orders.filter((o) => matchesBase(o, filters, searchQuery, bounds));
   const filteredOrders = baseOrders.filter((o) => inTab(o, filters.status));
+  // The list shows them in parts (thousands of rows would freeze the page). "Select all" takes only the rows shown.
+  const [shown, setShown] = useState(LIST_PAGE);
+  useEffect(() => setShown(LIST_PAGE), [filters, searchQuery]);
+  const listOrders = filteredOrders.slice(0, shown);
   const visibleChecked = filteredOrders.filter((o) => checked.has(o.id));
-  const allVisibleChecked = filteredOrders.length > 0 && visibleChecked.length === filteredOrders.length;
+  const allVisibleChecked = listOrders.length > 0 && listOrders.every((o) => checked.has(o.id));
   const toggleAllVisible = () =>
     setChecked((prev) => {
       const next = new Set(prev);
-      if (allVisibleChecked) filteredOrders.forEach((o) => next.delete(o.id));
-      else filteredOrders.forEach((o) => next.add(o.id));
+      if (allVisibleChecked) listOrders.forEach((o) => next.delete(o.id));
+      else listOrders.forEach((o) => next.add(o.id));
       return next;
     });
 
@@ -396,8 +418,8 @@ export default function OrdersPage() {
               <button
                 type="button"
                 onClick={() => downloadOrdersExcel(filteredOrders)}
-                disabled={filteredOrders.length === 0}
-                title="Descarga los pedidos que ves en la tabla (con los filtros aplicados)"
+                disabled={filteredOrders.length === 0 || loadingOlder}
+                title={loadingOlder ? 'Espera a que carguen todos los pedidos' : 'Descarga los pedidos que ves en la tabla (con los filtros aplicados)'}
                 className="h-9 px-3 text-sm font-medium whitespace-nowrap shrink-0 bg-white border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 transition disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <Download className="w-4 h-4" />
@@ -424,6 +446,20 @@ export default function OrdersPage() {
           </div>
 
           {extraError && <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2">{extraError}</p>}
+
+          {loadingOlder && (
+            <p role="status" className="flex items-center gap-2 text-[13px] text-slate-500">
+              <Loader2 className="w-4 h-4 animate-spin" /> Cargando los pedidos anteriores. Los totales se completan en unos segundos.
+            </p>
+          )}
+          {!loadingOlder && showCurrent && mainLoad.error && (
+            <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2">
+              No se cargaron todos los pedidos: los totales pueden estar incompletos.{' '}
+              <button type="button" onClick={reloadAll} className="font-semibold underline">
+                Reintentar
+              </button>
+            </p>
+          )}
 
           <OrderFilterBar all={orders} base={baseOrders} filters={filters} onChange={changeFilters} landingNames={landingNames} hideStatus={view === 'board'} />
 
@@ -473,7 +509,7 @@ export default function OrdersPage() {
           {/* Phone: one card per order (the table doesn't fit). */}
           <div className={`${view === 'list' ? '' : 'hidden'} md:hidden space-y-2`}>
             {filteredOrders.length === 0 && <p className="py-10 text-center text-sm text-slate-500">No hay pedidos con estos filtros.</p>}
-            {filteredOrders.map((order) => (
+            {listOrders.map((order) => (
               <div
                 key={`${order._org || ""}|${order.id}`}
                 onClick={() => setSelectedOrder(order)}
@@ -543,7 +579,7 @@ export default function OrdersPage() {
                       <td colSpan={8} className="py-12 text-center text-sm text-slate-500">No hay pedidos con estos filtros.</td>
                     </tr>
                   )}
-                  {filteredOrders.map((order) => (
+                  {listOrders.map((order) => (
                     <tr
                       key={`${order._org || ""}|${order.id}`}
                       onClick={() => setSelectedOrder(order)}
@@ -596,6 +632,16 @@ export default function OrdersPage() {
               </table>
             </div>
           </div>
+          {view === 'list' && filteredOrders.length > listOrders.length && (
+            <div className="text-center">
+              <button type="button" onClick={() => setShown((n) => n + LIST_PAGE)} className="h-10 px-4 rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50">
+                Ver {Math.min(LIST_PAGE, filteredOrders.length - listOrders.length)} más
+              </button>
+              <p className="mt-1.5 text-xs text-slate-400">
+                {listOrders.length.toLocaleString('es-CO')} de {filteredOrders.length.toLocaleString('es-CO')} pedidos
+              </p>
+            </div>
+          )}
         </main>
       </div>
 

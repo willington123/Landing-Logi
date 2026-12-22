@@ -143,10 +143,21 @@ export function matchesBase(o: OrderItem, f: OrderFilters, search: string, bound
 
 export const inTab = (o: OrderItem, tab: StatusTab) => tab === 'all' || (STATUS_TABS.find((t) => t.id === tab)?.statuses || []).includes(o.status);
 
+const CONFIRMED: OrderStatus[] = ['confirmed_by_voice', 'shipped', 'delivered', 'returned'];
+export const isConfirmedStatus = (s: OrderStatus) => CONFIRMED.includes(s);
+
+// The one confirmation rate of Konnexa (Pedidos, Analíticas, Inicio, Rentabilidad, MCP): over orders already decided
+// (confirmed or void), so new pending orders don't drag it down. null = nothing decided yet.
+export function confirmationRate(list: Pick<OrderItem, 'status'>[]): number | null {
+  const yes = list.filter((o) => isConfirmedStatus(o.status)).length;
+  const no = list.filter((o) => isVoidStatus(o.status)).length;
+  return yes + no ? yes / (yes + no) : null;
+}
+
 export function summarize(list: OrderItem[]) {
   const total = list.length;
   const cancelled = list.filter((o) => isVoidStatus(o.status)).length;
-  const confirmed = list.filter((o) => ['confirmed_by_voice', 'shipped', 'delivered', 'returned'].includes(o.status)).length;
+  const confirmed = list.filter((o) => isConfirmedStatus(o.status)).length;
   const delivered = list.filter((o) => o.status === 'delivered');
   const pending = list.filter((o) => PENDING.includes(o.status)).length;
   return {
@@ -157,8 +168,7 @@ export function summarize(list: OrderItem[]) {
     pending,
     confirmed,
     cancelled,
-    // Rates over orders already decided (confirmed or cancelled), so new pending orders don't drag them down.
-    confirmRate: confirmed + cancelled ? confirmed / (confirmed + cancelled) : null,
+    confirmRate: confirmationRate(list),
     cancelRate: confirmed + cancelled ? cancelled / (confirmed + cancelled) : null,
   };
 }

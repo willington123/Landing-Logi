@@ -12,7 +12,7 @@ import { samePhone } from '@/lib/server/wa-store';
 import { normalizePhone } from '@/lib/phone';
 import { applyShippingUpdate, findByExterno, linkOf } from '@/lib/server/pregona-hook';
 import type { ShipStage } from '@/lib/shipping';
-import type { OrderItem, OrderStatus } from '@/lib/types';
+import { VOID_STATUS_FILTER, type OrderItem, type OrderStatus } from '@/lib/types';
 
 export interface LogiGhoStored {
   secret?: string; // encrypted "whsec_…"
@@ -91,7 +91,7 @@ export async function findOrderForGuide(guia: string, refs: string[], phone: str
       .from('orders')
       .select('data, status')
       .gte('created_at', new Date(Date.now() - 30 * 86400_000).toISOString())
-      .not('status', 'in', '(cancelled,duplicate)')
+      .not('status', 'in', VOID_STATUS_FILTER)
       .order('created_at', { ascending: false })
       .limit(1500);
     const mine = read(data).filter((o) => samePhone(o, ph) && (!o.trackingNumber || o.trackingNumber === guia));
