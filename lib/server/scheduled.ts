@@ -106,6 +106,8 @@ async function runScheduledForOrg(origin: string | undefined, source: RunSource,
   await processFlows(new Date(), deadline).catch((e) => console.error('Flujos:', e));
   // Shopify abandoned carts whose wait ended.
   await (await import('@/lib/server/shopify-carts')).processCarts(new Date()).catch((e) => console.error('Carritos Shopify:', e));
+  // Products running out.
+  await (await import('@/lib/server/inventory')).processStockAlerts().catch((e) => console.error('Inventario:', e));
   // Keep what happened so the panel can explain it.
   const now = new Date().toISOString();
   const patch: Partial<SchedulerInfo> = {};
