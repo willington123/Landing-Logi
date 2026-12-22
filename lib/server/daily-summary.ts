@@ -6,6 +6,7 @@ import { currentOrgId } from '@/lib/server/tenant';
 import { insideServiceWindow, sendTemplate, sendText, whatsappEnabled } from '@/lib/server/whatsapp';
 import { addDays, localParts, toMin, zonedToUtc } from '@/lib/agenda';
 import { cleanDaily, DEFAULT_DAILY, summaryVars, tellsYesterday, type DailySummaryResult, type DailySummarySettings, type DailySummaryState, type SummaryOrder } from '@/lib/daily-summary';
+import { NOVELTY_COLUMNS, noveltyFromRow, openNovelty } from '@/lib/novelty';
 import { SUMMARY_PRESET, summaryText } from '@/lib/wa-templates';
 
 const SETTINGS = 'daily_summary';
@@ -54,7 +55,7 @@ export async function buildSummary(s: Pick<DailySummarySettings, 'time' | 'timez
     allRows<any>((a, b) =>
       d
         .from('orders')
-        .select('status, created_at, total:data->totalAmount, stage:data->shipStatus->>stage')
+        .select(`created_at, total:data->totalAmount, ${NOVELTY_COLUMNS}`)
         .gte('created_at', since)
         .order('created_at', { ascending: true })
         .order('id', { ascending: true })
@@ -63,7 +64,7 @@ export async function buildSummary(s: Pick<DailySummarySettings, 'time' | 'timez
     getSettings<{ storeName?: string; currency?: string }>().catch(() => null),
     rawDb().from('organizations').select('name').eq('id', await currentOrgId()).maybeSingle(),
   ]);
-  const recent: SummaryOrder[] = rows.map((r) => ({ status: r.status, createdAt: r.created_at, totalAmount: Number(r.total) || 0, stage: r.stage || null }));
+  const recent: SummaryOrder[] = rows.map((r) => ({ status: r.status, createdAt: r.created_at, totalAmount: Number(r.total) || 0, tracked: Boolean(r.ship_at || r.hoko_at || r.novelty), novelty: Boolean(openNovelty(noveltyFromRow(r))) }));
   return summaryVars({
     store: (org.data as any)?.name || settings?.storeName || 'Mi tienda',
     dayLabel: new Date(`${day}T12:00:00Z`).toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).replace(',', ''),

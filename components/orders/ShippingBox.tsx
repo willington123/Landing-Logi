@@ -2,6 +2,7 @@
 
 // In the order detail: "Ya está en Dropi" (marked by hand) and the tracking number. After typing the number, the
 // store sees the WhatsApp message for the customer, can edit it, and only sends it after confirming.
+import { openNovelty } from '@/lib/novelty';
 import React, { useEffect, useRef, useState } from 'react';
 import { compressImage, fileToDataUrl } from '@/lib/image-utils';
 import { orderOrgHeaders } from '@/lib/inbox-stores';
@@ -351,7 +352,8 @@ function Warn({ children }: { children: React.ReactNode }) {
 // Small marks in the orders list: already in Dropi / has a tracking number.
 export function ShipBadges({ order }: { order: OrderItem }) {
   const dropi = Boolean(order.inDropi || order.dropi?.orderId);
-  if (!dropi && !order.trackingNumber && !order.novelty) return null;
+  const novelty = openNovelty(order);
+  if (!dropi && !order.trackingNumber && !novelty) return null;
   return (
     <>
       {dropi && <span title="Ya está en Dropi" className="text-[10px] font-semibold font-sans px-1.5 py-0.5 rounded bg-orange-50 text-orange-700">Dropi</span>}
@@ -360,8 +362,8 @@ export function ShipBadges({ order }: { order: OrderItem }) {
           Guía
         </span>
       )}
-      {order.novelty && order.status === 'shipped' && (
-        <span title={`Novedad: ${order.novelty.text}`} className="text-[10px] font-semibold font-sans px-1.5 py-0.5 rounded bg-amber-50 text-amber-800">
+      {novelty && (
+        <span title={`Novedad: ${novelty.text}`} className="text-[10px] font-semibold font-sans px-1.5 py-0.5 rounded bg-amber-50 text-amber-800">
           Novedad
         </span>
       )}

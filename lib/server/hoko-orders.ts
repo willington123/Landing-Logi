@@ -2,6 +2,7 @@
 // guide updates Hoko posts back: tracking number, courier and the order's status.
 import { db, patchOrderData, updateOrderStatus } from '@/lib/server/db';
 import { GUIDE_STATES, HokoError, createHokoOrder, hokoConfig, hokoOrderDetail } from '@/lib/server/hoko';
+import { noveltySince } from '@/lib/novelty';
 import { isVoidStatus, type OrderItem, type OrderStatus } from '@/lib/types';
 
 const SENDABLE = new Set(['confirmed_by_voice', 'shipped', 'delivered']);
@@ -72,7 +73,9 @@ export async function hokoGuideUpdate(body: any): Promise<string> {
   await patchOrderData(order.id, {
     hoko: { ...(order.hoko || {}), guideState: Number.isFinite(state) ? state : null, guideStateName: info?.name || null, guide: detail?.guide || order.hoko?.guide || null, updatedAt: now },
     ...(detail?.guide && !order.trackingNumber ? { trackingNumber: detail.guide, carrier: detail.courier || order.hoko?.courier || order.carrier || null, guideAt: now } : {}),
-    ...(info?.novelty ? { novelty: { reason: 'carrier', text: lastNote || 'Novedad en la transportadora (Hoko)', at: now, by: 'Hoko', sent: false, fields: { novelty: lastNote } } } : {}),
+    // The same novelty again (Hoko repeats its notices) doesn't reopen one already solved.
+    ...(info?.novelty && !(order.hoko?.guideState === state && order.novelty && (order.novelty.fields?.novelty || '') === lastNote)
+      ? { novelty: { reason: 'carrier', text: lastNote || 'Novedad en la transportadora (Hoko)', at: now, since: noveltySince(order, now), by: 'Hoko', sent: false, fields: { novelty: lastNote } } } : {}),
   });
   // Move the order forward only (never back from delivered to shipped).
   const target = info?.status;

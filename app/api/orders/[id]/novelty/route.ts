@@ -6,6 +6,7 @@ import { NOVELTY_PRESET, noveltyMessage, noveltyTemplateText, noveltyVars, oneLi
 import { getAgents, myAgent } from '@/lib/server/crm-store';
 import { getUser } from '@/lib/server/accounts';
 import { sessionUserId } from '@/lib/server/tenant';
+import { noveltySince, openNovelty } from '@/lib/novelty';
 import { normalizePhone } from '@/lib/phone';
 import { fail, failFrom, ok } from '@/lib/server/http';
 import type { OrderItem } from '@/lib/types';
@@ -82,7 +83,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const message = String(b.message ?? '').trim().slice(0, 1500);
     const by = await whoAmI();
     const name = firstName(o.customerName);
-    const novelty = { reason: 'carrier', fields: f, text: oneLine(f.summary) || oneLine(f.novelty), at: new Date().toISOString(), by: by?.name || null, sent: false as boolean, error: null as string | null };
+    const now = new Date().toISOString();
+    const novelty = { reason: 'carrier', fields: f, text: oneLine(f.summary) || oneLine(f.novelty), at: now, since: noveltySince(o, now), by: by?.name || null, sent: false as boolean, error: null as string | null };
 
     const phone = chatOf(o);
     const save = (patch: Partial<typeof novelty>) => patchOrderData(o.id, { novelty: { ...novelty, ...patch }, ...(f.carrier && !o.carrier ? { carrier: f.carrier } : {}) });
@@ -111,6 +113,38 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     await recordOutbound({ phone, name: o.customerName, orderId: o.id, type: 'template', body: noveltyTemplateText(name, f), result, by, template: NOVELTY_PRESET.name });
     await save({ sent: result.ok, error: result.ok ? null : result.error || 'error de WhatsApp' });
     return result.ok ? ok({ sent: true, template: true }) : ok({ sent: false, error: `La novedad quedó anotada, pero la plantilla no salió: ${result.error || 'error de WhatsApp'}` });
+  } catch (e) {
+    return failFrom(e);
+  }
+}
+
+// Without writing to the customer. Body: { action: 'note', fields } | { action: 'resolve', note? } | { action: 'reopen' }.
+export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+  try {
+    const d = await db();
+    const { data: row, error } = await d.from('orders').select('data, status').eq('id', params.id).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!row) return fail('Pedido no encontrado.', 404);
+    const o = { ...(row.data as OrderItem), status: row.status as OrderItem['status'] };
+    const b = await req.json().catch(() => ({}));
+    const now = new Date().toISOString();
+    const by = (await whoAmI())?.name || null;
+    let patch: Partial<OrderItem>;
+    if (b.action === 'note') {
+      const f = fieldsOf(b.fields || {}, o);
+      const text = oneLine(f.summary) || oneLine(f.novelty);
+      if (!text) return fail('Escribe cuál es la novedad.');
+      if (!['shipped', 'confirmed_by_voice'].includes(o.status)) return fail('Solo se anotan novedades en pedidos confirmados o enviados.');
+      patch = { novelty: { reason: 'carrier', fields: { ...f }, text, at: now, since: noveltySince(o, now), by, sent: false, error: null }, ...(f.carrier && !o.carrier ? { carrier: f.carrier } : {}) };
+    } else if (b.action === 'resolve') {
+      if (!openNovelty(o)) return fail('Este pedido ya no tiene una novedad por resolver. Actualiza la página.', 409);
+      patch = { noveltyResolved: { at: now, by, note: oneLine(String(b.note ?? '')).slice(0, 200) || null } };
+    } else if (b.action === 'reopen') {
+      patch = { noveltyResolved: null };
+    } else return fail('Acción no válida.');
+    const saved = await d.from('orders').update({ data: { ...(row.data as object), ...patch } }).eq('id', params.id);
+    if (saved.error) throw new Error(saved.error.message);
+    return ok({});
   } catch (e) {
     return failFrom(e);
   }

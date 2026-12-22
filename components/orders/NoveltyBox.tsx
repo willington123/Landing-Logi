@@ -8,7 +8,8 @@ import React, { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ClipboardPaste, Loader2, Send, X } from 'lucide-react';
 import { orderOrgHeaders } from '@/lib/inbox-stores';
 import { CARRIERS } from '@/lib/crm';
-import { NOVELTY_REASONS, readCarrierText, type NoveltyFields } from '@/lib/wa-templates';
+import { openNovelty } from '@/lib/novelty';
+import { NOVELTY_REASONS, noveltySummary, readCarrierText, type NoveltyFields } from '@/lib/wa-templates';
 import type { OrderItem } from '@/lib/types';
 
 interface Preview {
@@ -28,15 +29,23 @@ async function call<T = any>(url: string, init?: RequestInit): Promise<T> {
 const when = (iso?: string | null) => (iso ? new Date(iso).toLocaleString('es-CO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 const titleCase = (s: string) => s.toLowerCase().replace(/(^|\s)\S/g, (m) => m.toUpperCase());
 
-const empty = (o: OrderItem): NoveltyFields => ({
-  summary: NOVELTY_REASONS[0].summary,
-  name: titleCase((o.customerName || '').trim()),
-  where: '',
-  phone: (o.phone || '').trim(),
-  guide: o.trackingNumber || '',
-  novelty: '',
-  carrier: o.carrier || '',
-});
+// Without writing to the customer: note it, mark it as solved or open it again.
+export const patchNovelty = (o: OrderItem, body: Record<string, unknown>) =>
+  call(`/api/orders/${encodeURIComponent(o.id)}/novelty`, { method: 'PATCH', headers: orderOrgHeaders(o), body: JSON.stringify(body) });
+
+// Starts with what the carrier already said, if it did.
+function empty(o: OrderItem): NoveltyFields {
+  const said = openNovelty(o) ? (o.shipStatus?.stage === 'novelty' && o.shipStatus.novelty) || o.novelty?.fields?.novelty || '' : '';
+  return {
+    summary: said ? noveltySummary(said) || '' : NOVELTY_REASONS[0].summary,
+    name: titleCase((o.customerName || '').trim()),
+    where: '',
+    phone: (o.phone || '').trim(),
+    guide: o.trackingNumber || '',
+    novelty: said,
+    carrier: o.carrier || '',
+  };
+}
 
 const FIELDS: { k: keyof NoveltyFields; label: string; placeholder: string; wide?: boolean }[] = [
   { k: 'name', label: 'Nombre', placeholder: 'Cristina Tejada' },
@@ -46,8 +55,8 @@ const FIELDS: { k: keyof NoveltyFields; label: string; placeholder: string; wide
   { k: 'novelty', label: 'Novedad (como la dice la transportadora)', placeholder: 'COORDINAR LA ENTREGA' },
 ];
 
-export default function NoveltyBox({ order, onChanged }: { order: OrderItem; onChanged?: () => void }) {
-  const [open, setOpen] = useState(false);
+export default function NoveltyBox({ order, onChanged, startOpen = false, onClose }: { order: OrderItem; onChanged?: () => void; startOpen?: boolean; onClose?: () => void }) {
+  const [open, setOpen] = useState(startOpen);
   const [f, setF] = useState<NoveltyFields>(() => empty(order));
   const [paste, setPaste] = useState('');
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -58,7 +67,7 @@ export default function NoveltyBox({ order, onChanged }: { order: OrderItem; onC
   const [done, setDone] = useState<string | null>(null);
 
   useEffect(() => {
-    setOpen(false);
+    setOpen(startOpen);
     setF(empty(order));
     setPaste('');
     setPreview(null);
@@ -86,6 +95,8 @@ export default function NoveltyBox({ order, onChanged }: { order: OrderItem; onC
 
   if (!order.trackingNumber && order.status !== 'shipped') return null;
   const last = order.novelty;
+  const pending = openNovelty(order);
+  const solved = !pending && order.noveltyResolved && order.noveltyResolved.at >= (last?.at || '') ? order.noveltyResolved : null;
   const set = (patch: Partial<NoveltyFields>) => (setF((x) => ({ ...x, ...patch })), setEdited(false));
 
   // The block copied from the carrier's portal fills every field it recognizes.
@@ -120,6 +131,21 @@ export default function NoveltyBox({ order, onChanged }: { order: OrderItem; onC
     }
   };
 
+  const quiet = async (body: Record<string, unknown>, text: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await patchNovelty(order, body);
+      setDone(text);
+      setOpen(false);
+      onChanged?.();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const tplReady = preview?.template?.status === 'APPROVED';
   const blocked = preview && (!preview.whatsapp || (!preview.canText && !tplReady));
   const input = 'mt-1 block w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] focus:outline-none focus:ring-2 focus:ring-amber-500/20';
@@ -135,7 +161,7 @@ export default function NoveltyBox({ order, onChanged }: { order: OrderItem; onC
             Avisar novedad
           </button>
         ) : (
-          <button type="button" aria-label="Cerrar novedad" onClick={() => setOpen(false)} className="h-8 w-8 rounded-lg text-slate-500 hover:bg-white inline-flex items-center justify-center">
+          <button type="button" aria-label="Cerrar novedad" onClick={() => (setOpen(false), onClose?.())} className="h-8 w-8 rounded-lg text-slate-500 hover:bg-white inline-flex items-center justify-center">
             <X className="w-4 h-4" />
           </button>
         )}
@@ -144,8 +170,20 @@ export default function NoveltyBox({ order, onChanged }: { order: OrderItem; onC
       {last && !open && (
         <p className="text-[12px] text-slate-600">
           Última: «{last.text}» · {when(last.at)}
-          {last.by ? ` · ${last.by}` : ''} · {last.sent ? <span className="text-emerald-700">enviada</span> : <span className="text-red-600">no enviada{last.error ? `: ${last.error}` : ''}</span>}
+          {last.by ? ` · ${last.by}` : ''} · {last.sent ? <span className="text-emerald-700">cliente avisado</span> : last.error ? <span className="text-red-600">no enviada: {last.error}</span> : 'sin avisar al cliente'}
         </p>
+      )}
+      {solved && !open && !done && (
+        <p className="text-[12px] text-emerald-700">
+          Resuelta · {when(solved.at)}
+          {solved.by ? ` · ${solved.by}` : ''}
+          {solved.note ? ` · ${solved.note}` : ''}
+        </p>
+      )}
+      {pending && !open && !startOpen && (
+        <button type="button" disabled={busy} onClick={() => quiet({ action: 'resolve' }, 'Novedad resuelta.')} className="h-8 px-3 rounded-lg border border-amber-300 bg-white text-amber-900 text-[12px] font-semibold disabled:opacity-50">
+          Marcar resuelta
+        </button>
       )}
       {done && (
         <p className="text-[12px] text-emerald-700 inline-flex items-center gap-1">
@@ -242,6 +280,16 @@ export default function NoveltyBox({ order, onChanged }: { order: OrderItem; onC
           >
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} Enviar novedad por WhatsApp
           </button>
+          {!pending && (
+            <button
+              type="button"
+              onClick={() => quiet({ action: 'note', fields: f }, 'Novedad anotada. La ves en Novedades.')}
+              disabled={busy || (!f.summary.trim() && !f.novelty.trim())}
+              className="w-full h-9 rounded-xl border border-amber-300 bg-white text-amber-900 text-[13px] font-semibold disabled:opacity-40"
+            >
+              Solo anotar, sin avisar
+            </button>
+          )}
         </div>
       )}
       {!open && error && <p className="text-[12px] text-red-600">{error}</p>}

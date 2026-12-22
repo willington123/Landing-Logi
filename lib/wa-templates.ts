@@ -136,6 +136,15 @@ export function noveltyMessage(firstName: string, f: NoveltyFields): string {
 
 const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
+// The carrier's words → what happened, for the customer (null = say it yourself).
+export function noveltySummary(novelty: string): string | null {
+  if (/coordinar/i.test(novelty)) return NOVELTY_REASONS[1].summary;
+  if (/direcci|nomenclatura/i.test(novelty)) return NOVELTY_REASONS[2].summary;
+  if (/ausente|cerrado|nadie/i.test(novelty)) return NOVELTY_REASONS[3].summary;
+  if (/reclam|oficina|recoger/i.test(novelty)) return NOVELTY_REASONS[0].summary;
+  return null;
+}
+
 // What the carrier's portal shows, pasted as is:
 //   Cristina Tejada / Reclama en la oficina principal de envía en Pitali... , PITALITO-HUILA / Tel: 3223641371 /
 //   014165704173 / COORDINAR LA ENTREGA <tab> ENVIA
@@ -180,10 +189,8 @@ export function readCarrierText(raw: string, carriers: readonly string[]): Parti
     rest.push(line);
   }
   if (rest.length) out.where = rest.join(', ');
-  if (/reclam|oficina|recoger/i.test(out.where || '')) out.summary = NOVELTY_REASONS[0].summary;
-  else if (/coordinar/i.test(out.novelty || '')) out.summary = NOVELTY_REASONS[1].summary;
-  else if (/direcci|nomenclatura/i.test(out.novelty || '')) out.summary = NOVELTY_REASONS[2].summary;
-  else if (/ausente|cerrado|nadie/i.test(out.novelty || '')) out.summary = NOVELTY_REASONS[3].summary;
+  const summary = /reclam|oficina|recoger/i.test(out.where || '') ? NOVELTY_REASONS[0].summary : noveltySummary(out.novelty || '');
+  if (summary) out.summary = summary;
   return out;
 }
 

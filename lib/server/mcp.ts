@@ -1,6 +1,7 @@
 // Konnexa MCP: a read-only connector so Claude (claude.ai, Claude Desktop, Claude Code) or any MCP client can ask
 // about a store's orders: how many, in which status, confirmed sales, cancellations, by day, product or city.
 // Transport: Streamable HTTP, stateless, plain JSON answers (no SSE). One address per store, opened by its key.
+import { openNovelty } from '@/lib/novelty';
 import { randomBytes } from 'crypto';
 import { db } from '@/lib/server/db';
 import { confirmationRate } from '@/lib/order-filters';
@@ -174,7 +175,7 @@ function row(o: OrderItem, full = false) {
     confirmado_en: o.confirmedAt || null,
     enviado_en: o.shippedAt || null,
     link_guia: o.trackingUrl || null,
-    novedad: o.novelty?.text || o.shipStatus?.novelty || null,
+    novedad: openNovelty(o)?.text || null,
     campana: o.utmCampaign || null,
     anuncio: o.adHeadline || o.adId || null,
   };
