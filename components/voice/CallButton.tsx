@@ -25,7 +25,7 @@ export function useVapiReady(): boolean | null {
   return ready;
 }
 
-const CALLABLE = ['pending_call', 'retry_scheduled', 'needs_review', 'unanswered', 'calling'];
+export const CALLABLE = ['pending_call', 'retry_scheduled', 'needs_review', 'unanswered', 'calling'];
 
 interface Props {
   order: OrderItem;

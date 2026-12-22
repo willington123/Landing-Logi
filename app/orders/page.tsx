@@ -6,7 +6,7 @@ import { storeColor } from '@/lib/inbox-stores';
 import Sidebar from '@/components/layout/Sidebar';
 import Header from '@/components/layout/Header';
 import LandingWizardModal from '@/components/landings/LandingWizardModal';
-import { CallButton } from '@/components/voice/CallButton';
+import { CALLABLE, CallButton } from '@/components/voice/CallButton';
 import DropiOrderStatus from '@/components/orders/DropiOrderStatus';
 import HokoOrderStatus from '@/components/orders/HokoOrderStatus';
 import PregonaOrderStatus from '@/components/orders/PregonaOrderStatus';
@@ -46,9 +46,10 @@ import {
 } from 'lucide-react';
 import { downloadOrdersExcel } from '@/lib/orders-export';
 import { OrderFilterBar } from '@/components/orders/OrderFilterBar';
+import PhoneOrdersBar from '@/components/orders/PhoneOrdersBar';
 import OrdersBoard from '@/components/orders/OrdersBoard';
 import { BulkStatus, OrderStatusActions } from '@/components/orders/OrderStatusActions';
-import { EMPTY_FILTERS, cleanSavedFilters, dateBounds, inTab, matchesBase, orderOrigin, type Origin, type OrderFilters } from '@/lib/order-filters';
+import { EMPTY_FILTERS, activeFilterCount, cleanSavedFilters, dateBounds, inTab, matchesBase, orderOrigin, type Origin, type OrderFilters } from '@/lib/order-filters';
 import { OriginBadge } from '@/components/orders/OriginBadge';
 
 const ORIGIN_DETAIL: Record<Origin, string> = {
@@ -133,6 +134,7 @@ export default function OrdersPage() {
   const [selectedOrder, setSelectedOrder] = useState<OrderItem | null>(null);
   const [bulkMsg, setBulkMsg] = useState<string | null>(null);
   const [dropiBulk, setDropiBulk] = useState(false);
+  const [phoneFilters, setPhoneFilters] = useState(false); // on a phone the filters open with a button
   const [newOrder, setNewOrder] = useState(false);
   const [isWizardOpen, setIsWizardOpen] = useState(false);
   // Deleting: checked rows, and the ids waiting for confirmation.
@@ -378,14 +380,28 @@ export default function OrdersPage() {
       <div className="flex-1 flex flex-col min-w-0">
         <Header onOpenWizard={() => setIsWizardOpen(true)} title="Pedidos" />
 
-        <main className={`px-4 sm:px-6 lg:px-8 py-6 lg:py-8 space-y-6 ${view === 'board' ? 'max-w-none' : 'max-w-[1280px]'} mx-auto w-full min-w-0`}>
+        <main className={`px-4 sm:px-6 lg:px-8 py-4 md:py-6 lg:py-8 space-y-3 md:space-y-6 ${view === 'board' ? 'max-w-none' : 'max-w-[1280px]'} mx-auto w-full min-w-0`}>
           {/* Intro + filters */}
           <div className="flex flex-col gap-3">
             <div>
-              {stores && multi && <StorePicker stores={stores} sel={sel} className="mb-3" />}
-              <p className="text-sm text-slate-500">Pedidos contraentrega: revisa confirmaciones, direcciones y el estado de cada uno.</p>
+              {stores && multi && <StorePicker stores={stores} sel={sel} className="md:mb-3" />}
+              <p className="hidden md:block text-sm text-slate-500">Pedidos contraentrega: revisa confirmaciones, direcciones y el estado de cada uno.</p>
             </div>
-            <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
+            <PhoneOrdersBar
+              search={searchQuery}
+              onSearch={setSearchQuery}
+              filterCount={activeFilterCount(filters)}
+              filtersOpen={phoneFilters}
+              onToggleFilters={() => setPhoneFilters((v) => !v)}
+              onNew={() => setNewOrder(true)}
+              view={view}
+              onView={changeView}
+              onExcel={() => downloadOrdersExcel(filteredOrders)}
+              excelDisabled={filteredOrders.length === 0 || loadingOlder}
+              excelHint={loadingOlder ? 'Espera a que carguen todos' : undefined}
+              onDropi={() => setDropiBulk(true)}
+            />
+            <div className="hidden md:flex flex-wrap gap-2">
               <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 self-start sm:self-auto" role="tablist" aria-label="Vista">
                 {(
                   [
@@ -461,7 +477,7 @@ export default function OrdersPage() {
             </p>
           )}
 
-          <OrderFilterBar all={orders} base={baseOrders} filters={filters} onChange={changeFilters} landingNames={landingNames} hideStatus={view === 'board'} />
+          <OrderFilterBar all={orders} base={baseOrders} filters={filters} onChange={changeFilters} landingNames={landingNames} hideStatus={view === 'board'} phoneOpen={phoneFilters} />
 
           {view === 'board' && <OrdersBoard orders={baseOrders} landingNames={landingNames} onOpen={setSelectedOrder} onChanged={() => (refreshData(), loadExtra())} currentStoreId={currentStore?.id} />}
 
@@ -474,7 +490,7 @@ export default function OrdersPage() {
             </p>
           )}
           {view === 'list' && visibleChecked.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] max-md:sticky max-md:top-[72px] max-md:z-10 max-md:shadow-md">
               <span className="text-sm text-slate-700">
                 {visibleChecked.length} {visibleChecked.length === 1 ? 'pedido seleccionado' : 'pedidos seleccionados'}
               </span>
@@ -513,17 +529,19 @@ export default function OrdersPage() {
               <div
                 key={`${order._org || ""}|${order.id}`}
                 onClick={() => setSelectedOrder(order)}
-                className={`bg-white rounded-2xl border p-4 active:bg-slate-50 ${checked.has(order.id) ? 'border-brand-blue/40' : 'border-slate-200/80'}`}
+                className={`bg-white rounded-2xl border p-3.5 active:bg-slate-50 ${checked.has(order.id) ? 'border-brand-blue/40' : 'border-slate-200/80'}`}
               >
                 <div className="flex items-start gap-3">
-                  <input
-                    type="checkbox"
-                    aria-label={`Seleccionar pedido ${order.orderNumber}`}
-                    checked={checked.has(order.id)}
-                    onClick={(e) => e.stopPropagation()}
-                    onChange={() => toggleChecked(order.id)}
-                    className="w-5 h-5 mt-0.5 rounded border-slate-300"
-                  />
+                  {/* The whole corner answers to the finger, not just the box. */}
+                  <label onClick={(e) => e.stopPropagation()} className="-m-3.5 mr-[-14px] p-3.5 shrink-0">
+                    <input
+                      type="checkbox"
+                      aria-label={`Seleccionar pedido ${order.orderNumber}`}
+                      checked={checked.has(order.id)}
+                      onChange={() => toggleChecked(order.id)}
+                      className="block w-5 h-5 rounded border-slate-300"
+                    />
+                  </label>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-start justify-between gap-2">
                       <p className="font-semibold text-slate-900 truncate">{order.customerName}</p>
@@ -540,9 +558,11 @@ export default function OrdersPage() {
                         {getStatusBadge(order.status)}
                         <WaFallbackBadge order={order} now={now} />
                       </div>
-                      <div onClick={(e) => e.stopPropagation()}>
-                        <CallButton order={order} onCalled={reloadAll} />
-                      </div>
+                      {CALLABLE.includes(order.status) && (
+                        <div onClick={(e) => e.stopPropagation()}>
+                          <CallButton order={order} onCalled={reloadAll} />
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
