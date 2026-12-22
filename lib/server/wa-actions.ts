@@ -215,8 +215,8 @@ export async function handleInbound(m: InboundMessage) {
     // "Actualizar datos": the order stays as it is; a person changes what the customer says.
     await reply(m.from, `Claro, ${name}. Escríbenos aquí qué dato quieres cambiar de tu pedido ${order.orderNumber} (dirección, ciudad, producto…) y lo corregimos antes de despacharlo.`, order.id);
     await patchOrderData(order.id, { changeRequestedAt: new Date().toISOString() }).catch(() => {});
-    const { setBotState } = await import('@/lib/server/bot');
-    await setBotState(m.from, { paused: true, pausedAt: new Date().toISOString(), reason: 'handoff', note: `Quiere cambiar datos del pedido ${order.orderNumber}.` }).catch(() => {});
+    const { changeAsked, setBotState } = await import('@/lib/server/bot');
+    await setBotState(m.from, { paused: true, pausedAt: new Date().toISOString(), reason: 'handoff', note: changeAsked(order.orderNumber) }).catch(() => {});
     await (await import('@/lib/server/push'))
       .pushToStore({ kind: 'handoff', chatId: m.from, title: `✏️ ${name || 'Un cliente'} quiere cambiar su pedido`, body: `${order.orderNumber}: responde en el chat y usa «Editar pedido».` })
       .catch(() => {});

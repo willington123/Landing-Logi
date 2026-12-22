@@ -3,7 +3,7 @@
 // the chat, and a warning when the order is already in Pregona, Dropi, Hoko or Shopify (the change doesn't travel).
 import Anthropic from '@anthropic-ai/sdk';
 import { db } from '@/lib/server/db';
-import { anthropic, chatHistory } from '@/lib/server/bot';
+import { anthropic, changeApplied, chatHistory } from '@/lib/server/bot';
 import { addNote } from '@/lib/server/crm-store';
 import { addAiReply } from '@/lib/server/billing';
 import { requestOrgSync } from '@/lib/server/tenant';
@@ -146,6 +146,8 @@ export async function applyChatChange(phone: string, text: string): Promise<stri
     const also = elsewhere.length ? `\n⚠️ Cámbialo también en ${elsewhere.join(' y ')}: allá no se actualiza solo.` : '';
     await addNote(phone, `✏️ Konnexa actualizó el pedido ${order.orderNumber} con lo que escribió el cliente:\n${lines.join('\n')}${also}`).catch(() => {});
     if (elsewhere.length) await pushTeam(phone, `✏️ ${order.customerName.split(' ')[0] || 'Un cliente'} cambió sus datos`, `${order.orderNumber}: actualizado en Konnexa. Cámbialo también en ${elsewhere.join(' y ')}.`);
+
+    await changeApplied(phone, order.orderNumber, elsewhere.join(' y ')).catch(() => {});
 
     const first = (name || order.customerName).split(' ')[0] || '';
     const shown = [
