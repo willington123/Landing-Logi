@@ -5,15 +5,16 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ShoppingBag, TrendingUp, Receipt, CheckCircle2, XCircle, Package, Eye, BarChart3, ExternalLink } from 'lucide-react';
 import { logiStore } from '@/lib/store';
-import { CLOUD_SYNC_EVENT } from '@/lib/cloud';
+import { CLOUD_SYNC_EVENT, pullFromCloud, useAllOrders } from '@/lib/cloud';
+import { confirmationRate, dateBounds, isConfirmedStatus } from '@/lib/order-filters';
 import { isVoidStatus, type LandingPageConfig, type OrderItem, type OrderStatus } from '@/lib/types';
 
 type Range = 'today' | '7d' | '30d' | 'all';
-const RANGES: { id: Range; label: string; days: number | null }[] = [
-  { id: 'today', label: 'Hoy', days: 0 },
-  { id: '7d', label: '7 días', days: 7 },
-  { id: '30d', label: '30 días', days: 30 },
-  { id: 'all', label: 'Todo', days: null },
+const RANGES: { id: Range; label: string; chart: number }[] = [
+  { id: 'today', label: 'Hoy', chart: 1 },
+  { id: '7d', label: '7 días', chart: 7 },
+  { id: '30d', label: '30 días', chart: 30 },
+  { id: 'all', label: 'Todo', chart: 30 },
 ];
 
 const STATUS_LABEL: Record<OrderStatus, string> = {
@@ -44,7 +45,6 @@ const STATUS_COLOR: Record<OrderStatus, string> = {
   duplicate: 'bg-slate-300',
   no_coverage: 'bg-fuchsia-400',
 };
-const CONFIRMED: OrderStatus[] = ['confirmed_by_voice', 'shipped', 'delivered', 'returned'];
 
 const money = (v: number) => `$${Math.round(v).toLocaleString('es-CO')}`;
 const pct = (a: number, b: number) => (b > 0 ? `${((a / b) * 100).toFixed(1)}%` : '—');
@@ -54,6 +54,7 @@ export default function AnalyticsDashboard() {
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const [landings, setLandings] = useState<LandingPageConfig[]>([]);
   const [range, setRange] = useState<Range>('30d');
+  const load = useAllOrders();
 
   useEffect(() => {
     const load = () => {
@@ -66,24 +67,24 @@ export default function AnalyticsDashboard() {
   }, []);
 
   const filtered = useMemo(() => {
-    const days = RANGES.find((r) => r.id === range)!.days;
-    if (days === null) return orders;
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    start.setDate(start.getDate() - days);
-    return orders.filter((o) => new Date(o.createdAt) >= start);
+    // The same days as the date filter in Pedidos ("7 días" = today and the 6 before).
+    const [from] = dateBounds({ date: range, from: '', to: '' });
+    return from ? orders.filter((o) => new Date(o.createdAt) >= from) : orders;
   }, [orders, range]);
 
   const active = filtered.filter((o) => !isVoidStatus(o.status));
   const revenue = active.reduce((s, o) => s + (o.totalAmount || 0), 0);
   const units = active.reduce((s, o) => s + (o.units || 0), 0);
-  const confirmed = filtered.filter((o) => CONFIRMED.includes(o.status)).length;
+  const confirmed = filtered.filter((o) => isConfirmedStatus(o.status)).length;
   const cancelled = filtered.filter((o) => isVoidStatus(o.status)).length;
   const totalViews = landings.reduce((s, l) => s + (l.viewsCount || 0), 0);
 
-  // Orders per day (last 14 days, or since the range start if shorter)
+  const rate = confirmationRate(filtered);
+  const decided = confirmed + cancelled;
+
+  // Orders per day of the period ("Todo": the last 30 days)
   const daily = useMemo(() => {
-    const span = range === 'today' ? 1 : range === '7d' ? 7 : 14;
+    const span = RANGES.find((r) => r.id === range)!.chart;
     const days: { key: string; label: string; count: number; amount: number }[] = [];
     for (let i = span - 1; i >= 0; i--) {
       const d = new Date();
@@ -120,15 +121,16 @@ export default function AnalyticsDashboard() {
   }, [landings, filtered]);
 
   const byCampaign = useMemo(() => {
-    const m = new Map<string, { source: string; campaign: string; orders: number; revenue: number; confirmed: number }>();
+    const m = new Map<string, { source: string; campaign: string; orders: number; revenue: number; confirmed: number; decided: number }>();
     filtered.forEach((o) => {
       const source = o.utmSource || 'directo';
       const campaign = o.utmCampaign || '—';
       const k = `${source}|${campaign}`;
-      const row = m.get(k) || { source, campaign, orders: 0, revenue: 0, confirmed: 0 };
+      const row = m.get(k) || { source, campaign, orders: 0, revenue: 0, confirmed: 0, decided: 0 };
       row.orders += 1;
       if (!isVoidStatus(o.status)) row.revenue += o.totalAmount || 0;
-      if (CONFIRMED.includes(o.status)) row.confirmed += 1;
+      if (isConfirmedStatus(o.status)) row.confirmed += 1;
+      if (isConfirmedStatus(o.status) || isVoidStatus(o.status)) row.decided += 1;
       m.set(k, row);
     });
     return Array.from(m.values()).sort((a, b) => b.revenue - a.revenue);
@@ -141,8 +143,8 @@ export default function AnalyticsDashboard() {
     { label: 'Pedidos', value: filtered.length.toLocaleString('es-CO'), hint: 'en el periodo', Icon: ShoppingBag },
     { label: 'Ventas', value: money(revenue), hint: 'sin cancelados', Icon: TrendingUp },
     { label: 'Ticket medio', value: active.length ? money(revenue / active.length) : '—', hint: 'por pedido', Icon: Receipt },
-    { label: 'Confirmados', value: pct(confirmed, filtered.length), hint: `${confirmed} de ${filtered.length}`, Icon: CheckCircle2 },
-    { label: 'Cancelados', value: pct(cancelled, filtered.length), hint: `${cancelled} pedidos`, Icon: XCircle },
+    { label: 'Confirmados', value: rate === null ? '—' : pct(confirmed, decided), hint: `${confirmed} de ${decided} ya decididos`, Icon: CheckCircle2 },
+    { label: 'Cancelados', value: pct(cancelled, decided), hint: `${cancelled} de ${decided} ya decididos`, Icon: XCircle },
     { label: 'Unidades', value: units.toLocaleString('es-CO'), hint: 'vendidas', Icon: Package },
   ];
 
@@ -166,7 +168,17 @@ export default function AnalyticsDashboard() {
         </div>
       </div>
 
-      {orders.length === 0 && (
+      {load.loading && <p role="status" className="text-[13px] text-slate-500">Cargando todos los pedidos. Las cifras se completan en unos segundos…</p>}
+      {!load.loading && load.error && (
+        <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2">
+          No se cargaron todos los pedidos: las cifras pueden estar incompletas.{' '}
+          <button type="button" onClick={() => pullFromCloud()} className="font-semibold underline">
+            Reintentar
+          </button>
+        </p>
+      )}
+
+      {!load.loading && orders.length === 0 && (
         <div className={`${card} p-8 text-center`}>
           <BarChart3 className="w-8 h-8 text-slate-300 mx-auto mb-3" />
           <h3 className="text-base font-semibold text-slate-900">Todavía no hay pedidos</h3>
@@ -192,15 +204,19 @@ export default function AnalyticsDashboard() {
       </section>
 
       <div className="grid lg:grid-cols-3 gap-6">
-        <section className={`${card} p-5 lg:col-span-2 min-w-0 overflow-hidden`}>
-          <h3 className="text-[15px] font-semibold text-slate-900 mb-4">Pedidos por día</h3>
-          <div className="flex items-end gap-px sm:gap-1.5 h-44 min-w-0">
+        <section className={`${card} p-5 lg:col-span-2 min-w-0 overflow-hidden flex flex-col`}>
+          <h3 className="text-[15px] font-semibold text-slate-900 mb-4">
+            Pedidos por día{range === 'all' && <span className="font-normal text-slate-400"> · últimos 30 días</span>}
+          </h3>
+          <div className="flex items-end gap-px sm:gap-1.5 h-44 lg:h-auto lg:min-h-44 lg:flex-1 min-w-0">
             {daily.map((d, i) => (
-              <div key={d.key} className="flex-1 flex flex-col items-center gap-1 min-w-0" title={`${d.label}: ${d.count} pedidos · ${money(d.amount)}`}>
+              <div key={d.key} className="flex-1 h-full flex flex-col items-center gap-1 min-w-0" title={`${d.label}: ${d.count} pedidos · ${money(d.amount)}`}>
                 <span className="hidden sm:block text-[10.5px] text-slate-500 tabular-nums">{d.count || ''}</span>
-                <div className="w-full rounded-t-md bg-brand-navy/80" style={{ height: `${(d.count / maxDay) * 100}%`, minHeight: d.count ? 4 : 1, opacity: d.count ? 1 : 0.15 }} />
-                {/* On a phone only every 5th day is labeled, so the labels fit. */}
-                <span className={`text-[10px] text-slate-400 truncate w-full text-center ${daily.length > 10 && i % 5 !== 0 ? 'invisible sm:visible' : ''}`}>{d.label}</span>
+                <div className="w-full flex-1 min-h-0 flex items-end">
+                  <div className="w-full rounded-t-md bg-brand-navy/80" style={{ height: `${(d.count / maxDay) * 100}%`, minHeight: d.count ? 4 : 1, opacity: d.count ? 1 : 0.15 }} />
+                </div>
+                {/* Many days: only every 5th is labeled, so the labels fit. */}
+                <span className={`text-[10px] text-slate-400 whitespace-nowrap ${daily.length > 10 && i % 5 !== 0 ? 'invisible w-0' : ''}`}>{d.label}</span>
               </div>
             ))}
           </div>
@@ -293,7 +309,7 @@ export default function AnalyticsDashboard() {
                     <td className="px-5 py-3 font-medium text-slate-900">{c.source}</td>
                     <td className="px-3 py-3 text-slate-600">{c.campaign}</td>
                     <td className="px-3 py-3 text-right tabular-nums text-slate-600">{c.orders}</td>
-                    <td className="px-3 py-3 text-right tabular-nums text-slate-600">{pct(c.confirmed, c.orders)}</td>
+                    <td className="px-3 py-3 text-right tabular-nums text-slate-600">{pct(c.confirmed, c.decided)}</td>
                     <td className="px-5 py-3 text-right tabular-nums font-semibold text-slate-900">{money(c.revenue)}</td>
                   </tr>
                 ))}

@@ -3,6 +3,7 @@
 // Transport: Streamable HTTP, stateless, plain JSON answers (no SSE). One address per store, opened by its key.
 import { randomBytes } from 'crypto';
 import { db } from '@/lib/server/db';
+import { confirmationRate } from '@/lib/order-filters';
 import { statusLabel } from '@/lib/flows';
 import { shipStageLabel } from '@/lib/shipping';
 import type { OrderItem } from '@/lib/types';
@@ -74,6 +75,7 @@ async function ordersBetween(from: Date, to: Date): Promise<OrderItem[]> {
       .gte('created_at', from.toISOString())
       .lte('created_at', to.toISOString())
       .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .range(i, i + 999);
     if (error) throw new Error(error.message);
     for (const r of data || []) out.push({ ...(r.data as OrderItem), status: (r.status || (r.data as any)?.status) as any });
@@ -103,6 +105,7 @@ function tally(list: OrderItem[]) {
   const noCoverage = list.filter((o) => o.status === 'no_coverage').length;
   const confirmed = list.filter((o) => CONFIRMED.has(o.status));
   const delivered = list.filter((o) => o.status === 'delivered').length;
+  const rate = confirmationRate(list);
   const returned = list.filter((o) => o.status === 'returned').length;
   return {
     pedidos: valid.length,
@@ -111,7 +114,7 @@ function tally(list: OrderItem[]) {
     valor_confirmado: confirmed.reduce((s, o) => s + amount(o), 0),
     cancelados: list.filter((o) => o.status === 'cancelled').length,
     fuera_de_cobertura: noCoverage,
-    tasa_confirmacion_pct: pct(confirmed.length, valid.length),
+    tasa_confirmacion_pct: rate === null ? null : Math.round(rate * 1000) / 10, // same formula as the panel
     tasa_entrega_pct: pct(delivered, delivered + returned),
   };
 }
@@ -208,7 +211,7 @@ export const TOOLS = [
   {
     name: 'resumen_pedidos',
     title: 'Resumen de pedidos por estado',
-    description: `Cuántos pedidos hay en un periodo y en qué estado: ventas confirmadas (confirmados + enviados + entregados + devueltos) y su valor, cancelados, tasa de confirmación y de entrega, y el conteo por grupo (${GROUP_HELP}) y por estado. Los montos van en pesos colombianos. Por defecto: hoy.`,
+    description: `Cuántos pedidos hay en un periodo y en qué estado: ventas confirmadas (confirmados + enviados + entregados + devueltos) y su valor, cancelados, tasa de confirmación (confirmados sobre los ya decididos: confirmados + cancelados, duplicados y fuera de cobertura; los pendientes no cuentan) y de entrega, y el conteo por grupo (${GROUP_HELP}) y por estado. Los montos van en pesos colombianos. Por defecto: hoy.`,
     inputSchema: { type: 'object', properties: periodProps, additionalProperties: false },
     annotations: { readOnlyHint: true },
   },

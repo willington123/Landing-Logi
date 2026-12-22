@@ -3,7 +3,9 @@
 // Keeps the panel's local cache (localStorage) in sync with Supabase when it is configured.
 // Pages keep reading logiStore synchronously; this module pulls fresh data from the
 // server and pushes changes back.
-import { logiStore, StoreSettings } from './store';
+import { useEffect, useSyncExternalStore } from 'react';
+import { fetchOrdersPage, fetchRest, mergeFirstPage } from './orders-sync';
+import { logiStore, setOrdersCache, StoreSettings } from './store';
 import type { LandingPageConfig, OrderItem } from './types';
 
 export const CLOUD_SYNC_EVENT = 'lp-cloud-synced';
@@ -30,21 +32,77 @@ async function getJSON(url: string) {
   return data;
 }
 
-// Downloads landings, orders and settings into the local cache.
-export async function pullFromCloud(): Promise<boolean> {
+// ---------- every order of the store ----------
+
+// Most pages only need the newest orders. Pedidos and Analíticas add up all of them: while one of those is open,
+// every sync also brings the older ones.
+export interface OrdersLoad {
+  loading: boolean; // the older orders are still coming: totals aren't final
+  error: boolean; // some orders couldn't be read
+}
+let allWanted = 0;
+let ordersLoad: OrdersLoad = { loading: true, error: false };
+const loadListeners = new Set<() => void>();
+const setOrdersLoad = (next: OrdersLoad) => {
+  if (next.loading === ordersLoad.loading && next.error === ordersLoad.error) return;
+  ordersLoad = next;
+  loadListeners.forEach((f) => f());
+};
+const SERVER_LOAD: OrdersLoad = { loading: true, error: false };
+
+export function useAllOrders(): OrdersLoad {
+  useEffect(() => {
+    allWanted++;
+    setOrdersLoad({ loading: true, error: false }); // the page's own sync (Sidebar) brings them
+    return () => {
+      allWanted--;
+    };
+  }, []);
+  return useSyncExternalStore(
+    (f) => {
+      loadListeners.add(f);
+      return () => loadListeners.delete(f);
+    },
+    () => ordersLoad,
+    () => SERVER_LOAD,
+  );
+}
+
+// Downloads landings, orders and settings into the local cache. newestOnly: a timed refresh, without the older orders.
+let pullSeq = 0;
+let fullSeq = 0;
+let appliedSeq = 0;
+export async function pullFromCloud(opts: { newestOnly?: boolean } = {}): Promise<boolean> {
   logiStore.purgeDemoData();
+  const seq = ++pullSeq;
   if (!(await isCloud())) {
+    setOrdersLoad({ loading: false, error: false });
     window.dispatchEvent(new Event(CLOUD_SYNC_EVENT));
     return false;
   }
+  const all = allWanted > 0 && !opts.newestOnly;
+  const full = all ? ++fullSeq : 0;
   try {
-    const [l, o, st] = await Promise.all([getJSON('/api/landings'), getJSON('/api/orders'), getJSON('/api/settings')]);
-    localStorage.setItem('logipages_landings', JSON.stringify(l.landings as LandingPageConfig[]));
-    localStorage.setItem('logipages_orders', JSON.stringify(o.orders as OrderItem[]));
-    if (st.settings) logiStore.saveStoreSettings({ ...logiStore.getStoreSettings(), ...(st.settings as StoreSettings) });
-    window.dispatchEvent(new Event(CLOUD_SYNC_EVENT));
+    const [l, o, st] = await Promise.all([getJSON('/api/landings'), fetchOrdersPage(), getJSON('/api/settings')]);
+    // A newer sync may have finished first: then this one only goes on to bring the older orders.
+    if (seq > appliedSeq) {
+      appliedSeq = seq;
+      localStorage.setItem('logipages_landings', JSON.stringify(l.landings as LandingPageConfig[]));
+      setOrdersCache(mergeFirstPage(logiStore.getOrders(), o));
+      if (st.settings) logiStore.saveStoreSettings({ ...logiStore.getStoreSettings(), ...(st.settings as StoreSettings) });
+      window.dispatchEvent(new Event(CLOUD_SYNC_EVENT));
+    }
+    if (all && full === fullSeq) {
+      const every = await fetchRest(o);
+      if (full !== fullSeq) return true; // another full sync started: that one finishes the job
+      // The newest page may have been refreshed while the older ones came.
+      setOrdersCache(appliedSeq === seq ? every : mergeFirstPage(every, { orders: logiStore.getOrders().slice(0, o.orders.length), total: o.total }));
+      setOrdersLoad({ loading: false, error: false });
+      window.dispatchEvent(new Event(CLOUD_SYNC_EVENT));
+    }
     return true;
   } catch (e) {
+    if (all && full === fullSeq) setOrdersLoad({ loading: false, error: true });
     console.error('No se pudo sincronizar con la nube:', e);
     return false;
   }
@@ -57,6 +115,7 @@ const KEEP = new Set(['logipages_gemini_api_key']);
 export const ORG_KEY = 'lp_org';
 
 export function clearLocalData() {
+  setOrdersCache(null);
   try {
     const keys: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {

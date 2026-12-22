@@ -10,6 +10,7 @@ import {
   CRMContact,
   AutomationFlow,
 } from './types';
+import { ORDERS_PAGE } from './orders-sync';
 import {
   DEFAULT_LANDING_PAGES,
   DEFAULT_ORDERS,
@@ -72,6 +73,19 @@ function safeSet<T>(key: string, value: T): void {
   }
 }
 
+// Orders live in memory while the panel is open: a store with thousands doesn't fit in localStorage (about 5 MB).
+// Only the newest ones are kept there, to show something at once the next time.
+// Without the cloud (local demo) localStorage is the only copy, so everything goes there.
+function saveOrders(orders: OrderItem[]): void {
+  if (ordersMem) setOrdersCache(orders);
+  else safeSet(STORAGE_KEYS.ORDERS, orders);
+}
+let ordersMem: OrderItem[] | null = null;
+export function setOrdersCache(orders: OrderItem[] | null): void {
+  ordersMem = orders;
+  if (orders) safeSet(STORAGE_KEYS.ORDERS, orders.slice(0, ORDERS_PAGE));
+}
+
 export const logiStore = {
   // Landings
   getLandings: (): LandingPageConfig[] => safeGet(STORAGE_KEYS.LANDINGS, DEFAULT_LANDING_PAGES),
@@ -116,7 +130,7 @@ export const logiStore = {
   },
 
   // Orders
-  getOrders: (): OrderItem[] => safeGet(STORAGE_KEYS.ORDERS, DEFAULT_ORDERS),
+  getOrders: (): OrderItem[] => ordersMem ?? safeGet(STORAGE_KEYS.ORDERS, DEFAULT_ORDERS),
 
   createOrder: (orderData: Omit<OrderItem, 'id' | 'orderNumber' | 'createdAt' | 'status'> & Partial<OrderItem>): OrderItem => {
     const orders = logiStore.getOrders();
@@ -129,7 +143,7 @@ export const logiStore = {
       ...orderData,
     };
     const updated = [newOrder, ...orders];
-    safeSet(STORAGE_KEYS.ORDERS, updated);
+    saveOrders(updated);
 
     // Increment landing order count
     const landings = logiStore.getLandings();
@@ -165,7 +179,7 @@ export const logiStore = {
     const remove = new Set(ids);
     const orders = logiStore.getOrders();
     const gone = orders.filter((o) => remove.has(o.id));
-    safeSet(STORAGE_KEYS.ORDERS, orders.filter((o) => !remove.has(o.id)));
+    saveOrders(orders.filter((o) => !remove.has(o.id)));
     safeSet(STORAGE_KEYS.CALL_TASKS, logiStore.getCallTasks().filter((c) => !remove.has(c.orderId)));
     // Local mode counts orders per landing; keep that number in step.
     if (typeof window !== 'undefined' && !(window as any).__lpCloud && gone.length) {
@@ -179,22 +193,22 @@ export const logiStore = {
 
   // Changes fields of an order in this browser only (the server already has them).
   patchOrderLocal: (orderId: string, patch: Partial<OrderItem>): void => {
-    const orders = logiStore.getOrders();
+    const orders = [...logiStore.getOrders()];
     const index = orders.findIndex((o) => o.id === orderId);
     if (index < 0) return;
     orders[index] = { ...orders[index], ...patch };
-    safeSet(STORAGE_KEYS.ORDERS, [...orders]);
+    saveOrders(orders);
   },
 
   updateOrderStatus: (orderId: string, status: OrderItem['status']): void => {
-    const orders = logiStore.getOrders();
+    const orders = [...logiStore.getOrders()];
     const index = orders.findIndex((o) => o.id === orderId);
     if (index >= 0) {
-      orders[index].status = status;
+      orders[index] = { ...orders[index], status };
       if (status === 'confirmed_by_voice') {
         orders[index].confirmedAt = new Date().toISOString();
       }
-      safeSet(STORAGE_KEYS.ORDERS, [...orders]);
+      saveOrders(orders);
       // Mirror to Supabase when the panel runs in cloud mode (flag set by lib/cloud.ts).
       if (typeof window !== 'undefined' && (window as any).__lpCloud) {
         fetch(`/api/orders/${encodeURIComponent(orderId)}`, {

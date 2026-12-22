@@ -1,9 +1,9 @@
 // Server-only storage for WhatsApp conversations and messages (Supabase).
 import { randomUUID } from 'crypto';
-import { db, patchOrderData } from '@/lib/server/db';
+import { allRows, db, patchOrderData } from '@/lib/server/db';
 import { getConversationAds, isTiktokChat, markTiktokChat, mentionsTiktok, setConversationAd } from '@/lib/server/crm-store';
 import { normalizePhone } from '@/lib/server/meta-capi';
-import type { OrderItem, OrderStatus } from '@/lib/types';
+import { VOID_STATUS_FILTER, type OrderItem, type OrderStatus } from '@/lib/types';
 import type { InboundMessage, SendResult, StatusUpdate } from '@/lib/server/whatsapp';
 
 export interface WaConversation {
@@ -325,16 +325,20 @@ export async function listConversations(limit = 200, include: string[] = []) {
 export async function latestOrdersFor(phones: string[]): Promise<Record<string, OrderSummary>> {
   if (!phones.length) return {};
   // Only the phone fields, so this stays light even with many orders.
-  const { data, error } = await (await db())
-    .from('orders')
-    .select('id, phone:data->>phone, from:data->>whatsappFrom, prev:data->>previousPhone, to:data->whatsapp->>to')
-    .gte('created_at', new Date(Date.now() - 60 * 86400_000).toISOString())
-    .not('status', 'in', '(cancelled,duplicate)')
-    .order('created_at', { ascending: false })
-    .limit(3000);
-  if (error) throw new Error(error.message);
+  const d = await db();
+  const since = new Date(Date.now() - 60 * 86400_000).toISOString();
+  const data = await allRows<any>((a, b) =>
+    d
+      .from('orders')
+      .select('id, phone:data->>phone, from:data->>whatsappFrom, prev:data->>previousPhone, to:data->whatsapp->>to')
+      .gte('created_at', since)
+      .not('status', 'in', VOID_STATUS_FILTER)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(a, b),
+  );
   const out: Record<string, string> = {};
-  for (const r of (data || []) as any[]) {
+  for (const r of data) {
     const o = { phone: r.phone || '', whatsappFrom: r.from || undefined, previousPhone: r.prev || undefined, whatsapp: r.to ? { to: r.to } : undefined } as any;
     for (const ph of phones) if (!out[ph] && samePhone(o, ph)) out[ph] = r.id;
   }
@@ -536,16 +540,20 @@ export async function dueWaFallbackOrders(limit = 20): Promise<OrderItem[]> {
 // Different customers this store wrote to first with a template in the last 24 h (what Meta's daily limit counts).
 export async function templateRecipients24h(): Promise<number> {
   const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-  const { data, error } = await (await db())
-    .from('wa_messages')
-    .select('conversation_id')
-    .eq('direction', 'out')
-    .eq('type', 'template')
-    .neq('status', 'failed')
-    .gte('created_at', since)
-    .limit(20000);
-  if (error) throw new Error(error.message);
-  return new Set((data || []).map((r: { conversation_id: string }) => r.conversation_id)).size;
+  const d = await db();
+  const data = await allRows<{ conversation_id: string }>((a, b) =>
+    d
+      .from('wa_messages')
+      .select('conversation_id')
+      .eq('direction', 'out')
+      .eq('type', 'template')
+      .neq('status', 'failed')
+      .gte('created_at', since)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(a, b),
+  );
+  return new Set(data.map((r: { conversation_id: string }) => r.conversation_id)).size;
 }
 
 // Templates sent by flows before the chat saved their full text show as "[envio_de_guia] Oscar · 2400…". When the

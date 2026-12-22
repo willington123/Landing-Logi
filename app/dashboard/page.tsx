@@ -12,6 +12,7 @@ import { fetchAccount } from '@/lib/account-client';
 import { CallButton, useVapiReady } from '@/components/voice/CallButton';
 import { logiStore } from '@/lib/store';
 import { CLOUD_SYNC_EVENT } from '@/lib/cloud';
+import { confirmationRate as rateOf, isConfirmedStatus } from '@/lib/order-filters';
 import { LandingPageConfig, OrderItem, VoiceCallTask, isVoidStatus } from '@/lib/types';
 import {
   Sparkles,
@@ -66,9 +67,9 @@ export default function DashboardPage() {
     .filter((o) => !isVoidStatus(o.status))
     .reduce((sum, o) => sum + o.totalAmount, 0);
 
-  const confirmedOrdersCount = orders.filter((o) => o.status === 'confirmed_by_voice').length;
+  const confirmedOrdersCount = orders.filter((o) => isConfirmedStatus(o.status)).length;
   const pendingCallsCount = orders.filter((o) => o.status === 'pending_call' || o.status === 'calling').length;
-  const confirmationRate = orders.length > 0 ? Math.round((confirmedOrdersCount / orders.length) * 100) : 0;
+  const confirmationRate = Math.round((rateOf(orders) || 0) * 100);
 
   const money = (v: number) => `$${v.toLocaleString('es-CO')}`;
   const statusChip: Record<string, { label: string; cls: string; Icon: typeof Clock }> = {
