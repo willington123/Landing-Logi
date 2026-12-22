@@ -50,7 +50,8 @@ export interface SummaryOrder {
   status: OrderStatus;
   createdAt: string;
   totalAmount: number;
-  stage: string | null; // where the carrier has it (only stores whose carrier reports it)
+  tracked: boolean; // the carrier has reported something about it, or the team noted it
+  novelty: boolean; // a delivery problem nobody has solved (lib/novelty.ts)
 }
 
 // {{1}} store, {{2}} day, {{3}} orders, {{4}} confirmed, {{5}} not going out, {{6}} to confirm, {{7}} to ship, {{8}} delivery problems.
@@ -60,7 +61,7 @@ export function summaryVars(p: { store: string; dayLabel: string; day: SummaryOr
   const s = summarize(p.day as unknown as OrderItem[]);
   const sold = p.day.filter((o) => isConfirmedStatus(o.status)).reduce((n, o) => n + (o.totalAmount || 0), 0);
   const now = summarize(p.recent as unknown as OrderItem[]);
-  const tracked = p.recent.some((o) => o.stage);
+  const tracked = p.recent.some((o) => o.tracked);
   return [
     p.store,
     p.dayLabel,
@@ -69,6 +70,6 @@ export function summaryVars(p: { store: string; dayLabel: string; day: SummaryOr
     String(s.cancelled),
     String(now.pending),
     String(p.recent.filter((o) => o.status === 'confirmed_by_voice').length),
-    tracked ? String(p.recent.filter((o) => o.status === 'shipped' && o.stage === 'novelty').length) : 'sin datos de la transportadora',
+    tracked ? String(p.recent.filter((o) => o.novelty).length) : 'sin datos de la transportadora',
   ].map((v) => v.replace(/\s+/g, ' ').trim() || '-');
 }

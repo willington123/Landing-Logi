@@ -3,6 +3,7 @@
 // - POST /api/pregona/webhook/<org>  → the carrier's status of a sale: guide generated, in transit, novelty, delivered…
 // A shipping update saves the guide and the status, moves the order forward and starts the store's flows
 // ("El envío cambia" → WhatsApp to the customer).
+import { noveltySince } from '@/lib/novelty';
 import { randomBytes, timingSafeEqual } from 'crypto';
 import { db, patchOrderData, updateOrderStatus } from '@/lib/server/db';
 import { STAGE_STATUS, shipStageLabel, shipStageOf, type ShipStage } from '@/lib/shipping';
@@ -174,7 +175,7 @@ export async function applyShippingUpdate(order: OrderItem, f: ShippingFields, f
     ...(newGuide ? { trackingNumber: guia, guideAt: now } : {}),
     ...(newUrl ? { trackingUrl: urlGuia } : {}),
     ...(transportadora && (newGuide || !order.carrier) ? { carrier: transportadora } : {}),
-    ...(stage === 'novelty' ? { novelty: { reason: 'carrier', text: novedad || text, at: now, by: from.by, sent: false, fields: { novelty: novedad || text, guide: guia || order.trackingNumber || '', carrier: transportadora || order.carrier || '' } } } : {}),
+    ...(stage === 'novelty' ? { novelty: { reason: 'carrier', text: novedad || text, at: now, since: noveltySince(order, now), by: from.by, sent: false, fields: { novelty: novedad || text, guide: guia || order.trackingNumber || '', carrier: transportadora || order.carrier || '' } } } : {}),
   });
   // Move the order forward only (never back from delivered to shipped). Its own flows run here ("Aviso de envío").
   const target = stage ? STAGE_STATUS[stage] : null;

@@ -10,7 +10,7 @@ import InstallApp from '@/components/layout/InstallApp';
 import StoreAvatar, { STORE_LOGO_EVENT } from '@/components/layout/StoreAvatar';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutDashboard, Sparkles, Layers, ShoppingBag, PhoneCall, MessageSquare, Workflow, BarChart3, Plug, Settings, X, LogOut, CreditCard, ShieldCheck, FileText, ChevronsUpDown, ChevronDown, Check, Megaphone, Plus, Store, CalendarDays, Globe, Menu, Package, Users, Building2, Wallet, Send } from 'lucide-react';
+import { LayoutDashboard, Sparkles, Layers, ShoppingBag, PhoneCall, MessageSquare, Workflow, BarChart3, Plug, Settings, X, LogOut, CreditCard, ShieldCheck, FileText, ChevronsUpDown, ChevronDown, Check, Megaphone, Plus, Store, CalendarDays, Globe, Menu, Package, Users, Building2, Wallet, Send, PackageX } from 'lucide-react';
 
 interface AccountInfo {
   user: { id: string; email: string; name: string | null } | null;
@@ -38,6 +38,7 @@ const NAV_GROUPS = [
     items: [
       { href: '/voice-ai', label: 'Llamadas IA', icon: PhoneCall },
       { href: '/crm', label: 'Mensajes', icon: MessageSquare },
+      { href: '/novedades', label: 'Novedades', icon: PackageX },
       { href: '/oficina', label: 'Oficina', icon: Building2 },
       { href: '/plantillas', label: 'Plantillas', icon: FileText },
     ],
@@ -74,7 +75,7 @@ function navGroups(type?: 'store' | 'appointments', role?: string) {
   };
   const order = ['/dashboard', '/agenda', '/reservas'];
   return groups.map((g) =>
-    g.label === 'Vender' ? { ...g, items: g.items.map((i) => swap[i.href] || i).sort((a, b) => order.indexOf(a.href) - order.indexOf(b.href)) } : g,
+    g.label === 'Vender' ? { ...g, items: g.items.map((i) => swap[i.href] || i).sort((a, b) => order.indexOf(a.href) - order.indexOf(b.href)) } : { ...g, items: g.items.filter((i) => i.href !== '/novedades') },
   );
 }
 
