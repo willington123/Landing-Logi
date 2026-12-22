@@ -6,19 +6,11 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Copy, MapPinOff, Loader2, PackageCheck, RotateCcw, Truck, XCircle } from 'lucide-react';
 import { orderOrgHeaders } from '@/lib/inbox-stores';
+import { orderStatusName } from '@/lib/order-status';
 import type { OrderItem, OrderStatus } from '@/lib/types';
 
-export const SETTABLE: { id: OrderStatus; label: string }[] = [
-  { id: 'pending_call', label: 'Pendiente' },
-  { id: 'confirmed_by_voice', label: 'Confirmado' },
-  { id: 'shipped', label: 'Enviado' },
-  { id: 'delivered', label: 'Entregado' },
-  { id: 'returned', label: 'Devuelto' },
-  { id: 'cancelled', label: 'Cancelado' },
-  { id: 'duplicate', label: 'Duplicado' },
-  { id: 'no_coverage', label: 'Fuera de cobertura' },
-];
-const label = (s: OrderStatus) => SETTABLE.find((x) => x.id === s)?.label || s;
+export const SETTABLE: { id: OrderStatus; label: string }[] = (['pending_call', 'confirmed_by_voice', 'shipped', 'delivered', 'returned', 'cancelled', 'duplicate', 'no_coverage'] as OrderStatus[]).map((id) => ({ id, label: orderStatusName(id) }));
+const label = orderStatusName;
 const PENDING: OrderStatus[] = ['pending_call', 'retry_scheduled', 'calling', 'needs_review', 'unanswered'];
 
 async function setStatus(o: OrderItem, status: OrderStatus) {

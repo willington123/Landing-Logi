@@ -120,10 +120,10 @@ function tally(list: OrderItem[]) {
 }
 
 function summary(list: OrderItem[]) {
-  const byStatus = new Map<string, { estado: string; codigo: string; pedidos: number; valor: number }>();
+  const byStatus = new Map<string, { estado: string; pedidos: number; valor: number }>();
   for (const o of list) {
-    const k = o.status || 'pending_call';
-    const cur = byStatus.get(k) || { estado: statusLabel(k), codigo: k, pedidos: 0, valor: 0 };
+    const k = statusLabel(o.status || 'pending_call');
+    const cur = byStatus.get(k) || { estado: k, pedidos: 0, valor: 0 };
     cur.pedidos++;
     cur.valor += amount(o);
     byStatus.set(k, cur);

@@ -1,6 +1,7 @@
 'use client';
 
 // Analytics computed only from real data: orders, landings (visits) and settings.
+import { orderStatusName } from '@/lib/order-status';
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ShoppingBag, TrendingUp, Receipt, CheckCircle2, XCircle, Package, Eye, BarChart3, ExternalLink } from 'lucide-react';
@@ -17,20 +18,6 @@ const RANGES: { id: Range; label: string; chart: number }[] = [
   { id: 'all', label: 'Todo', chart: 30 },
 ];
 
-const STATUS_LABEL: Record<OrderStatus, string> = {
-  pending_call: 'Por llamar',
-  calling: 'Llamando',
-  confirmed_by_voice: 'Confirmado',
-  needs_review: 'Por revisar',
-  unanswered: 'Sin respuesta',
-  retry_scheduled: 'Reintento',
-  cancelled: 'Cancelado',
-  shipped: 'Enviado',
-  delivered: 'Entregado',
-  returned: 'Devuelto',
-  duplicate: 'Duplicado',
-  no_coverage: 'Fuera de cobertura',
-};
 const STATUS_COLOR: Record<OrderStatus, string> = {
   pending_call: 'bg-amber-400',
   calling: 'bg-sky-400',
@@ -106,7 +93,11 @@ export default function AnalyticsDashboard() {
 
   const byStatus = useMemo(() => {
     const m = new Map<OrderStatus, number>();
-    filtered.forEach((o) => m.set(o.status, (m.get(o.status) || 0) + 1));
+    // A scheduled retry is one more "Pendiente".
+    filtered.forEach((o) => {
+      const st = o.status === 'retry_scheduled' ? 'pending_call' : o.status;
+      m.set(st, (m.get(st) || 0) + 1);
+    });
     return Array.from(m.entries()).sort((a, b) => b[1] - a[1]);
   }, [filtered]);
 
@@ -231,7 +222,7 @@ export default function AnalyticsDashboard() {
               {byStatus.map(([st, n]) => (
                 <div key={st}>
                   <div className="flex justify-between text-[13px] mb-1">
-                    <span className="text-slate-700">{STATUS_LABEL[st] || st}</span>
+                    <span className="text-slate-700">{orderStatusName(st)}</span>
                     <span className="text-slate-500 tabular-nums">{n} · {pct(n, filtered.length)}</span>
                   </div>
                   <div className="h-2 rounded-full bg-slate-100 overflow-hidden">

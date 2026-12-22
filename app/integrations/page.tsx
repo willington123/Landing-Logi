@@ -522,7 +522,7 @@ function VapiCard({ status, integ, onChanged }: { status: VapiStatus | null | un
         )}
       </div>
       <p className="text-xs text-slate-600 leading-relaxed">
-        Llama a cada cliente, confirma producto, total y dirección, y actualiza el pedido a Confirmado, Cancelado o Revisar. Reintenta si no contesta, dentro
+        Llama a cada cliente, confirma producto, total y dirección, y actualiza el pedido a Confirmado, Cancelado o Por revisar. Reintenta si no contesta, dentro
         de tu horario.
       </p>
       <div className="pt-2 border-t border-slate-100">{integ ? <VapiConnection info={integ} onChanged={onChanged} /> : <Loader2 className="w-4 h-4 animate-spin text-slate-300" />}</div>

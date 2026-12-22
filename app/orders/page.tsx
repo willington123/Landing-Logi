@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import StorePicker, { useInboxStores } from '@/components/crm/StorePicker';
-import { storeColor } from '@/lib/inbox-stores';
+import { fetchInboxStores, orderOrgHeaders, storeColor } from '@/lib/inbox-stores';
 import Sidebar from '@/components/layout/Sidebar';
 import Header from '@/components/layout/Header';
 import LandingWizardModal from '@/components/landings/LandingWizardModal';
@@ -47,6 +47,8 @@ import {
 import { downloadOrdersExcel } from '@/lib/orders-export';
 import { OrderFilterBar } from '@/components/orders/OrderFilterBar';
 import { useManager } from '@/components/account/ManagersOnly';
+import { orderStatusName } from '@/lib/order-status';
+import { OPEN_LINK_EVENT } from '@/lib/global-search';
 import PhoneOrdersBar from '@/components/orders/PhoneOrdersBar';
 import OrdersBoard from '@/components/orders/OrdersBoard';
 import { BulkStatus, OrderStatusActions } from '@/components/orders/OrderStatusActions';
@@ -117,6 +119,7 @@ export default function OrdersPage() {
   const reloadAll = () => {
     pullFromCloud();
     loadExtra();
+    if (linked.current) openLinked();
   };
   const refreshNewest = () => {
     pullFromCloud({ newestOnly: true });
@@ -133,6 +136,43 @@ export default function OrdersPage() {
     if (q) setSearchQuery(q.slice(0, 60));
   }, []);
   const [selectedOrder, setSelectedOrder] = useState<OrderItem | null>(null);
+  // /orders?pedido=<id>&org=<store> (the search in the header) opens that order, even if the list hasn't loaded it.
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const linked = useRef<{ id: string; order: OrderItem | null } | null>(null);
+  const openLinked = useCallback(async () => {
+    const p = new URLSearchParams(window.location.search);
+    const id = p.get('pedido');
+    if (!id) return;
+    const wanted = { id, order: null as OrderItem | null };
+    if (linked.current?.id !== id) linked.current = wanted;
+    setLinkError(null);
+    try {
+      const all = await fetchInboxStores();
+      const store = all.find((s) => s.id === p.get('org'));
+      const other = store && !store.current ? store : null;
+      const res = await fetch(`/api/orders/${encodeURIComponent(id)}`, { cache: 'no-store', headers: orderOrgHeaders({ _org: other?.id }) });
+      const d = await res.json().catch(() => ({}));
+      if (linked.current?.id !== id) return; // closed, or another one was opened meanwhile
+      if (!res.ok || !d.success) throw new Error(d.error || `HTTP ${res.status}`);
+      const order: OrderItem = { ...d.order, ...(other ? { _org: other.id } : {}), ...(store && all.length > 1 ? { _store: store.name } : {}) };
+      linked.current = { id, order };
+      setSelectedOrder(order);
+    } catch (e: any) {
+      if (linked.current?.id !== id) return;
+      linked.current = null;
+      setLinkError(`No se pudo abrir el pedido. ${e?.message || ''}`);
+    }
+  }, []);
+  useEffect(() => {
+    openLinked();
+    window.addEventListener(OPEN_LINK_EVENT, openLinked);
+    return () => window.removeEventListener(OPEN_LINK_EVENT, openLinked);
+  }, [openLinked]);
+  const closeOrder = () => {
+    if (linked.current) window.history.replaceState(null, '', '/orders');
+    linked.current = null;
+    setSelectedOrder(null);
+  };
   const [bulkMsg, setBulkMsg] = useState<string | null>(null);
   const [dropiBulk, setDropiBulk] = useState(false);
   const [phoneFilters, setPhoneFilters] = useState(false); // on a phone the filters open with a button
@@ -160,7 +200,7 @@ export default function OrdersPage() {
   const refreshData = () => setLocalOrders(logiStore.getOrders());
   // Keep the open detail in step with the latest data.
   useEffect(() => {
-    setSelectedOrder((cur) => (cur ? orders.find((o) => o.id === cur.id && o._org === cur._org) || null : cur));
+    setSelectedOrder((cur) => (cur ? orders.find((o) => o.id === cur.id && o._org === cur._org) || (linked.current?.id === cur.id ? cur : null) : cur));
   }, [orders]);
 
   // Remember the last filters used in this browser.
@@ -235,6 +275,7 @@ export default function OrdersPage() {
     try {
       // Each store deletes its own orders.
       const byId = new Map(orders.map((o) => [o.id, o]));
+      if (selectedOrder) byId.set(selectedOrder.id, selectedOrder); // opened from the search, maybe not in the list
       const mine = confirmIds.filter((id) => !byId.get(id)?._org);
       const groups: Record<string, string[]> = {};
       confirmIds.forEach((id) => {
@@ -250,7 +291,7 @@ export default function OrdersPage() {
       if (Object.keys(groups).length) loadExtra();
       const gone = new Set(confirmIds);
       setChecked((prev) => new Set(Array.from(prev).filter((id) => !gone.has(id))));
-      if (selectedOrder && gone.has(selectedOrder.id)) setSelectedOrder(null);
+      if (selectedOrder && gone.has(selectedOrder.id)) closeOrder();
       setConfirmIds(null);
       refreshData();
     } catch (e: any) {
@@ -286,90 +327,90 @@ export default function OrdersPage() {
         return (
           <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/15">
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Confirmado</span>
+            <span>{orderStatusName(status)}</span>
           </span>
         );
       case 'pending_call':
         return (
           <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-600/15">
             <Clock className="w-3.5 h-3.5 text-amber-600" />
-            <span>Por llamar</span>
+            <span>{orderStatusName(status)}</span>
           </span>
         );
       case 'calling':
         return (
           <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap bg-blue-50 text-blue-700 border border-blue-200 animate-pulse">
             <Phone className="w-3.5 h-3.5 text-blue-600" />
-            <span>Llamando…</span>
+            <span>{orderStatusName(status)}</span>
           </span>
         );
       case 'needs_review':
         return (
           <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-600/15">
             <AlertCircle className="w-3.5 h-3.5 text-indigo-600" />
-            <span>Revisar</span>
+            <span>{orderStatusName(status)}</span>
           </span>
         );
       case 'retry_scheduled':
         return (
           <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap bg-purple-50 text-purple-700 ring-1 ring-inset ring-purple-600/15">
             <RotateCcw className="w-3.5 h-3.5 text-purple-600" />
-            <span>Reintento</span>
+            <span>{orderStatusName(status)}</span>
           </span>
         );
       case 'unanswered':
         return (
           <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap bg-orange-50 text-orange-700 ring-1 ring-inset ring-orange-600/15">
             <Phone className="w-3.5 h-3.5 text-orange-600" />
-            <span>No contesta</span>
+            <span>{orderStatusName(status)}</span>
           </span>
         );
       case 'shipped':
         return (
           <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap bg-sky-50 text-sky-700 ring-1 ring-inset ring-sky-600/15">
             <Truck className="w-3.5 h-3.5 text-sky-600" />
-            <span>Enviado</span>
+            <span>{orderStatusName(status)}</span>
           </span>
         );
       case 'delivered':
         return (
           <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap bg-green-50 text-green-700 ring-1 ring-inset ring-green-600/15">
             <CheckCircle2 className="w-3.5 h-3.5 text-green-600" />
-            <span>Entregado</span>
+            <span>{orderStatusName(status)}</span>
           </span>
         );
       case 'returned':
         return (
           <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap bg-orange-50 text-orange-700 ring-1 ring-inset ring-orange-600/15">
             <RotateCcw className="w-3.5 h-3.5 text-orange-600" />
-            <span>Devuelto</span>
+            <span>{orderStatusName(status)}</span>
           </span>
         );
       case 'cancelled':
         return (
           <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/15">
             <XCircle className="w-3.5 h-3.5 text-red-600" />
-            <span>Cancelado</span>
+            <span>{orderStatusName(status)}</span>
           </span>
         );
       case 'duplicate':
         return (
           <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-500/15">
             <Copy className="w-3.5 h-3.5 text-slate-500" />
-            <span>Duplicado</span>
+            <span>{orderStatusName(status)}</span>
           </span>
         );
       case 'no_coverage':
         return (
           <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap bg-fuchsia-50 text-fuchsia-700 ring-1 ring-inset ring-fuchsia-600/15">
             <MapPinOff className="w-3.5 h-3.5 text-fuchsia-600" />
-            <span>Fuera de cobertura</span>
+            <span>{orderStatusName(status)}</span>
           </span>
         );
       default:
         return (
           <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap bg-slate-100 text-slate-700">
-            <span>{status}</span>
+            <span>{orderStatusName(status)}</span>
           </span>
         );
     }
@@ -463,6 +504,7 @@ export default function OrdersPage() {
             </div>
           </div>
 
+          {linkError && <p className="text-sm text-red-600">{linkError}</p>}
           {extraError && <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2">{extraError}</p>}
 
           {loadingOlder && (
@@ -686,7 +728,7 @@ export default function OrdersPage() {
                 </p>
               </div>
               <button
-                onClick={() => setSelectedOrder(null)}
+                onClick={closeOrder}
                 className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center"
                 aria-label="Cerrar"
               >

@@ -46,6 +46,8 @@ import type { OrderSummary, WaConversation, WaMessage } from '@/lib/server/wa-st
 import { fillQuickReply, waitsForReply, type Agent, type CrmTag, type QuickReply } from '@/lib/crm';
 import { AssignPicker, AutoTagBox, QuickReplyManager, QuickReplyMenu, TagChip, TagManager, TagPicker, crmApi, matchReplies } from '@/components/crm/CrmParts';
 import TeamManager from '@/components/crm/TeamManager';
+import { ORDER_STATUS_NAME } from '@/lib/order-status';
+import { OPEN_LINK_EVENT } from '@/lib/global-search';
 import StorePicker, { useInboxStores } from '@/components/crm/StorePicker';
 import { CHANNEL_LABEL, CHAT_ID_RE, chatChannel, isSocialChat, type ChatChannel } from '@/lib/social';
 import { PushAlertsBell, PushAlertsRow } from '@/components/layout/PushAlerts';
@@ -209,18 +211,18 @@ function ChannelMark({ id, className = '' }: { id: string; className?: string })
 }
 
 const ORDER_STATUS: Record<string, { label: string; cls: string }> = {
-  pending_call: { label: 'Pendiente', cls: 'bg-amber-50 text-amber-700 ring-amber-600/15' },
-  retry_scheduled: { label: 'Pendiente', cls: 'bg-amber-50 text-amber-700 ring-amber-600/15' },
-  needs_review: { label: 'Revisar', cls: 'bg-blue-50 text-blue-700 ring-blue-600/15' },
-  unanswered: { label: 'No contesta', cls: 'bg-orange-50 text-orange-700 ring-orange-600/15' },
-  calling: { label: 'Llamando', cls: 'bg-violet-50 text-violet-700 ring-violet-600/15' },
-  confirmed_by_voice: { label: 'Confirmado', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-600/15' },
-  cancelled: { label: 'Cancelado', cls: 'bg-slate-100 text-slate-600 ring-slate-500/15' },
-  duplicate: { label: 'Duplicado', cls: 'bg-slate-100 text-slate-500 ring-slate-500/15' },
-  no_coverage: { label: 'Fuera de cobertura', cls: 'bg-fuchsia-50 text-fuchsia-700 ring-fuchsia-600/15' },
-  shipped: { label: 'En camino', cls: 'bg-sky-50 text-sky-700 ring-sky-600/15' },
-  delivered: { label: 'Entregado', cls: 'bg-green-50 text-green-700 ring-green-600/15' },
-  returned: { label: 'Devuelto', cls: 'bg-orange-50 text-orange-700 ring-orange-600/15' },
+  pending_call: { label: ORDER_STATUS_NAME.pending_call, cls: 'bg-amber-50 text-amber-700 ring-amber-600/15' },
+  retry_scheduled: { label: ORDER_STATUS_NAME.retry_scheduled, cls: 'bg-amber-50 text-amber-700 ring-amber-600/15' },
+  needs_review: { label: ORDER_STATUS_NAME.needs_review, cls: 'bg-blue-50 text-blue-700 ring-blue-600/15' },
+  unanswered: { label: ORDER_STATUS_NAME.unanswered, cls: 'bg-orange-50 text-orange-700 ring-orange-600/15' },
+  calling: { label: ORDER_STATUS_NAME.calling, cls: 'bg-violet-50 text-violet-700 ring-violet-600/15' },
+  confirmed_by_voice: { label: ORDER_STATUS_NAME.confirmed_by_voice, cls: 'bg-emerald-50 text-emerald-700 ring-emerald-600/15' },
+  cancelled: { label: ORDER_STATUS_NAME.cancelled, cls: 'bg-slate-100 text-slate-600 ring-slate-500/15' },
+  duplicate: { label: ORDER_STATUS_NAME.duplicate, cls: 'bg-slate-100 text-slate-500 ring-slate-500/15' },
+  no_coverage: { label: ORDER_STATUS_NAME.no_coverage, cls: 'bg-fuchsia-50 text-fuchsia-700 ring-fuchsia-600/15' },
+  shipped: { label: ORDER_STATUS_NAME.shipped, cls: 'bg-sky-50 text-sky-700 ring-sky-600/15' },
+  delivered: { label: ORDER_STATUS_NAME.delivered, cls: 'bg-green-50 text-green-700 ring-green-600/15' },
+  returned: { label: ORDER_STATUS_NAME.returned, cls: 'bg-orange-50 text-orange-700 ring-orange-600/15' },
 };
 
 // The name a status shows with ("Pendiente" covers both waiting statuses).
@@ -571,14 +573,19 @@ export default function OmnichannelInbox() {
     return (ADV.map((a) => a.id) as string[]).includes(f) ? (f as Adv) : '';
   });
   // Coming from a link inside Konnexa (Pedidos → "Ir al chat"), the address may not be updated yet when the state
-  // above is first read: read the link again once the page is shown.
+  // above is first read: read the link again once the page is shown, and when the search opens another chat here.
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search);
-    const c = (q.get('c') || '').trim();
-    if (c) setWanted({ id: CHAT_ID_RE.test(c) ? c : c.replace(/\D/g, ''), org: q.get('org') || '' });
-    const f = q.get('f') || '';
-    if (f === 'handoff') setFocus('help');
-    else if ((ADV.map((a) => a.id) as string[]).includes(f)) setAdv(f as Adv);
+    const read = () => {
+      const q = new URLSearchParams(window.location.search);
+      const c = (q.get('c') || '').trim();
+      if (c) setWanted({ id: CHAT_ID_RE.test(c) ? c : c.replace(/\D/g, ''), org: q.get('org') || '' });
+      const f = q.get('f') || '';
+      if (f === 'handoff') setFocus('help');
+      else if ((ADV.map((a) => a.id) as string[]).includes(f)) setAdv(f as Adv);
+    };
+    read();
+    window.addEventListener(OPEN_LINK_EVENT, read);
+    return () => window.removeEventListener(OPEN_LINK_EVENT, read);
   }, []);
   const [tagFilter, setTagFilter] = useState(''); // tag name (stores have their own tags)
   const [adFilter, setAdFilter] = useState(''); // ad id ('none' = didn't come from an ad)

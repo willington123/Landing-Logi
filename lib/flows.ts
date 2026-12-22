@@ -1,4 +1,5 @@
 // Custom flows: "when X happens → (if …) → (wait) → do Y". Shared by the panel and the server.
+import { ORDER_STATUS_NAME, orderStatusName } from '@/lib/order-status';
 import type { OrderStatus } from '@/lib/types';
 import type { AppointmentStatus } from '@/lib/agenda';
 import { isShipStage, type ShipStage } from '@/lib/shipping';
@@ -58,18 +59,7 @@ export interface FlowLogItem {
   steps: { action: string; ok: boolean; error?: string; note?: string }[];
 }
 
-export const ORDER_STATUS_OPTIONS: { id: OrderStatus; label: string }[] = [
-  { id: 'pending_call', label: 'Pendiente' },
-  { id: 'confirmed_by_voice', label: 'Confirmado' },
-  { id: 'needs_review', label: 'Por revisar' },
-  { id: 'unanswered', label: 'No contesta' },
-  { id: 'shipped', label: 'Enviado' },
-  { id: 'delivered', label: 'Entregado' },
-  { id: 'returned', label: 'Devuelto' },
-  { id: 'cancelled', label: 'Cancelado' },
-  { id: 'duplicate', label: 'Duplicado' },
-  { id: 'no_coverage', label: 'Fuera de cobertura' },
-];
+export const ORDER_STATUS_OPTIONS: { id: OrderStatus; label: string }[] = (['pending_call', 'confirmed_by_voice', 'needs_review', 'unanswered', 'shipped', 'delivered', 'returned', 'cancelled', 'duplicate', 'no_coverage'] as OrderStatus[]).map((id) => ({ id, label: orderStatusName(id) }));
 export const APPT_STATUS_OPTIONS: { id: AppointmentStatus; label: string }[] = [
   { id: 'confirmed', label: 'Confirmada' },
   { id: 'cancelled', label: 'Cancelada' },
@@ -77,7 +67,7 @@ export const APPT_STATUS_OPTIONS: { id: AppointmentStatus; label: string }[] = [
   { id: 'no_show', label: 'No llegó' },
 ];
 export const statusLabel = (s: string) =>
-  ORDER_STATUS_OPTIONS.find((o) => o.id === s)?.label || APPT_STATUS_OPTIONS.find((o) => o.id === s)?.label || ({ pending: 'Pendiente', calling: 'Llamando', retry_scheduled: 'Reintento programado' } as Record<string, string>)[s] || s;
+  ORDER_STATUS_NAME[s as OrderStatus] || APPT_STATUS_OPTIONS.find((o) => o.id === s)?.label || (s === 'pending' ? 'Pendiente' : s);
 
 export const TRIGGERS: { type: FlowTrigger['type']; label: string; business: 'orders' | 'appointments' | 'both' }[] = [
   { type: 'order_created', label: 'Entra un pedido', business: 'orders' },
