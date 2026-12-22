@@ -7,6 +7,7 @@ import { currentOrgId } from '@/lib/server/tenant';
 import { access, assertCanAddLanding } from '@/lib/server/billing';
 import type { LandingPageConfig, OrderItem } from '@/lib/types';
 import { isConfirmedStatus } from '@/lib/order-filters';
+import { stockLog } from '@/lib/inventory';
 import type { VslStats } from '@/lib/vsl';
 
 export { cloudEnabled };
@@ -267,7 +268,7 @@ export async function createOrder(order: OrderItem) {
     id: order.id,
     order_number: order.orderNumber,
     landing_id: order.landingPageId && !order.landingPageId.startsWith('prd-') ? order.landingPageId : null, // WhatsApp products have no landing row
-    data: order,
+    data: { ...order, ...stockLog(undefined, null, order.status, order.createdAt) },
     status: order.status,
     created_at: order.createdAt,
   });
@@ -325,6 +326,7 @@ export async function updateOrderStatus(id: string, status: OrderItem['status'],
     ...(row.data as OrderItem),
     status,
     ...(status === 'confirmed_by_voice' ? { confirmedAt: now } : {}),
+    ...stockLog((row.data as OrderItem).stock, from, status, now),
     ...(closes ? { confirmedBy: by ? { ...by, at: now } : undefined } : {}),
   };
   const { error } = await (await db()).from('orders').update({ status, data }).eq('id', id);

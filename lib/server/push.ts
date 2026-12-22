@@ -77,6 +77,7 @@ export async function deviceState(userId: string, endpoint: string | null) {
 }
 
 export interface PushNotice {
+  url?: string; // page it opens, when it isn't the usual one for its kind
   kind: 'handoff' | 'message' | 'order' | 'alert'; // alert = the store's AI stopped (no Claude credits…)
   chatId: string;
   title: string;
@@ -144,7 +145,7 @@ export async function pushToStore(n: PushNotice, orgId = requestOrgSync()): Prom
     if (!Object.keys(all).length) return 0;
     const users = (await recipients(orgId, n.chatId)).filter((u) => all[u]?.length);
     const targets = users.flatMap((u) => all[u].filter((d) => (n.kind === 'order' ? d.orders !== false : n.kind === 'handoff' || n.kind === 'alert' || d.mode === 'all')));
-    const url = n.kind === 'alert' ? '/automations#asistente' : n.kind === 'order' ? `/orders?q=${encodeURIComponent(n.chatId)}` : `/crm?c=${encodeURIComponent(n.chatId)}`;
+    const url = n.url ? n.url : n.kind === 'alert' ? '/automations#asistente' : n.kind === 'order' ? `/orders?q=${encodeURIComponent(n.chatId)}` : `/crm?c=${encodeURIComponent(n.chatId)}`;
     return await deliver(targets, { kind: n.kind, title: n.title, body: n.body, url, tag: `${n.kind === 'order' ? 'order' : n.kind === 'alert' ? 'alert' : 'chat'}-${n.chatId}` });
   } catch (e) {
     console.error('Aviso push', e);

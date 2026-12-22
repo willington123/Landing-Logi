@@ -1,4 +1,5 @@
 // Server-only storage for AI calls (Supabase): settings, call log and order call scheduling.
+import { stockLog } from '@/lib/inventory';
 import { randomUUID } from 'crypto';
 import { db } from '@/lib/server/db';
 import { sanitizeVoiceConfig, type VoiceConfig } from '@/lib/voice-config';
@@ -69,6 +70,7 @@ export async function setOrderCallState(id: string, status: OrderStatus, opts: {
     ...(row.data as OrderItem),
     ...(opts.patch || {}),
     status,
+    ...stockLog((row.data as OrderItem).stock, from, status, new Date().toISOString()),
     ...(status === 'confirmed_by_voice' ? { confirmedAt: new Date().toISOString() } : {}),
   };
   const update: Record<string, unknown> = { status, data };
