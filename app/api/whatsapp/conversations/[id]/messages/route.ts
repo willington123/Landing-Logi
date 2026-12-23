@@ -3,9 +3,10 @@ import { cloudEnabled } from '@/lib/server/db';
 import { fixTemplateSummaries, getConversationWithOrder, restoreMissingChats, listMessages, recordOutbound, restoreConfirmation } from '@/lib/server/wa-store';
 import { insideServiceWindow, sendText, whatsappEnabled } from '@/lib/server/whatsapp';
 import { getBotSettings, setBotState } from '@/lib/server/bot';
-import { assertCanSeeChat, getAgents, myAgent, othersOnChat } from '@/lib/server/crm-store';
+import { assertCanSeeChat, getAgents, myAgent, othersOnChat, touchPresence } from '@/lib/server/crm-store';
 import { sessionUserId } from '@/lib/server/tenant';
 import { getUser } from '@/lib/server/accounts';
+import { chatName } from '@/lib/server/who';
 import { CHAT_ID_RE, isSocialChat } from '@/lib/social';
 
 export const dynamic = 'force-dynamic';
@@ -23,10 +24,22 @@ async function whoAmI(): Promise<{ uid: string; name: string } | undefined> {
 }
 
 // Admin: messages of one conversation (oldest first) plus the conversation itself.
-export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+// ?here=0|1 (the chat stays open; 1 = the person is writing): only what may have changed, and notes that they are on it.
+export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   if (!cloudEnabled()) return NextResponse.json({ success: false, error: 'La base de datos no está configurada.' }, { status: 503 });
   if (!validId(params.id)) return NextResponse.json({ success: false, error: 'Conversación no válida.' }, { status: 400 });
   try {
+    const here = req.nextUrl.searchParams.get('here');
+    if (here !== null) {
+      const allowed = assertCanSeeChat(params.id);
+      const [, conversation, messages, others] = await Promise.all([
+        allowed,
+        getConversationWithOrder(params.id),
+        listMessages(params.id),
+        touchPresence(params.id, here === '1', chatName, allowed).catch(() => []),
+      ]);
+      if (conversation) return NextResponse.json({ success: true, conversation, messages, canReply: insideServiceWindow(conversation.last_inbound_at), others });
+    }
     await assertCanSeeChat(params.id);
     let conversation = await getConversationWithOrder(params.id);
     // Opened from an order whose confirmation went out but whose chat wasn't saved: create it now.

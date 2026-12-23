@@ -1,6 +1,6 @@
 // The owner's daily summary by WhatsApp: what the store sold that day and what is still waiting. Sent by the
 // 5-minute check. It isn't saved in Mensajes: the whole team would see the store's sales there.
-import { allRows, db, getSettings } from '@/lib/server/db';
+import { allRows, db, getSettings, settingRow as read } from '@/lib/server/db';
 import { rawDb } from '@/lib/server/supabase';
 import { currentOrgId } from '@/lib/server/tenant';
 import { insideServiceWindow, sendTemplate, sendText, whatsappEnabled } from '@/lib/server/whatsapp';
@@ -14,11 +14,6 @@ const STATE = 'daily_summary_state';
 const LATE_MIN = 180; // if the check was down, up to 3 h late; later than that, that day is skipped
 const WAITING_DAYS = 30;
 
-async function read<T>(id: string): Promise<T | null> {
-  const { data, error } = await (await db()).from('settings').select('data').eq('id', id).maybeSingle();
-  if (error) throw new Error(error.message);
-  return (data?.data as T) ?? null;
-}
 async function write(id: string, data: unknown) {
   const { error } = await (await db()).from('settings').upsert({ id, data });
   if (error) throw new Error(error.message);

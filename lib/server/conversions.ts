@@ -1,7 +1,7 @@
 // Tells Meta about REAL sales: a Purchase when an order is confirmed (or delivered), not when the form is sent.
 // - Landing orders: Conversions API on the landing's pixel, with the browser data saved when the order came in.
 // - WhatsApp orders from click-to-WhatsApp ads: Conversions API for Business Messaging (ctwa_clid + the WABA's dataset).
-import { db, patchOrderData, getLandingById } from '@/lib/server/db';
+import { db, patchOrderData, getLandingById, settingRow as readSetting } from '@/lib/server/db';
 import { getConversationAds } from '@/lib/server/crm-store';
 import { capiConfig, waConfig } from '@/lib/server/integrations';
 import { serverPixels, type ServerPixel } from '@/lib/server/pixels';
@@ -38,11 +38,6 @@ export interface CapiClient {
 
 const CONFIRMED = new Set(['confirmed_by_voice', 'shipped', 'delivered', 'returned']);
 
-async function readSetting<T>(id: string): Promise<T | null> {
-  const { data, error } = await (await db()).from('settings').select('data').eq('id', id).maybeSingle();
-  if (error) throw new Error(error.message);
-  return (data?.data as T) ?? null;
-}
 async function writeSetting(id: string, data: unknown) {
   const { error } = await (await db()).from('settings').upsert({ id, data });
   if (error) throw new Error(error.message);

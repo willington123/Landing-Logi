@@ -1,6 +1,7 @@
 // Server-only storage for WhatsApp conversations and messages (Supabase).
 import { randomUUID } from 'crypto';
 import { allRows, db, patchOrderData } from '@/lib/server/db';
+import type { BotChatState } from '@/lib/bot';
 import { getConversationAds, isTiktokChat, markTiktokChat, mentionsTiktok, setConversationAd } from '@/lib/server/crm-store';
 import { normalizePhone } from '@/lib/server/meta-capi';
 import { VOID_STATUS_FILTER, type OrderItem, type OrderStatus } from '@/lib/types';
@@ -265,15 +266,18 @@ export type OrderSummary = Pick<
   'id' | 'orderNumber' | 'productName' | 'comboName' | 'totalAmount' | 'status' | 'city' | 'department' | 'address' | 'customerName' | 'phone' | 'createdAt' | 'carrier' | 'trackingNumber' | 'trackingUrl' | 'adId' | 'adHeadline' | 'source'
 >;
 
+// Only what the chat list shows: the whole order (texts, call transcripts) every few seconds was most of the traffic.
+const SUMMARY_FIELDS = ['orderNumber', 'productName', 'comboName', 'totalAmount', 'city', 'department', 'address', 'customerName', 'phone', 'createdAt', 'carrier', 'trackingNumber', 'trackingUrl', 'adId', 'adHeadline', 'source'];
+const SUMMARY_COLUMNS = ['id', 'status', ...SUMMARY_FIELDS.map((f) => `${f}:data->${f}`)].join(', ');
 async function orderSummaries(ids: string[]): Promise<Record<string, OrderSummary>> {
   if (!ids.length) return {};
-  const { data, error } = await (await db()).from('orders').select('id, data, status').in('id', ids);
+  const { data, error } = await (await db()).from('orders').select(SUMMARY_COLUMNS).in('id', ids);
   if (error) throw new Error(error.message);
   const out: Record<string, OrderSummary> = {};
-  for (const r of data || []) {
-    const o = r.data as OrderItem;
+  for (const r of (data || []) as any[]) {
+    const o = r as OrderItem;
     out[r.id] = {
-      id: o.id,
+      id: r.id,
       orderNumber: o.orderNumber,
       productName: o.productName,
       comboName: o.comboName,
@@ -319,19 +323,22 @@ export async function listConversations(limit = 200, include: string[] = []) {
     return quiet >= 2 * 3600_000 && quiet < 24 * 3600_000;
   });
   if (loose.length) {
-    const found = await latestOrdersFor(loose.map((r) => r.id)).catch(() => ({}) as Record<string, OrderSummary>);
+    const found = await latestOrdersFor(loose.map((r) => r.id), 60_000).catch(() => ({}) as Record<string, OrderSummary>);
     for (const r of loose) if (found[r.id]) r.order = found[r.id];
   }
   return out;
 }
 
 // Newest order (last 60 days, not cancelled) of each phone, matched like samePhone.
-export async function latestOrdersFor(phones: string[]): Promise<Record<string, OrderSummary>> {
+// maxAge: the list of phones may be that old (the chat list asks every few seconds).
+const phoneRows = new Map<string, { at: number; rows: any[] }>();
+export async function latestOrdersFor(phones: string[], maxAge = 0): Promise<Record<string, OrderSummary>> {
   if (!phones.length) return {};
   // Only the phone fields, so this stays light even with many orders.
   const d = await db();
   const since = new Date(Date.now() - 60 * 86400_000).toISOString();
-  const data = await allRows<any>((a, b) =>
+  const kept = phoneRows.get(d.orgId);
+  const data = kept && Date.now() - kept.at < maxAge ? kept.rows : await allRows<any>((a, b) =>
     d
       .from('orders')
       .select('id, phone:data->>phone, from:data->>whatsappFrom, prev:data->>previousPhone, to:data->whatsapp->>to')
@@ -341,6 +348,10 @@ export async function latestOrdersFor(phones: string[]): Promise<Record<string, 
       .order('id', { ascending: false })
       .range(a, b),
   );
+  if (maxAge && data !== kept?.rows) {
+    if (phoneRows.size > 50) phoneRows.clear();
+    phoneRows.set(d.orgId, { at: Date.now(), rows: data });
+  }
   const out: Record<string, string> = {};
   for (const r of data) {
     const o = { phone: r.phone || '', whatsappFrom: r.from || undefined, previousPhone: r.prev || undefined, whatsapp: r.to ? { to: r.to } : undefined } as any;
@@ -424,9 +435,9 @@ export async function unreadSummary(opts: { only?: (id: string) => boolean; mine
 }
 
 // Chats the AI assistant passed to a person and nobody has answered yet (the "Esperan asesor" alert and count).
-export async function handoffSummary(only?: (id: string) => boolean) {
+export async function handoffSummary(only?: (id: string) => boolean, states?: Record<string, BotChatState>) {
   const { getBotStates } = await import('@/lib/server/bot');
-  const waiting = Object.entries(await getBotStates())
+  const waiting = Object.entries(states || (await getBotStates()))
     .filter(([id, s]) => s.paused && s.reason === 'handoff' && (!only || only(id)))
     .sort((a, b) => String(b[1].pausedAt || '').localeCompare(String(a[1].pausedAt || '')));
   if (!waiting.length) return { count: 0, latest: null };
@@ -595,13 +606,13 @@ export async function restoreMissingChats(only?: string[]): Promise<number> {
   }
   const { data, error } = await d
     .from('orders')
-    .select('id, data')
+    .select('id, whatsapp:data->whatsapp, orderNumber:data->orderNumber, customerName:data->customerName')
     .gte('created_at', new Date(Date.now() - 7 * 86400_000).toISOString())
     .order('created_at', { ascending: false })
     .limit(500);
   if (error) throw new Error(error.message);
   const sent = (data || [])
-    .map((r: { id: string; data: unknown }) => ({ id: r.id, o: r.data as OrderItem }))
+    .map((r: any) => ({ id: r.id as string, o: r as OrderItem }))
     .filter(({ o }) => o?.whatsapp?.ok && o.whatsapp.messageId && o.whatsapp.to && (!only || only.includes(o.whatsapp.to)));
   if (!sent.length) return 0;
   const phones = Array.from(new Set(sent.map(({ o }) => o.whatsapp!.to as string)));

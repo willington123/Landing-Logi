@@ -80,8 +80,10 @@ export interface StoredIntegrations {
 
 const cache = new Map<string, { data: StoredIntegrations; until: number }>();
 const TTL = 10_000;
+const asking = new Map<string, Promise<StoredIntegrations>>(); // requests that arrive together share one read
 
 export function forgetIntegrations(orgId?: string) {
+  asking.clear();
   if (orgId) cache.delete(orgId);
   else cache.clear();
 }
@@ -89,11 +91,22 @@ export function forgetIntegrations(orgId?: string) {
 async function stored(orgId: string): Promise<StoredIntegrations> {
   const hit = cache.get(orgId);
   if (hit && hit.until > Date.now()) return hit.data;
+  const same = asking.get(orgId);
+  if (same) return same;
+  const read: Promise<StoredIntegrations> = readStored(orgId)
+    .then((value) => {
+      if (asking.get(orgId) === read) cache.set(orgId, { data: value, until: Date.now() + TTL }); // not if it was forgotten meanwhile
+      return value;
+    })
+    .finally(() => asking.get(orgId) === read && asking.delete(orgId));
+  asking.set(orgId, read);
+  return read;
+}
+
+async function readStored(orgId: string): Promise<StoredIntegrations> {
   const { data, error } = await rawDb().from('settings').select('data').eq('org_id', orgId).eq('id', 'integrations').maybeSingle();
   if (error && !/does not exist|schema cache/i.test(error.message)) throw new Error(error.message);
-  const value = (data?.data as StoredIntegrations) || {};
-  cache.set(orgId, { data: value, until: Date.now() + TTL });
-  return value;
+  return (data?.data as StoredIntegrations) || {};
 }
 
 export async function storedIntegrations(orgId: string) {

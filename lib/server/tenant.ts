@@ -57,23 +57,36 @@ export function sessionUserId(): string | null {
 // keeps its own copy, so a removed member or a changed password takes effect within MEMBER_TTL_MS everywhere.
 const memberCache = new Map<string, { ok: boolean; role: string | null; until: number }>();
 const MEMBER_TTL_MS = 5_000;
+const asking = new Map<string, Promise<{ ok: boolean; role: string | null }>>(); // requests that arrive together share one check
 
 export async function membership(uid: string, org: string, sv: number): Promise<{ ok: boolean; role: string | null }> {
   const key = `${uid}|${org}|${sv}`;
   const hit = memberCache.get(key);
   if (hit && hit.until > Date.now()) return hit;
+  const same = asking.get(key);
+  if (same) return same;
+  const check: Promise<{ ok: boolean; role: string | null }> = readMembership(uid, org, sv)
+    .then((r) => {
+      const res = { ...r, until: Date.now() + MEMBER_TTL_MS };
+      if (memberCache.size > 2000) memberCache.clear();
+      if (asking.get(key) === check) memberCache.set(key, res); // not if it was forgotten meanwhile
+      return res;
+    })
+    .finally(() => asking.get(key) === check && asking.delete(key));
+  asking.set(key, check);
+  return check;
+}
+
+async function readMembership(uid: string, org: string, sv: number): Promise<{ ok: boolean; role: string | null }> {
   const [{ data: user }, { data: m }] = await Promise.all([
     rawDb().from('app_users').select('session_version').eq('id', uid).maybeSingle(),
     rawDb().from('memberships').select('role').eq('org_id', org).eq('user_id', uid).maybeSingle(),
   ]);
-  const ok = Boolean(user && Number(user.session_version) === sv && m);
-  const res = { ok, role: (m?.role as string) || null, until: Date.now() + MEMBER_TTL_MS };
-  if (memberCache.size > 2000) memberCache.clear();
-  memberCache.set(key, res);
-  return res;
+  return { ok: Boolean(user && Number(user.session_version) === sv && m), role: (m?.role as string) || null };
 }
 
 export function forgetMembership() {
+  asking.clear();
   memberCache.clear();
 }
 

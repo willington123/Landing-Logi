@@ -718,10 +718,12 @@ export default function OmnichannelInbox() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const loadMessages = useCallback(async (key: string) => {
+  const loadMessages = useCallback(async (key: string, polling = false) => {
     const { org, id } = splitKey(key);
+    // The regular check also says "I still have this chat open", so others see it and don't answer at the same time.
+    const here = polling ? `?here=${Date.now() - typingAt.current < 8000 ? 1 : 0}` : '';
     try {
-      const d = await api<{ messages: WaMessage[]; conversation: Conversation; others?: { name: string; typing: boolean }[] }>(`/api/whatsapp/conversations/${id}/messages`, { headers: hdr(org) });
+      const d = await api<{ messages: WaMessage[]; conversation: Conversation; others?: { name: string; typing: boolean }[] }>(`/api/whatsapp/conversations/${id}/messages${here}`, { headers: hdr(org) });
       if (activeRef.current !== key) return;
       setOthers(d.others || []);
       // Only replace when something changed, so polling doesn't re-scroll the thread.
@@ -743,7 +745,7 @@ export default function OmnichannelInbox() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // "I have this chat open" every poll, so others see it (and don't answer at the same time).
+  // "I have this chat open / I'm writing", right when it happens; afterwards loadMessages keeps saying it.
   const sendPresence = useCallback((key: string, typing: boolean) => {
     const { org, id } = splitKey(key);
     fetch(`/api/whatsapp/conversations/${id}/presence`, { method: 'POST', headers: { 'content-type': 'application/json', ...hdr(org) }, body: JSON.stringify({ typing }) })
@@ -757,10 +759,6 @@ export default function OmnichannelInbox() {
     setOthers([]);
     if (!cloud || !activeKey) return;
     sendPresence(activeKey, false);
-    const t = setInterval(() => {
-      if (document.visibilityState === 'visible' && activeRef.current) sendPresence(activeRef.current, Date.now() - typingAt.current < 8000);
-    }, POLL_MS);
-    return () => clearInterval(t);
   }, [cloud, activeKey, sendPresence]);
 
   // Load now when the chosen stores change, then poll while the tab is visible.
@@ -770,7 +768,7 @@ export default function OmnichannelInbox() {
     const t = setInterval(() => {
       if (document.visibilityState !== 'visible') return;
       loadConversations();
-      if (activeRef.current) loadMessages(activeRef.current);
+      if (activeRef.current) loadMessages(activeRef.current, true);
     }, POLL_MS);
     return () => clearInterval(t);
   }, [cloud, targets, loadConversations, loadMessages]);

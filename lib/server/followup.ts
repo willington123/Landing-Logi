@@ -1,7 +1,7 @@
 // "Seguimiento": one message to customers who stopped answering without ordering.
 // Sent inside WhatsApp's free 24 h window (no paid template), written by Claude from the chat.
 import { isVoidStatus } from '@/lib/types';
-import { db, listOrders } from '@/lib/server/db';
+import { db, listOrders, settingRow } from '@/lib/server/db';
 import { getAutoSettings, getConversationAds, addNote } from '@/lib/server/crm-store';
 import { botConfigured, chatAssistant, chatHistory, getBotSettings, getBotStates, writeFollowUp } from '@/lib/server/bot';
 import { sendText, whatsappEnabled } from '@/lib/server/whatsapp';
@@ -21,8 +21,7 @@ export interface FollowUpMark {
 }
 
 async function readMarks(): Promise<Record<string, FollowUpMark>> {
-  const { data } = await (await db()).from('settings').select('data').eq('id', 'wa_followups').maybeSingle();
-  return (data?.data as Record<string, FollowUpMark>) || {};
+  return (await settingRow<Record<string, FollowUpMark>>('wa_followups').catch(() => null)) || {};
 }
 async function writeMarks(all: Record<string, FollowUpMark>) {
   // Keep the newest 3.000.

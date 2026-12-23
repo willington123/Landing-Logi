@@ -1,7 +1,7 @@
 // Runs the store's custom flows: events from orders, chats and appointments, waits, and the actions.
 import { AsyncLocalStorage } from 'async_hooks';
 import { randomUUID } from 'crypto';
-import { db } from '@/lib/server/db';
+import { db, settingRow as readSetting } from '@/lib/server/db';
 import { requestOrgSync } from '@/lib/server/tenant';
 import { normalizePhone } from '@/lib/phone';
 import { formatMoney } from '@/lib/whatsapp-link';
@@ -20,11 +20,6 @@ const MAX_JOBS = 2000;
 const IDLE_WINDOW_MS = 6 * 3600000; // a chat counts as idle for 6 h after reaching the flow's hours
 const KEYWORD_AGAIN_MS = 24 * 3600000; // the same keyword flow runs at most once a day per chat
 
-async function readSetting<T>(id: string): Promise<T | null> {
-  const { data, error } = await (await db()).from('settings').select('data').eq('id', id).maybeSingle();
-  if (error) throw new Error(error.message);
-  return (data?.data as T) ?? null;
-}
 async function writeSetting(id: string, data: unknown) {
   const { error } = await (await db()).from('settings').upsert({ id, data });
   if (error) throw new Error(error.message);

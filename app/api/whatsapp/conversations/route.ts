@@ -18,10 +18,11 @@ export async function GET() {
   try {
     // Confirmations that went out but whose chat wasn't saved: create those chats first.
     await restoreMissingChats().catch((e) => console.error('Chats sin guardar', e));
-    const botStates = await getBotStatesSettled();
-    const waiting = Object.keys(botStates).filter((id) => botStates[id].paused && (botStates[id].reason === 'handoff' || botStates[id].reason === 'limit'));
-    const [conversations, tagMap, tags, agents, assign, bot, ads, followUps, done, carts] = await Promise.all([
-      listConversations(200, waiting),
+    // Asked for all at once, so the store's settings come in a single query.
+    const settled = getBotStatesSettled();
+    const [botStates, conversations, tagMap, tags, agents, assign, bot, ads, followUps, done, carts, scope, role, wa, configured] = await Promise.all([
+      settled,
+      settled.then((s) => listConversations(200, Object.keys(s).filter((id) => s[id].paused && (s[id].reason === 'handoff' || s[id].reason === 'limit')))),
       getConversationTags(),
       getTags(),
       getAgents(),
@@ -31,6 +32,10 @@ export async function GET() {
       followUpsSent(),
       getDoneChats().catch(() => ({}) as Record<string, string>),
       getCarts().catch(() => ({}) as Awaited<ReturnType<typeof getCarts>>),
+      chatScope(),
+      currentRole(),
+      whatsappStatus(),
+      botConfigured().catch(() => false),
     ]);
     // Shopify abandoned cart of each chat (the newest we wrote about), so the chat is marked from the first message.
     const cartOf: Record<string, { status: string; product: string; total: number; at: string }> = {};
@@ -42,7 +47,6 @@ export async function GET() {
       cartOf[c.phone] = { status: c.status, product, total: c.total, at };
     }
     // Members who only see their chats get just those.
-    const [scope, role] = await Promise.all([chatScope(), currentRole()]);
     const visible = scope.restricted ? conversations.filter((c) => assign[c.id] === scope.agentId) : conversations;
     // Which ad brought each customer: the click-to-WhatsApp ad, or else the ad of the landing order linked to the chat.
     const adOf = (c: (typeof visible)[number]) => {
@@ -73,11 +77,11 @@ export async function GET() {
         followUpAt: followUps[c.id] && c.last_inbound_at && followUps[c.id] > c.last_inbound_at ? followUps[c.id] : null,
         bot: botStates[c.id]?.paused ? { paused: true, reason: botStates[c.id].reason || null, note: botStates[c.id].note || null, at: botStates[c.id].pausedAt || null } : null,
       })),
-      bot: { enabled: bot.enabled && (await botConfigured()), mode: bot.mode, name: bot.name },
+      bot: { enabled: bot.enabled && configured, mode: bot.mode, name: bot.name },
       tags,
       agents,
       me: { agentId: scope.agentId, restricted: scope.restricted, role },
-      whatsapp: await whatsappStatus(),
+      whatsapp: wa,
       // Pages connected for Messenger / Instagram (the inbox shows their tabs even before the first chat).
       social: await currentOrgId()
         .then(storedIntegrations)

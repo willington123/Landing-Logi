@@ -1,15 +1,10 @@
 // Server-only storage for CRM quick replies and tags (Supabase "settings" table, no extra migration).
-import { db } from '@/lib/server/db';
+import { db, settingRow as readSetting } from '@/lib/server/db';
 import { rawDb } from '@/lib/server/supabase';
 import type { AdRef } from '@/lib/ads';
 import { DEFAULT_AUTO, DEFAULT_QUICK_REPLIES, DEFAULT_TAGS, cleanRouting, findTag, type Agent, type AutoSettings, type CrmTag, type QuickReply, type RoutingSettings } from '@/lib/crm';
 import { currentRole, sessionUserId } from '@/lib/server/tenant';
 
-async function readSetting<T>(id: string): Promise<T | null> {
-  const { data, error } = await (await db()).from('settings').select('data').eq('id', id).maybeSingle();
-  if (error) throw new Error(error.message);
-  return (data?.data as T) ?? null;
-}
 
 async function writeSetting(id: string, data: unknown) {
   const { error } = await (await db()).from('settings').upsert({ id, data });
@@ -152,9 +147,9 @@ export async function chatScope(): Promise<{ restricted: boolean; agentId: strin
 }
 
 export async function assertCanSeeChat(conversationId: string) {
-  const scope = await chatScope();
+  const [scope, assign] = await Promise.all([chatScope(), getAssignments()]);
   if (!scope.restricted) return;
-  if ((await getAssignments())[conversationId] !== scope.agentId) throw new ChatForbidden('Este chat está asignado a otra persona del equipo.');
+  if (assign[conversationId] !== scope.agentId) throw new ChatForbidden('Este chat está asignado a otra persona del equipo.');
 }
 
 export async function getRouting(): Promise<RoutingSettings & { last?: string }> {
@@ -203,26 +198,33 @@ export interface Presence {
 }
 const PRESENCE_MS = 30_000;
 
-export async function touchPresence(conversationId: string, p: { name: string; typing: boolean }) {
+const REFRESH_MS = 15_000; // the open chat asks every 10 s: written every other time, unless they start or stop writing
+type Watcher = { name: string; typing: boolean };
+const others = (list: Presence[] | undefined, uid: string | null): Watcher[] =>
+  (list || []).filter((x) => x.uid !== uid && Date.now() - new Date(x.at).getTime() < PRESENCE_MS).map((x) => ({ name: x.name, typing: x.typing }));
+
+// Notes that the person has the chat open and returns who else does. Nothing is written until "allowed" resolves.
+export async function touchPresence(conversationId: string, typing: boolean, name: () => Promise<string>, allowed?: Promise<unknown>): Promise<Watcher[]> {
   const uid = sessionUserId();
-  if (!uid) return;
-  const now = Date.now();
   const all = (await readSetting<Record<string, Presence[]>>('wa_presence')) || {};
+  await allowed;
+  const mine = (all[conversationId] || []).find((x) => x.uid === uid);
+  if (!uid || (mine && mine.typing === typing && Date.now() - new Date(mine.at).getTime() < REFRESH_MS)) return others(all[conversationId], uid);
+  const label = (await name()).slice(0, 60);
+  const now = Date.now();
   const clean: Record<string, Presence[]> = {};
   for (const [id, list] of Object.entries(all)) {
     const fresh = (list || []).filter((x) => now - new Date(x.at).getTime() < PRESENCE_MS && !(id === conversationId && x.uid === uid));
     if (fresh.length) clean[id] = fresh;
   }
-  clean[conversationId] = [...(clean[conversationId] || []), { uid, name: p.name.slice(0, 60), typing: p.typing, at: new Date(now).toISOString() }];
+  clean[conversationId] = [...(clean[conversationId] || []), { uid, name: label, typing, at: new Date(now).toISOString() }];
   await writeSetting('wa_presence', clean);
+  return others(clean[conversationId], uid);
 }
 
 // Other people on this chat in the last 30 seconds.
-export async function othersOnChat(conversationId: string): Promise<{ name: string; typing: boolean }[]> {
-  const uid = sessionUserId();
-  const list = ((await readSetting<Record<string, Presence[]>>('wa_presence')) || {})[conversationId] || [];
-  const now = Date.now();
-  return list.filter((x) => x.uid !== uid && now - new Date(x.at).getTime() < PRESENCE_MS).map((x) => ({ name: x.name, typing: x.typing }));
+export async function othersOnChat(conversationId: string): Promise<Watcher[]> {
+  return others(((await readSetting<Record<string, Presence[]>>('wa_presence')) || {})[conversationId], sessionUserId());
 }
 
 // ---------- who on the team has the panel open (for Oficina) ----------
