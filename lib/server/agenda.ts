@@ -1,6 +1,6 @@
 // Server side of "Negocio con citas": settings, appointments and free slots of the current store.
 import { randomUUID } from 'crypto';
-import { db } from '@/lib/server/db';
+import { db, settingRow } from '@/lib/server/db';
 import { rawDb } from '@/lib/server/supabase';
 import { access } from '@/lib/server/billing';
 import { normalizePhone } from '@/lib/phone';
@@ -23,8 +23,7 @@ export class AgendaError extends Error {
 // ---------- settings ----------
 
 export async function getAgenda(): Promise<AgendaSettings> {
-  const { data } = await (await db()).from('settings').select('data').eq('id', 'agenda').maybeSingle();
-  return { ...DEFAULT_AGENDA, ...((data?.data as Partial<AgendaSettings>) || {}) };
+  return { ...DEFAULT_AGENDA, ...((await settingRow<Partial<AgendaSettings>>('agenda').catch(() => null)) || {}) };
 }
 
 export async function saveAgenda(a: AgendaSettings) {

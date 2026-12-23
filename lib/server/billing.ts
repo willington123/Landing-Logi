@@ -101,14 +101,30 @@ export async function updateSubscription(orgId: string, patch: Partial<SubRow>) 
 }
 
 // Quick check used on every panel request and public landing (cached briefly).
-const accessCache = new Map<string, { locked: boolean; landingsOff: boolean; until: number }>();
+type Access = { locked: boolean; landingsOff: boolean };
+const accessCache = new Map<string, Access & { until: number }>();
+const accessAsking = new Map<string, Promise<Access>>(); // requests that arrive together share one check
 export function forgetAccess(orgId?: string) {
+  accessAsking.clear();
   if (orgId) accessCache.delete(orgId);
   else accessCache.clear();
 }
-export async function access(orgId: string): Promise<{ locked: boolean; landingsOff: boolean }> {
+export async function access(orgId: string): Promise<Access> {
   const hit = accessCache.get(orgId);
   if (hit && hit.until > Date.now()) return hit;
+  const same = accessAsking.get(orgId);
+  if (same) return same;
+  const check: Promise<Access> = readAccess(orgId)
+    .then((res) => {
+      // Not if it was forgotten meanwhile. A locked store is asked again soon: it may have just paid.
+      if (accessAsking.get(orgId) === check) accessCache.set(orgId, { ...res, until: Date.now() + (res.locked ? 10_000 : 60_000) });
+      return res;
+    })
+    .finally(() => accessAsking.get(orgId) === check && accessAsking.delete(orgId));
+  accessAsking.set(orgId, check);
+  return check;
+}
+async function readAccess(orgId: string): Promise<Access> {
   let res = { locked: false, landingsOff: false };
   try {
     const s = await getSubscription(orgId);
@@ -117,7 +133,6 @@ export async function access(orgId: string): Promise<{ locked: boolean; landings
     // Plans not set up yet (migration not run): never lock anyone out.
     if (!/subscriptions|platform_settings|does not exist|schema cache/i.test(String(e?.message))) throw e;
   }
-  accessCache.set(orgId, { ...res, until: Date.now() + 10_000 });
   return res;
 }
 

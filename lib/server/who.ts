@@ -11,3 +11,6 @@ export async function whoIsIt(): Promise<{ uid: string; name: string } | null> {
   const user = await getUser(uid).catch(() => null);
   return { uid, name: (user?.name || user?.email?.split('@')[0] || 'Un asesor').slice(0, 60) };
 }
+
+// How the rest of the team sees them on a chat.
+export const chatName = async () => (await whoIsIt())?.name || 'Alguien del equipo';

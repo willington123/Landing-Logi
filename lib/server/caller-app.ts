@@ -126,16 +126,20 @@ const split = (key: string) => {
 };
 const valid = (app: any, secret: string) => typeof app?.hash === 'string' && timingSafeEqual(Buffer.from(app.hash), Buffer.from(sha(secret)));
 
+const ownerOf = new Map<string, string>(); // phone → person
 // The app asks for work. Null: this phone isn't linked any more.
 export async function nextJob(key: string, ready: boolean): Promise<{ call: { id: string; tel: string; name: string } | null; wait: number } | null> {
   const k = split(key);
   if (!k) return null;
-  const r = await rows([`callapp:${k.id}`, `callseen:${k.id}`, `calljob:${k.id}`]);
+  const uid = ownerOf.get(k.id); // known after the first time: then everything comes in one query
+  const r = await rows([`callapp:${k.id}`, `callseen:${k.id}`, `calljob:${k.id}`, ...(uid ? [`callon:${uid}`] : [])]);
   const app = r[`callapp:${k.id}`];
   if (!valid(app, k.secret)) return null;
   const seen = r[`callseen:${k.id}`];
-  if (!seen || seen.ready !== ready || Date.now() - Date.parse(seen.at) > 20_000) check(await table().upsert({ id: `callseen:${k.id}`, data: { at: new Date().toISOString(), ready } }));
-  const on = (await rows([`callon:${app.uid}`]))[`callon:${app.uid}`];
+  if (!seen || seen.ready !== ready || Date.now() - Date.parse(seen.at) > 40_000) check(await table().upsert({ id: `callseen:${k.id}`, data: { at: new Date().toISOString(), ready } }));
+  const on = (uid === app.uid ? r : await rows([`callon:${app.uid}`]))[`callon:${app.uid}`];
+  if (ownerOf.size > 5000) ownerOf.clear();
+  ownerOf.set(k.id, app.uid);
   const wait = on && Date.parse(on.until) > Date.now() ? 3 : 12;
   const job = r[`calljob:${k.id}`] as Job | undefined;
   if (!ready || !job || job.state !== 'waiting' || late(job)) return { call: null, wait };

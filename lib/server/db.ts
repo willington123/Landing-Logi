@@ -60,6 +60,40 @@ export async function db(): Promise<ScopedDb> {
   };
 }
 
+// One row of "settings" of the current account (null if it isn't there). Rows asked for at the same moment travel in one
+// query: a screen such as Mensajes needs a dozen of them every few seconds. Nothing is kept: every call reads fresh data.
+type Waiting = { id: string; ok: (data: unknown) => void; no: (e: Error) => void };
+const waitingRows = new Map<string, Waiting[]>();
+export async function settingRow<T>(id: string): Promise<T | null> {
+  if (!cloudEnabled()) rawDb(); // throws the "not configured" message
+  const org = await currentOrgId();
+  return new Promise<T | null>((ok, no) => {
+    const list = waitingRows.get(org);
+    const item: Waiting = { id, ok: ok as (data: unknown) => void, no };
+    if (list) return void list.push(item);
+    waitingRows.set(org, [item]);
+    setImmediate(() => readTogether(org));
+  });
+}
+async function readTogether(org: string) {
+  const list = waitingRows.get(org) || [];
+  waitingRows.delete(org);
+  try {
+    const { data, error } = await rawDb().from('settings').select('id, data').eq('org_id', org).in('id', Array.from(new Set(list.map((w) => w.id))));
+    if (error) throw new Error(error.message);
+    const found = new Map((data || []).map((r) => [r.id as string, r.data as unknown]));
+    const given = new Set<string>();
+    for (const w of list) {
+      const v = found.get(w.id) ?? null;
+      // Callers change what they read before saving it: each one gets its own copy.
+      w.ok(given.has(w.id) ? structuredClone(v) : v);
+      given.add(w.id);
+    }
+  } catch (e) {
+    for (const w of list) w.no(e as Error);
+  }
+}
+
 // Supabase returns at most 1000 rows per request, whatever .limit() says: anything that adds up orders or messages
 // reads page by page. The query needs a fixed order (created_at, then id) so no row is skipped between pages.
 const ROWS_PAGE = 1000;

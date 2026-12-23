@@ -5,7 +5,7 @@
 // Konnexa sends the "recuperar_carrito" template with Confirmar pedido / No, gracias. "Confirmar pedido" creates the
 // order in Konnexa (contraentrega), like any other.
 import { createHmac, timingSafeEqual } from 'crypto';
-import { db, createOrder, cloudEnabled } from '@/lib/server/db';
+import { db, createOrder, cloudEnabled, settingRow as read } from '@/lib/server/db';
 import { recordOutbound, linkConversationOrder, samePhone } from '@/lib/server/wa-store';
 import { listTemplates, sendText, whatsappEnabled, sendCartTemplate } from '@/lib/server/whatsapp';
 import { CART_PRESET } from '@/lib/wa-templates';
@@ -56,11 +56,6 @@ const KEEP_DAYS = 10;
 const MAX_CARTS = 400;
 const MAX_AGE_TO_WRITE_H = 48; // older carts aren't written to (too late, and outside what the customer expects)
 
-async function read<T>(id: string): Promise<T | null> {
-  const { data, error } = await (await db()).from('settings').select('data').eq('id', id).maybeSingle();
-  if (error) throw new Error(error.message);
-  return (data?.data as T) ?? null;
-}
 async function write(id: string, data: unknown) {
   const { error } = await (await db()).from('settings').upsert({ id, data });
   if (error) throw new Error(error.message);

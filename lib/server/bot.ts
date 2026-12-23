@@ -3,7 +3,7 @@
 import { createHash } from 'crypto';
 import { reportSale } from '@/lib/server/conversions';
 import Anthropic from '@anthropic-ai/sdk';
-import { createOrder, db, getSettings } from '@/lib/server/db';
+import { createOrder, db, getSettings, settingRow as readSetting } from '@/lib/server/db';
 import { linkConversationOrder, listMessages, samePhone, type WaMessage } from '@/lib/server/wa-store';
 import { publicBaseUrl } from '@/lib/server/vapi';
 import { anthropicKey } from '@/lib/server/integrations';
@@ -52,11 +52,6 @@ export async function anthropic(): Promise<{ client: Anthropic; source: 'env' | 
 
 // ---------- settings and per-chat state (Supabase "settings" table) ----------
 
-async function readSetting<T>(id: string): Promise<T | null> {
-  const { data, error } = await (await db()).from('settings').select('data').eq('id', id).maybeSingle();
-  if (error) throw new Error(error.message);
-  return (data?.data as T) ?? null;
-}
 async function writeSetting(id: string, data: unknown) {
   const { error } = await (await db()).from('settings').upsert({ id, data });
   if (error) throw new Error(error.message);
