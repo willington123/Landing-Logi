@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { cloudEnabled, incrementLandingViews, incrementLandingVsl } from '@/lib/server/db';
+import { cloudEnabled } from '@/lib/server/db';
+import { countVisit } from '@/lib/server/landing-public';
 import { maybeRunScheduled } from '@/lib/server/scheduled';
 import { VSL_EVENTS, type VslEvent } from '@/lib/vsl';
 
@@ -15,10 +16,10 @@ export async function POST(req: NextRequest) {
     if (vsl !== undefined) {
       const field = Object.prototype.hasOwnProperty.call(VSL_EVENTS, vsl) ? VSL_EVENTS[vsl as VslEvent] : null;
       if (!field) return NextResponse.json({ success: false }, { status: 400 });
-      await incrementLandingVsl(id, field);
+      await countVisit(id, field);
       return NextResponse.json({ success: true });
     }
-    await incrementLandingViews(id);
+    await countVisit(id, 'visit');
     // Backup for the scheduled task: visits also check pending work (at most every few minutes).
     // The landing doesn't wait for this response, so the visitor never notices.
     await maybeRunScheduled(req.nextUrl.origin, 'visita');

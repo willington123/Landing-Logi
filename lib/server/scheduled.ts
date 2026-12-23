@@ -123,9 +123,11 @@ export async function maybeRunScheduled(origin: string | undefined, source: RunS
   return runWithOrg(integrationsOrg(), () => maybeRunScheduledForOrg(origin, source));
 }
 
+let looked = 0; // this server asked a moment ago: with many visits there's no need to ask on each one
 async function maybeRunScheduledForOrg(origin: string | undefined, source: RunSource) {
   try {
-    if (!cloudEnabled()) return;
+    if (!cloudEnabled() || Date.now() - looked < 30_000) return;
+    looked = Date.now();
     const info = await getSchedulerInfo();
     if (info.lastRunAt && Date.now() - new Date(info.lastRunAt).getTime() < BACKUP_EVERY_MS) return;
     await runScheduled(origin, source);
