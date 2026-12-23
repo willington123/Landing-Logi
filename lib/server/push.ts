@@ -6,6 +6,8 @@ import { rawDb } from '@/lib/server/supabase';
 import { listMembers } from '@/lib/server/accounts';
 import { getAgents, getAssignments } from '@/lib/server/crm-store';
 import { requestOrgSync } from '@/lib/server/tenant';
+import { callLinkUrl, type PhoneCallLink } from '@/lib/call-queue';
+import { prettyPhone } from '@/lib/phone';
 
 export type PushMode = 'all' | 'handoff'; // every message a person must answer, or only "esperan asesor"
 export interface PushDevice {
@@ -96,7 +98,7 @@ async function recipients(orgId: string, chatId: string): Promise<string[]> {
 }
 
 interface Payload {
-  kind: PushNotice['kind'] | 'test';
+  kind: PushNotice['kind'] | 'test' | 'call';
   title: string;
   body: string;
   url: string;
@@ -104,7 +106,7 @@ interface Payload {
 }
 
 // Sends one notice to the given devices; forgets the ones the phone unsubscribed. Returns how many got it.
-async function deliver(targets: PushDevice[], p: Payload): Promise<number> {
+async function deliver(targets: PushDevice[], p: Payload, ttl = 3600): Promise<number> {
   if (!targets.length) return 0;
   const k = await vapid();
   const payload = JSON.stringify({ ...p, title: p.title.slice(0, 80), body: p.body.replace(/\s+/g, ' ').slice(0, 160) });
@@ -115,7 +117,7 @@ async function deliver(targets: PushDevice[], p: Payload): Promise<number> {
       try {
         await webpush.sendNotification({ endpoint: d.endpoint, keys: d.keys }, payload, {
           vapidDetails: { subject: 'mailto:soporte@konnexa.lat', publicKey: k.publicKey, privateKey: k.privateKey },
-          TTL: 3600,
+          TTL: ttl,
           urgency: 'high',
           timeout: 8000,
         });
@@ -162,6 +164,16 @@ export async function pushNewOrder(order: { orderNumber: string; customerName: s
   const from = order.source === 'shopify' ? ' (Shopify)' : order.source === 'whatsapp_bot' ? ' (WhatsApp)' : '';
   const send = pushToStore({ kind: 'order', chatId: order.orderNumber, title: `💰 ¡Nuevo pedido! ${money}`, body: `${order.customerName || 'Cliente'} · ${product}${order.city ? ` · ${order.city}` : ''}${from}` });
   return Promise.race([send, new Promise<number>((r) => setTimeout(() => r(0), 4000))]);
+}
+
+// "Llamar" on the computer: the number appears on this person's own phone, ready to dial (Llamadas). A web page can't
+// start a call by itself: the person taps the notice and then "Llamar". Not delivered after 2 minutes.
+const isPhone = (d: PushDevice) => /android|iphone/i.test(d.ua);
+export const myPhones = async (userId: string) => ((await readSubs())[userId] || []).filter(isPhone);
+export async function pushCall(userId: string, l: PhoneCallLink): Promise<{ phones: number; sent: number }> {
+  const phones = await myPhones(userId);
+  const sent = await deliver(phones, { kind: 'call', title: `📞 Llamar a ${l.name || prettyPhone(l.tel)}`, body: `${prettyPhone(l.tel)} · Toca para llamar con tu SIM`, url: callLinkUrl(l), tag: 'call' }, 120);
+  return { phones: phones.length, sent };
 }
 
 // "Probar aviso": a sample order notice to this person's own devices.

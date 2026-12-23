@@ -20,6 +20,7 @@ const STYLE = {
   order: { vibrate: [400, 120, 400, 120, 800], sticky: true, action: 'Ver pedido' },
   test: { vibrate: [400, 120, 400, 120, 800], sticky: true, action: 'Ver pedidos' },
   handoff: { vibrate: [300, 100, 300, 100, 300], sticky: true, action: 'Responder' },
+  call: { vibrate: [300, 100, 300], sticky: true, action: 'Llamar' },
   message: { vibrate: [200, 100, 200], sticky: false, action: 'Responder' },
 };
 
@@ -37,7 +38,7 @@ self.addEventListener('push', (event) => {
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
       for (const c of list) c.postMessage({ type: 'konnexa-push', kind, title: d.title || 'Konnexa', body: d.body || '', url });
       const watching = list.some((c) => c.visibilityState === 'visible' && c.focused && c.url.indexOf(url) !== -1);
-      if (watching && kind !== 'order' && kind !== 'test') return;
+      if (watching && kind !== 'order' && kind !== 'test' && kind !== 'call') return;
       return self.registration.showNotification(d.title || 'Konnexa', {
         body: d.body || '',
         icon: '/pwa/icon-192.png',

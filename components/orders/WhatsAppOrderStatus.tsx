@@ -113,6 +113,7 @@ export function WhatsAppOrderStatus({ order, onSent }: { order: OrderItem; onSen
         phone={chatId}
         name={order.customerName}
         headers={orderOrgHeaders(order)}
+        orderId={order.id}
         className="text-xs font-semibold text-emerald-800 hover:underline inline-flex items-center gap-1 disabled:opacity-60"
       />
       <Link
