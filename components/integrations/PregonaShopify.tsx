@@ -76,7 +76,7 @@ export default function PregonaShopify({ rows, catalog, canManage, onSaved }: { 
         <ShoppingBag className="w-4 h-4 text-[#008060]" /> Productos de Shopify
       </p>
       <p className="text-[12px] text-slate-500">
-        Cada producto (con su variante) que llega en un pedido de Shopify aparece aquí. Vincúlalo una vez con su producto de Pregona y los pedidos de Shopify viajan solos, aunque traigan varios productos.
+        Konnexa no envía a Pregona los pedidos de Shopify: Shopify los manda directo. No necesitas vincular nada aquí para que pasen.
       </p>
       {!rows.length ? (
         <p className="text-[12.5px] text-slate-500">Aún no han llegado pedidos de Shopify. Cuando lleguen, sus productos aparecen aquí para vincularlos.</p>

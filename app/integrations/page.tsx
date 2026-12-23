@@ -601,7 +601,7 @@ export default function IntegrationsPage() {
           <div className="flex flex-col gap-3">
             <div>
               <p className="text-sm text-slate-500 max-w-3xl">
-                Conecta las cuentas de tu tienda: WhatsApp, Claude, Meta, Dropi, Hoko, Pregona, LogiGho, Shopify y llamadas. Las claves se guardan cifradas. El píxel de Meta se configura en cada landing o en Configuración.
+                Conecta las cuentas de tu tienda: WhatsApp, Claude, Meta, Dropi, Hoko, Pregona, LogiGho, Shopify y llamadas. Las claves se guardan cifradas. Los píxeles de Facebook y TikTok están en Píxeles.
               </p>
               <a href="/integrations/guia" className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-[13px] font-semibold text-sky-900 hover:bg-sky-100">
                 📘 Guía paso a paso para conectar todo
