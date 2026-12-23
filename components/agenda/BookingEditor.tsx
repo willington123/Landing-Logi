@@ -3,6 +3,7 @@
 // "Página de reservas" for businesses with appointments: customize it, publish it and share it,
 // with a live phone preview.
 import React, { useEffect, useMemo, useState } from 'react';
+import { Skeleton } from '@/components/layout/Loading';
 import Link from 'next/link';
 import QRCode from 'qrcode';
 import { CalendarDays, Check, Copy, Download, ExternalLink, ImagePlus, Loader2, MessageCircle, Trash2 } from 'lucide-react';
@@ -79,7 +80,7 @@ export default function BookingEditor() {
   }, [draft, storeName]);
 
   if (error) return <p className="text-sm text-red-600">{error}</p>;
-  if (!agenda || !draft || !preview) return <Loader2 className="w-5 h-5 animate-spin text-slate-400" />;
+  if (!agenda || !draft || !preview) return <Skeleton shape="form" />;
 
   if (agenda.businessType !== 'appointments') {
     return (

@@ -2,6 +2,7 @@
 
 // "Mis tiendas": every store of the person in one table (orders, confirmed sales, ad spend, ROAS, setup).
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Skeleton } from '@/components/layout/Loading';
 import { ArrowUpDown, Bot, LayoutGrid, List, Loader2, Megaphone, MessageCircle, RefreshCw, Search } from 'lucide-react';
 import DateRangePicker, { RANGE_IDS, rangeQuery, type RangeValue } from '@/components/ads/DateRangePicker';
 import { clearLocalData } from '@/lib/cloud';
@@ -232,9 +233,7 @@ export default function StoresOverview() {
           </div>
         </div>
         {!stores ? (
-          <div className="py-16 flex justify-center">
-            <Loader2 className="w-5 h-5 animate-spin text-slate-300" />
-          </div>
+          <Skeleton shape="cards" />
         ) : layout === 'board' ? (
           <StoresBoard rows={rows} spend={spend} onOpen={open} />
         ) : (

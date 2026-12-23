@@ -2,6 +2,7 @@
 
 // Daily summary by WhatsApp for the owner: phones, time, how it looks today and the template Meta must approve.
 import React, { useEffect, useState } from 'react';
+import { Skeleton } from '@/components/layout/Loading';
 import { CheckCircle2, Loader2, Plus, Send, Sunset, Trash2 } from 'lucide-react';
 import { ManagerFields, ManagersNote } from '@/components/account/ManagersOnly';
 import { isCloud } from '@/lib/cloud';
@@ -121,7 +122,7 @@ export default function DailySummary() {
       </div>
 
       {error && <p className="text-sm text-red-600">No se pudo cargar: {error}</p>}
-      {!data && !error && <Loader2 className="w-5 h-5 animate-spin text-slate-300" />}
+      {!data && !error && <Skeleton shape="form" />}
 
       {cfg && data && (
         <div className="grid lg:grid-cols-2 gap-6 items-start">

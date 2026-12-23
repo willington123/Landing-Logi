@@ -2,6 +2,7 @@
 
 // Agenda for "Negocio con citas": day view by professional, week view, new appointment, and each appointment's actions.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Skeleton } from '@/components/layout/Loading';
 import Link from 'next/link';
 import { CalendarDays, ChevronLeft, ChevronRight, Loader2, MessageSquare, Plus, X } from 'lucide-react';
 import { addDays, DAY_NAMES, localParts, STATUS_LABEL, toMin, type AgendaSettings, type Appointment, type AppointmentStatus } from '@/lib/agenda';
@@ -111,7 +112,7 @@ export default function AgendaPage() {
   };
 
   if (error && !agenda) return <p className="text-sm text-red-600">{error}</p>;
-  if (!agenda || !draft) return <Loader2 className="w-5 h-5 animate-spin text-slate-400" />;
+  if (!agenda || !draft) return <Skeleton shape="table" />;
 
   if (agenda.businessType !== 'appointments') {
     return (

@@ -3,9 +3,10 @@
 // Rentabilidad: Resumen (ventas vs pauta, utilidad proyectada y real), Gastos (pauta manual, herramientas, gastos
 // fijos con comprobante), Inversión (presupuesto por producto y aportes de socios) y Costos (lo que cuesta cada venta).
 import React, { useCallback, useEffect, useState } from 'react';
+import { Skeleton } from '@/components/layout/Loading';
 import DateRangePicker, { RANGE_IDS, rangeQuery, type RangeValue } from '@/components/ads/DateRangePicker';
 import type { ProfitConfig, ProfitLedger, ProfitReport } from '@/lib/profit';
-import { Spinner, api } from './profit-ui';
+import { api } from './profit-ui';
 import SummaryTab from './SummaryTab';
 import ExpensesTab from './ExpensesTab';
 import InvestmentTab from './InvestmentTab';
@@ -107,7 +108,7 @@ export default function ProfitPage() {
       {data && data.meta.skipped.length > 0 && <p className="text-[13px] text-amber-800 bg-amber-50 rounded-xl p-3">No se suma la pauta de {data.meta.skipped.join(', ')}: la rentabilidad se calcula en pesos (COP).</p>}
 
       {!data && loading ? (
-        <Spinner />
+        <Skeleton shape="stats" />
       ) : data ? (
         <div className={loading ? 'opacity-60 pointer-events-none transition-opacity' : ''}>
           {tab === 'summary' && <SummaryTab data={data} goTo={setTab} />}

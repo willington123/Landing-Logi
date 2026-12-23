@@ -3,6 +3,7 @@
 // Productos: what the store sells by WhatsApp without a landing. The assistant sells them, "Nuevo pedido" uses them
 // and they can be linked to Dropi.
 import React, { useCallback, useEffect, useState } from 'react';
+import { Skeleton } from '@/components/layout/Loading';
 import Link from 'next/link';
 import { Image as ImageIcon, Link2, Loader2, Package, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { CatalogProduct, ProductOffer } from '@/lib/products';
@@ -95,9 +96,7 @@ export default function ProductsPage() {
       </div>
       {err && <p className="rounded-xl bg-red-50 text-red-700 text-sm px-4 py-3">{err}</p>}
       {!items ? (
-        <div className={`${card} py-16 flex justify-center`}>
-          <Loader2 className="w-5 h-5 animate-spin text-slate-300" />
-        </div>
+        <Skeleton />
       ) : !items.length ? (
         <div className={`${card} p-8 text-center`}>
           <Package className="w-8 h-8 text-slate-300 mx-auto" />

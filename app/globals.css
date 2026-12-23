@@ -116,3 +116,34 @@ body {
     box-shadow: none;
   }
 }
+
+/* Loading states of the panel (components/layout/Loading.tsx). They appear only if the wait is noticeable. */
+@keyframes kxAppear { from { opacity: 0; } to { opacity: 1; } }
+@keyframes kxShine { to { transform: translateX(100%); } }
+@keyframes kxTurn { to { transform: rotate(360deg); } }
+@keyframes kxBreathe { 50% { transform: scale(1.08); } }
+@keyframes kxScan { 0%, 100% { top: 0; } 50% { top: calc(100% - 3px); } }
+.kx-late { animation: kxAppear 0.2s ease-out var(--kx-wait, 350ms) both; }
+@layer components {
+  .kx-bone { position: relative; overflow: hidden; border-radius: 0.5rem; background: #E9EEF5; }
+}
+.kx-bone::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.75), transparent);
+  animation: kxShine 1.6s ease-in-out infinite;
+}
+.kx-orbit {
+  background: conic-gradient(from 0deg, transparent 25%, #0A6CF0 75%, #10C569);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  animation: kxTurn 1.1s linear infinite;
+}
+.kx-breathe { animation: kxBreathe 1.8s ease-in-out infinite; }
+.kx-scan { animation: kxScan 2.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .kx-bone::after, .kx-orbit, .kx-breathe, .kx-scan { animation: none; }
+  .kx-scan { display: none; }
+}

@@ -2,6 +2,7 @@
 
 // Agenda reports: totals, by professional, by service, where appointments come from, new vs returning customers.
 import React, { useEffect, useMemo, useState } from 'react';
+import { Skeleton } from '@/components/layout/Loading';
 import { Loader2 } from 'lucide-react';
 import { addDays, localParts, type AgendaSettings, type Appointment } from '@/lib/agenda';
 import { card } from '@/components/agenda/AgendaSetup';
@@ -95,7 +96,7 @@ export default function AgendaReports({ agenda }: { agenda: AgendaSettings }) {
         </span>
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}
-      {!list && !error && <Loader2 className="w-5 h-5 animate-spin text-slate-400" />}
+      {!list && !error && <Skeleton shape="stats" />}
       {list && (
         <>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">

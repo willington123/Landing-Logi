@@ -2,6 +2,7 @@
 
 // /inventario: how many units are left of each product. Numbers: lib/inventory.ts.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Skeleton } from '@/components/layout/Loading';
 import { ChevronDown, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { isCloud } from '@/lib/cloud';
 import type { MoveKind, SourceOption, StockRow, StockSource } from '@/lib/inventory';
@@ -309,7 +310,7 @@ export default function InventoryPage() {
       <p role="status" className={done ? 'rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-[13px] text-emerald-800' : 'sr-only'}>
         {done}
       </p>
-      {!rows && !error && <div className="h-48 rounded-2xl bg-white border border-slate-200 animate-pulse" />}
+      {!rows && !error && <Skeleton />}
 
       {rows && !rows.length && (
         <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center space-y-3">

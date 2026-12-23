@@ -2,6 +2,7 @@
 
 // One mass send: how it goes, what each customer did, and what to do next with each group.
 import React, { useEffect, useRef, useState } from 'react';
+import { Skeleton } from '@/components/layout/Loading';
 import Link from 'next/link';
 import { ArrowLeft, CalendarClock, Copy, Download, Loader2, Pause, Play, RefreshCw, RotateCcw, Search, Send, Trash2, Users } from 'lucide-react';
 import { fillBody, rowVars, type BroadcastMeta, type BroadcastRow, type BroadcastStats, type RowResult } from '@/lib/broadcast';
@@ -92,7 +93,7 @@ export default function BroadcastDetail({ id, notice, onBack, onNew }: { id: str
     return (
       <div className="space-y-4">
         <Back onBack={onBack} />
-        {error ? <p className="text-sm text-red-600">{error}</p> : <Loader2 className="w-5 h-5 animate-spin text-slate-300" />}
+        {error ? <p className="text-sm text-red-600">{error}</p> : <Skeleton shape="table" />}
       </div>
     );
 

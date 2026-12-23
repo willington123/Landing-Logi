@@ -3,6 +3,7 @@
 // AI assistant for WhatsApp (Claude): settings and a simulator to try it before turning it on.
 import { ManagerFields, ManagersNote } from '@/components/account/ManagersOnly';
 import React, { useEffect, useRef, useState } from 'react';
+import { Skeleton } from '@/components/layout/Loading';
 import { AlertCircle, CheckCircle2, Loader2, Plus, RotateCcw, Search, Send, Sparkles, Trash2, UserRound } from 'lucide-react';
 import { BOT_MODELS, DEFAULT_BOT, FOLLOW_UP_HOURS, MAX_ASSISTANTS, MAX_BUSINESS_INFO, RESUME_HOURS, type BotAssistant, type BotSettings } from '@/lib/bot';
 import { isCloud } from '@/lib/cloud';
@@ -199,7 +200,7 @@ export default function WhatsAppBot() {
       </div>
 
       {loadError && <p className="text-sm text-red-600 bg-red-50 rounded-xl p-3">No se pudo cargar: {loadError}</p>}
-      {!cfg && !loadError && <Loader2 className="w-5 h-5 animate-spin text-slate-300" />}
+      {!cfg && !loadError && <Skeleton shape="form" />}
 
       {cfg && !configured && (
         <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-[13px] text-amber-900 flex gap-2">

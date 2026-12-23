@@ -2,6 +2,7 @@
 
 // Admin plataforma: every store, its plan and status, manual actions and the plans editor.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Skeleton } from '@/components/layout/Loading';
 import { Loader2, Lock, Save, Search } from 'lucide-react';
 import UsersPanel from '@/components/admin/UsersPanel';
 import MailPanel from '@/components/admin/MailPanel';
@@ -269,7 +270,7 @@ export default function AdminPanel() {
       </div>
     );
   if (!data)
-    return <div className="py-16 text-center text-sm text-slate-500">{error || <Loader2 className="w-5 h-5 animate-spin mx-auto" />}</div>;
+    return error ? <div className="py-16 text-center text-sm text-slate-500">{error}</div> : <Skeleton shape="table" />;
 
   const planName = (id: string | null) => data.plans.find((p) => p.id === id)?.name || '—';
 
