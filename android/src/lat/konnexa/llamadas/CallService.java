@@ -18,6 +18,7 @@ import android.os.IBinder;
 import android.os.PowerManager;
 import android.telecom.PhoneAccountHandle;
 import android.telecom.TelecomManager;
+import android.util.Log;
 import org.json.JSONObject;
 
 /** While it is on, asks Konnexa for the number the person sent from their computer and dials it with their SIM. */
@@ -36,8 +37,12 @@ public class CallService extends Service {
     /** Starts or stops the service, as the person left it. */
     static void sync(Context c) {
         Intent i = new Intent(c, CallService.class);
-        if (on(c)) c.startForegroundService(i);
-        else c.stopService(i);
+        try {
+            if (on(c)) c.startForegroundService(i);
+            else c.stopService(i);
+        } catch (RuntimeException e) { // Android didn't allow it right now: it starts when the app is opened
+            Log.w("konnexa", e);
+        }
     }
 
     @Override
