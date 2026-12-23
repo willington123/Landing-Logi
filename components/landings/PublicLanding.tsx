@@ -66,7 +66,8 @@ export default function PublicLanding({ initial, slug, cloud, pixels }: { initia
     }
   }, [config, pixels]);
 
-  const submitOrder = async (order: any) => {
+  // comboUnits and extraPrice: what was chosen in the form; the server works out units and total again.
+  const submitOrder = async ({ comboUnits, extraPrice, ...order }: any) => {
     if (!cloud) return logiStore.createOrder(order);
     const q = new URLSearchParams(window.location.search);
     const res = await fetch('/api/public/orders', {
@@ -74,6 +75,8 @@ export default function PublicLanding({ initial, slug, cloud, pixels }: { initia
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         ...order,
+        units: comboUnits ?? order.units, // the classic form only sends units
+        extraPrice,
         landingId: config!.id,
         utmSource: q.get('utm_source'),
         utmCampaign: q.get('utm_campaign'),

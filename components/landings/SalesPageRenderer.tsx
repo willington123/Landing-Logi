@@ -72,6 +72,7 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { LandingPageConfig, LandingDesign, ProductCombo } from '@/lib/types';
+import { extraFor, extraTitle, withExtra } from '@/lib/extra-offer';
 import { logiStore } from '@/lib/store';
 import { trackPixel, trackPixelOn } from '@/lib/meta-pixel';
 import { trackTiktok } from '@/lib/tiktok-pixel';
@@ -155,6 +156,12 @@ export default function SalesPageRenderer({ config, previewMode = false, onOrder
     : [{ id: 'single', name: config.productName, units: 1, regularPrice: config.regularPrice, promoPrice: config.promoPrice, savingsText: '', isPopular: true }];
   const [comboId, setComboId] = useState(() => (defaultCombo(combos) || combos[0]).id);
   const combo = combos.find((c) => c.id === comboId) || defaultCombo(combos) || combos[0];
+  // "Oferta extra": the box before the button. Never ticked beforehand.
+  const [extraOn, setExtraOn] = useState(false);
+  const extra = extraFor(config, combo);
+  const extraTaken = Boolean(extra && extraOn);
+  // The order form is always on white: dark styles have a dark d.light, where its text couldn't be read.
+  const formTint = `${d.primary}14`;
   // In the editor preview, follow changes to the default offer.
   const defaultId = defaultCombo(combos)?.id;
   useEffect(() => {
@@ -261,9 +268,7 @@ export default function SalesPageRenderer({ config, previewMode = false, onOrder
     const order = {
       landingPageId: config.id,
       productName: config.productName,
-      comboName: combo.name,
-      units: combo.units,
-      totalAmount: combo.promoPrice,
+      ...withExtra(combo, extra, extraTaken),
       customerName: form.name.trim(),
       phone: formatPhoneInput(localPhoneDigits(form.phone, config.country), config.country),
       department: form.region.trim(),
@@ -276,7 +281,7 @@ export default function SalesPageRenderer({ config, previewMode = false, onOrder
     try {
       if (onOrderSubmit) {
         // The public page may save the order on the server and return it (with its number).
-        saved = (await onOrderSubmit(order)) || order;
+        saved = (await onOrderSubmit({ ...order, comboUnits: combo.units, extraPrice: extraTaken ? extra!.price : undefined })) || order;
       } else if (!previewMode) {
         saved = logiStore.createOrder(order);
       }
@@ -287,10 +292,11 @@ export default function SalesPageRenderer({ config, previewMode = false, onOrder
     }
     if (!previewMode) {
       const eventId = saved.id || `order-${Date.now()}`;
-      const value = combo.promoPrice;
+      const value = saved.totalAmount ?? order.totalAmount;
+      const quantity = saved.units ?? order.units;
       const currency = config.currency || 'COP';
-      const meta = { content_name: config.productName, content_ids: [config.id], content_type: 'product', num_items: combo.units, value, currency };
-      const tiktok = { id: config.id, name: config.productName, quantity: combo.units, value, currency };
+      const meta = { content_name: config.productName, content_ids: [config.id], content_type: 'product', num_items: quantity, value, currency };
+      const tiktok = { id: config.id, name: config.productName, quantity, value, currency };
       const events = (saved as any)?.pixelEvents as PixelEvent[] | undefined;
       if (events) {
         // The server says what each pixel counts at the form (a lead when its Purchase is sent on confirmation).
@@ -992,7 +998,7 @@ export default function SalesPageRenderer({ config, previewMode = false, onOrder
             ) : (
               <form onSubmit={submit} className="flex-1 overflow-y-auto p-5 space-y-3">
                 <OfferCountdownBox config={config} dark={d.dark} accent={d.accent} compact />
-                <div className="flex items-center gap-3 rounded-xl p-3" style={{ background: d.light }}>
+                <div className="flex items-center gap-3 rounded-xl p-3" style={{ background: formTint }}>
                   <img src={config.mainImage} alt="" className="w-14 h-14 rounded-lg object-cover bg-white" />
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-semibold text-slate-900 truncate">{config.productName}</div>
@@ -1009,7 +1015,7 @@ export default function SalesPageRenderer({ config, previewMode = false, onOrder
                         type="button"
                         onClick={() => setComboId(c.id)}
                         className="flex-1 min-w-[84px] rounded-xl border-2 px-2 py-2 text-xs font-semibold"
-                        style={{ borderColor: c.id === comboId ? d.dark : '#E5E7EB', color: d.dark, background: c.id === comboId ? d.light : '#fff' }}
+                        style={{ borderColor: c.id === comboId ? d.dark : '#E5E7EB', color: d.dark, background: c.id === comboId ? formTint : '#fff' }}
                       >
                         {c.units} {c.units === 1 ? 'unidad' : 'unid.'}
                         <span className="block font-normal text-slate-500">${c.promoPrice.toLocaleString('es-CO')}</span>
@@ -1124,9 +1130,23 @@ export default function SalesPageRenderer({ config, previewMode = false, onOrder
                 )}
                 <input className={inputCls('notes')} placeholder="Indicaciones para el repartidor (opcional)" value={form.notes} onChange={set('notes')} />
 
+                {extra && (
+                  <label className="flex items-start gap-3 rounded-xl border-2 border-dashed p-3.5 cursor-pointer" style={{ borderColor: extraTaken ? d.dark : `${d.dark}66`, background: extraTaken ? formTint : '#fff' }}>
+                    <input type="checkbox" checked={extraTaken} onChange={(e) => setExtraOn(e.target.checked)} className="mt-0.5 w-5 h-5 shrink-0" style={{ accentColor: d.dark }} />
+                    <span className="min-w-0 text-sm">
+                      <span className="block font-bold text-slate-900 break-words">{extraTitle(extra, config.extraOffer?.text)}</span>
+                      <span className="block text-slate-700">
+                        {extra.units === 1 ? 'Por' : `${extra.units} unidades por`} <strong className="text-slate-900">{money(extra.price)}</strong> más
+                        {extra.save > 0 && <span className="text-emerald-700 font-semibold"> · Ahorras {money(extra.save)}</span>}
+                      </span>
+                      <span className="block text-xs text-slate-500">Llega en el mismo paquete.</span>
+                    </span>
+                  </label>
+                )}
+
                 <div className="flex items-center justify-between pt-3 border-t border-slate-200 text-sm">
                   <span className="text-slate-600">Total a pagar al recibir</span>
-                  <span className="text-lg font-bold text-slate-900">{money(combo.promoPrice)}</span>
+                  <span className="text-lg font-bold text-slate-900" aria-live="polite">{money(combo.promoPrice + (extraTaken ? extra!.price : 0))}</span>
                 </div>
                 <button
                   type="submit"
