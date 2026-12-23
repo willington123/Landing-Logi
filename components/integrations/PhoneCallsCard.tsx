@@ -25,14 +25,14 @@ export default function PhoneCallsCard() {
           <b>Desde el celular:</b> se abre el marcador con el número listo. Si tu celular tiene dos SIM, elige la del trabajo (o déjala como SIM para llamadas en los ajustes del celular).
         </li>
         <li>
-          <b>Desde el computador:</b> conecta tu celular en{' '}
+          <b>Desde el computador, hablando por el celular:</b> conecta tu celular en{' '}
           <Link href="/llamadas" className="font-semibold text-brand-blue hover:underline">
             Llamadas
           </Link>
            con la app para Android. «Llamar» hace que tu celular marque solo, con tu SIM.
         </li>
         <li>
-          <b>¿Prefieres hablar por el PC?</b> Con Windows, vincula tu celular con la app <b>Enlace Móvil</b> (Phone Link), activa las llamadas y elige «Abrir en este computador».
+          <b>¿Prefieres hablar por el PC?</b> Con Windows, vincula tu celular con la app <b>Enlace Móvil</b> (Phone Link), activa las llamadas y en Llamadas elige «Hablar por: El computador».
         </li>
         <li>
           <b>Desde un Mac:</b> con tu iPhone, activa en el iPhone <b>Ajustes → Teléfono → Llamadas en otros dispositivos</b> y llama desde el Mac.

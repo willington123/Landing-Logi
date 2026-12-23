@@ -6,7 +6,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { CheckCircle2, Loader2, MapPin, MessageCircle, Package, Phone, RefreshCw, SkipForward, X } from 'lucide-react';
-import { noteCall, onPhone, OUTCOMES, sendToPhone, type PhoneResult } from '@/components/calls/CallButton';
+import { callVia, noteCall, onPhone, OUTCOMES, sendToPhone, type PhoneResult } from '@/components/calls/CallButton';
 import PhoneSetup from '@/components/calls/PhoneSetup';
 import StorePicker, { useInboxStores } from '@/components/crm/StorePicker';
 import { CALL_OUTCOMES, QUEUE_DAYS, queueTab, readCallLink, sortQueue, type CallOutcome, type PhoneCallLink, type QueueTab } from '@/lib/call-queue';
@@ -32,7 +32,7 @@ const small = 'h-10 px-3 rounded-xl border border-slate-200 bg-white text-[13px]
 // Big "Llamar": the dialer on a phone; on a computer, the person's phone (or the one linked to the computer).
 // `auto`: each new value starts a countdown and calls (the next order, right after noting the last one).
 function BigCall({ tel, name, orderId, headers, auto = 0 }: { tel: string; name?: string; orderId?: string; headers?: Record<string, string>; auto?: number }) {
-  const [via, setVia] = useState<'' | 'sending' | PhoneResult['via']>('');
+  const [via, setVia] = useState<'' | 'pc' | 'sending' | PhoneResult['via']>('');
   const [error, setError] = useState('');
   const [left, setLeft] = useState(0);
   const shown = useRef(''); // an answer about the previous number isn't shown on the next one
@@ -71,6 +71,7 @@ function BigCall({ tel, name, orderId, headers, auto = 0 }: { tel: string; name?
         href={`tel:+${tel}`}
         onClick={(e) => {
           if (onPhone()) return;
+          if (callVia() === 'pc') return setVia('pc');
           e.preventDefault();
           if (via !== 'sending') call();
         }}
@@ -96,7 +97,12 @@ function BigCall({ tel, name, orderId, headers, auto = 0 }: { tel: string; name?
           Tu celular está marcando.
         </p>
       )}
-      {via && via !== 'sending' && via !== 'dialing' && (
+      {via === 'pc' && (
+        <p role="status" className="mt-2 text-[13px] text-slate-600">
+          Se abre Enlace Móvil con el número. Si no se abrió, revisa los pasos de arriba.
+        </p>
+      )}
+      {via && via !== 'pc' && via !== 'sending' && via !== 'dialing' && (
         <p role="status" className="mt-2 text-[13px] text-slate-600">
           {via === 'no' ? `${error || 'Tu celular no pudo marcar.'} ` : via === 'sent' ? 'Ya está en tu celular: toca el aviso y luego «Llamar». ' : via === 'none' ? 'Todavía no tienes un celular conectado. ' : 'No se pudo enviar a tu celular. '}
           <a href={`tel:+${tel}`} className="font-semibold text-brand-blue hover:underline">

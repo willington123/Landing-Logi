@@ -3,9 +3,9 @@
 // The person's phone. On Android, the app «Konnexa Llamadas» (android/) dials by itself what is sent from the computer;
 // it is linked with a one-time code. Without the app (iPhone), the push notices of Konnexa bring the number to tap.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Download, Loader2, Smartphone } from 'lucide-react';
+import { CheckCircle2, Download, Headphones, Loader2, Smartphone } from 'lucide-react';
 import { enablePush, pushState, type PushState } from '@/lib/push-client';
-import { onPhone } from '@/components/calls/CallButton';
+import { callVia, onPhone, type CallVia } from '@/components/calls/CallButton';
 
 export const APP_URL = '/descargas/konnexa-llamadas.apk';
 const HELP: Partial<Record<PushState['status'], string>> = {
@@ -20,7 +20,100 @@ interface CallerPhone {
   alive: boolean;
 }
 
+// On a computer the person first chooses where they talk.
 export default function PhoneSetup({ onReady }: { onReady?: (ready: boolean) => void }) {
+  const [via, setVia] = useState<CallVia | null>(null);
+  const [computer, setComputer] = useState(false);
+  useEffect(() => {
+    setComputer(!onPhone());
+    setVia(onPhone() ? 'phone' : callVia());
+  }, []);
+  const choose = (v: CallVia) => {
+    localStorage.setItem('kx_call_via', v);
+    setVia(v);
+    if (v === 'pc') onReady?.(false);
+  };
+  if (!via) return null;
+  return (
+    <div className="space-y-3">
+      {computer && (
+        <div role="radiogroup" aria-label="¿Por dónde quieres hablar?" className="flex flex-wrap items-center gap-2 text-[13px]">
+          <span className="font-semibold text-slate-900">Hablar por:</span>
+          {(
+            [
+              ['pc', 'El computador', Headphones],
+              ['phone', 'El celular', Smartphone],
+            ] as const
+          ).map(([id, label, Icon]) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={via === id}
+              onClick={() => choose(id)}
+              className={`h-10 px-3 rounded-xl border font-semibold inline-flex items-center gap-1.5 ${via === id ? 'border-brand-blue bg-blue-50 text-brand-blue' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
+            >
+              <Icon className="w-4 h-4" /> {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {via === 'pc' ? <ComputerCalls /> : <PhoneCalls onReady={onReady} />}
+    </div>
+  );
+}
+
+// Windows «Enlace Móvil» (Phone Link): the call goes through the person's SIM and sounds on the computer.
+function ComputerCalls() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => setOpen(localStorage.getItem('kx_call_pc_ok') !== '1'), []);
+  const show = (v: boolean) => {
+    localStorage.setItem('kx_call_pc_ok', v ? '0' : '1');
+    setOpen(v);
+  };
+  if (!open)
+    return (
+      <p className="text-[13px] text-slate-600">
+        «Llamar» abre Enlace Móvil: hablas por los auriculares del computador, con tu SIM.{' '}
+        <button type="button" onClick={() => show(true)} className="font-semibold text-brand-blue hover:underline">
+          Ver los pasos
+        </button>
+      </p>
+    );
+  return (
+    <section className="rounded-2xl border border-blue-100 bg-blue-50/70 p-4 text-[13px] text-slate-700 space-y-3">
+      <p>
+        <b className="text-slate-900">Prepáralo una sola vez.</b> Hablas por los auriculares del computador, con tu SIM. Necesitas Windows con Bluetooth y un Android.
+      </p>
+      <ol className="list-decimal pl-4 space-y-2">
+        <li>
+          Enciende el Bluetooth en los dos. En el computador abre <b>Enlace Móvil</b> (búscalo en Inicio) y elige <b>Android</b>.{' '}
+          <a href="https://apps.microsoft.com/detail/9NMPJ99VJBWV" target="_blank" rel="noreferrer" className="font-semibold text-brand-blue hover:underline">
+            ¿No lo tienes?
+          </a>
+        </li>
+        <li>
+          En el celular abre{' '}
+          <a href="https://play.google.com/store/apps/details?id=com.microsoft.appmanager" target="_blank" rel="noreferrer" className="font-semibold text-brand-blue hover:underline">
+            Enlace a Windows
+          </a>
+          , escanea el código del computador y acepta los permisos.
+        </li>
+        <li>
+          En Enlace Móvil entra a <b>Llamadas</b>, sigue los pasos y llama a un conocido. Debes oírlo en el computador.
+        </li>
+        <li>
+          Vuelve aquí y toca <b>Llamar</b> en un pedido. Si Windows pregunta con qué app, elige <b>Enlace Móvil</b> y marca <b>Siempre</b>.
+        </li>
+      </ol>
+      <button type="button" className={button} onClick={() => show(false)}>
+        Ya quedó
+      </button>
+    </section>
+  );
+}
+
+function PhoneCalls({ onReady }: { onReady?: (ready: boolean) => void }) {
   const [phones, setPhones] = useState<CallerPhone[] | null>(null);
   const [code, setCode] = useState('');
   const [open, setOpen] = useState(false);
