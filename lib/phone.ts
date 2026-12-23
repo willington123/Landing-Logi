@@ -10,6 +10,9 @@ export const CALLING_CODES: Record<string, { code: string; iso: string; localLen
   España: { code: '34', iso: 'es', localLength: 9 },
 };
 
+// "+57 300 123 4567" for Colombian numbers; the rest as +digits.
+export const prettyPhone = (d: string) => (d.length === 12 && d.startsWith('57') ? `+57 ${d.slice(2, 5)} ${d.slice(5, 8)} ${d.slice(8)}` : `+${d}`);
+
 // Country code + digits, no "+" (e.g. 573001234567). Meta and wa.me both use this format.
 export function normalizePhone(phone: string, country?: string): string {
   let digits = (phone || '').replace(/\D/g, '');

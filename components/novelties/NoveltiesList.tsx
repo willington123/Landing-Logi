@@ -258,7 +258,7 @@ function Card({ item, onChanged }: { item: NoveltyItem; onChanged: () => Promise
       {n ? (
         <>
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
-            <CallButton phone={chat} name={o.customerName} headers={orderOrgHeaders(o)} className={button} />
+            <CallButton phone={chat} name={o.customerName} headers={orderOrgHeaders(o)} orderId={o.id} className={button} />
             {chat.length >= 8 && (
               <Link href={`/crm?c=${encodeURIComponent(chat)}${org}`} className={button}>
                 <MessageCircle className="w-4 h-4" /> Ir al chat

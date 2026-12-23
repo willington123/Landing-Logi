@@ -304,6 +304,8 @@ export interface OrderItem {
   confirmedBy?: { uid: string; name: string; at: string }; // who of the team confirmed it in the panel (Asesores)
   stock?: { at: string; d: 1 | -1 }[]; // when its units left the inventory (-1) or came back (+1): lib/inventory.ts
   confirmedVia?: string; // 'whatsapp' or 'call' when the customer confirmed there; 'manual' = typed by the team
+  teamCalls?: import('@/lib/call-queue').TeamCall[]; // calls from the team's own phones (Llamadas), newest first, up to 20
+  callAgainAt?: string | null; // Llamadas: not before this time
   riskReviewed?: { at: string; by?: string | null; reasons: string[] } | null; // return risks the team already checked (lib/risk.ts)
   whatsappFrom?: string;
   carrier?: string | null; // transportadora, set when marked as shipped

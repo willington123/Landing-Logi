@@ -9,7 +9,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { X } from 'lucide-react';
 import { playHandoffSound, playMessageSound, playOrderSound, soundOn } from '@/lib/notify';
 
-type Kind = 'order' | 'test' | 'handoff' | 'message';
+type Kind = 'call' | 'order' | 'test' | 'handoff' | 'message';
 interface Alert {
   id: number;
   kind: Kind;
@@ -22,6 +22,7 @@ const LOOK: Record<Kind, { emoji: string; ring: string; bg: string; action: stri
   order: { emoji: '💰', ring: 'ring-emerald-300', bg: 'from-emerald-500 to-teal-600', action: 'Ver pedido', ms: 12000 },
   test: { emoji: '💰', ring: 'ring-emerald-300', bg: 'from-emerald-500 to-teal-600', action: 'Ver pedidos', ms: 12000 },
   handoff: { emoji: '🙋', ring: 'ring-amber-300', bg: 'from-amber-500 to-orange-600', action: 'Responder', ms: 12000 },
+  call: { emoji: '📞', ring: 'ring-emerald-300', bg: 'from-emerald-500 to-teal-600', action: 'Llamar', ms: 60000 },
   message: { emoji: '💬', ring: 'ring-sky-300', bg: 'from-sky-500 to-blue-600', action: 'Responder', ms: 7000 },
 };
 
@@ -59,12 +60,12 @@ export default function LiveAlerts() {
     const onMsg = (e: MessageEvent) => {
       const d = e.data;
       if (!d || d.type !== 'konnexa-push') return;
-      const kind: Kind = (['order', 'test', 'handoff', 'message'] as Kind[]).includes(d.kind) ? d.kind : 'message';
+      const kind: Kind = (['call', 'order', 'test', 'handoff', 'message'] as Kind[]).includes(d.kind) ? d.kind : 'message';
       // The inbox already rings and shows new messages while it is open.
       if (kind === 'message' && window.location.pathname.startsWith('/crm')) return;
       const id = Date.now() + Math.random();
       setAlerts((a) => [...a.slice(-2), { id, kind, title: String(d.title || 'Konnexa'), body: String(d.body || ''), url: String(d.url || '/') }]);
-      if (soundOn()) (kind === 'order' || kind === 'test' ? playOrderSound : kind === 'handoff' ? playHandoffSound : playMessageSound)();
+      if (soundOn()) (kind === 'order' || kind === 'test' ? playOrderSound : kind === 'handoff' || kind === 'call' ? playHandoffSound : playMessageSound)();
       try {
         if (kind === 'order' || kind === 'test') navigator.vibrate?.([300, 100, 300]);
       } catch {}
@@ -100,7 +101,8 @@ export default function LiveAlerts() {
                   type="button"
                   onClick={() => {
                     close(a.id);
-                    if (path !== a.url) router.push(a.url);
+                    if (a.kind === 'call') window.location.href = a.url; // on Llamadas only the part after # changes
+                    else if (path !== a.url) router.push(a.url);
                   }}
                   className="mt-2 h-8 px-3 rounded-lg bg-white text-[12.5px] font-bold text-slate-900 hover:bg-white/90"
                 >

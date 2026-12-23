@@ -3,6 +3,7 @@
 // Integraciones → Llamadas: "Llamar" uses the team member's own phone and SIM (nothing to connect). This card only
 // explains how to call from the computer through the linked phone.
 import React from 'react';
+import Link from 'next/link';
 import { Phone } from 'lucide-react';
 
 export default function PhoneCallsCard() {
@@ -24,7 +25,14 @@ export default function PhoneCallsCard() {
           <b>Desde el celular:</b> se abre el marcador con el número listo. Si tu celular tiene dos SIM, elige la del trabajo (o déjala como SIM para llamadas en los ajustes del celular).
         </li>
         <li>
-          <b>Desde un PC con Windows:</b> vincula tu celular con la app <b>Enlace Móvil</b> (Phone Link) y activa las llamadas. «Llamar» abre la llamada ahí y hablas por el PC.
+          <b>Desde el computador:</b> conecta tu celular en{' '}
+          <Link href="/llamadas" className="font-semibold text-brand-blue hover:underline">
+            Llamadas
+          </Link>
+          . «Llamar» le envía el número: tocas el aviso, tocas «Llamar» y hablas por el celular.
+        </li>
+        <li>
+          <b>¿Prefieres hablar por el PC?</b> Con Windows, vincula tu celular con la app <b>Enlace Móvil</b> (Phone Link), activa las llamadas y elige «Abrir en este computador».
         </li>
         <li>
           <b>Desde un Mac:</b> con tu iPhone, activa en el iPhone <b>Ajustes → Teléfono → Llamadas en otros dispositivos</b> y llama desde el Mac.

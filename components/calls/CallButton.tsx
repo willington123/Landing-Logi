@@ -1,32 +1,54 @@
 'use client';
 
 // "Llamar": the team member calls the customer from their own phone and SIM (free, it's a normal call). On a phone
-// it opens the dialer; on a computer, the phone linked to it (Windows «Enlace Móvil», Mac with iPhone) — or the
+// it opens the dialer. On a computer the number goes to the person's phone (a notice: tap it and call); with no phone
+// connected, or if they prefer it, the one linked to the computer (Windows «Enlace Móvil», Mac with iPhone) — or the
 // number can be copied. Then Konnexa asks how it went and notes it in the customer's chat.
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { Check, Copy, Phone, X } from 'lucide-react';
+import { prettyPhone as pretty } from '@/lib/phone';
 
-const OUTCOMES: { id: string; label: string }[] = [
+export const OUTCOMES: { id: string; label: string }[] = [
   { id: 'answered', label: 'Contestó' },
   { id: 'no_answer', label: 'No contestó' },
   { id: 'busy', label: 'Ocupado / colgó' },
   { id: 'wrong', label: 'Número equivocado' },
 ];
 
-// "+57 300 123 4567" for Colombian numbers; the rest as +digits.
-const pretty = (d: string) => (d.length === 12 && d.startsWith('57') ? `+57 ${d.slice(2, 5)} ${d.slice(5, 8)} ${d.slice(8)}` : `+${d}`);
+export const onPhone = () => typeof navigator !== 'undefined' && /android|iphone|ipad|mobile/i.test(navigator.userAgent);
+
+const post = async (url: string, body: unknown, headers?: Record<string, string>) => {
+  const res = await fetch(url, { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', ...(headers || {}) }, body: JSON.stringify(body) });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok || !d.success) throw new Error(d.error || `HTTP ${res.status}`);
+  return d;
+};
+export const noteCall = (to: string, outcome: string, headers?: Record<string, string>) => post('/api/calls/note', { to, outcome }, headers);
+
+// Sends the number to the person's phone. 'none': no phone connected; 'failed': it couldn't be delivered.
+export async function sendToPhone(c: { to: string; name?: string | null; orderId?: string }, headers?: Record<string, string>): Promise<'sent' | 'none' | 'failed'> {
+  try {
+    const d = await post('/api/calls/phone', c, headers);
+    return d.sent ? 'sent' : d.phones ? 'failed' : 'none';
+  } catch {
+    return 'failed';
+  }
+}
 
 export default function CallButton({
   phone,
   name,
   headers,
   className,
+  orderId,
   label = 'Llamar',
 }: {
   phone: string; // country code + number, digits only
   name?: string | null;
   headers?: Record<string, string>;
   className?: string;
+  orderId?: string;
   label?: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -34,6 +56,7 @@ export default function CallButton({
   const [saving, setSaving] = useState<string | null>(null);
   const [done, setDone] = useState('');
   const [error, setError] = useState('');
+  const [via, setVia] = useState<'here' | 'sending' | 'sent' | 'none' | 'failed'>('here');
   const digits = (phone || '').replace(/\D/g, '');
   if (digits.length < 8) return null;
 
@@ -49,14 +72,7 @@ export default function CallButton({
     setSaving(outcome);
     setError('');
     try {
-      const res = await fetch('/api/calls/note', {
-        method: 'POST',
-        cache: 'no-store',
-        headers: { 'Content-Type': 'application/json', ...(headers || {}) },
-        body: JSON.stringify({ to: digits, outcome }),
-      });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok || !d.success) throw new Error(d.error || `HTTP ${res.status}`);
+      await noteCall(digits, outcome, headers);
       setDone(text);
       setTimeout(() => setOpen(false), 1500);
     } catch (e: any) {
@@ -70,10 +86,16 @@ export default function CallButton({
     <>
       <a
         href={`tel:+${digits}`}
-        onClick={() => {
+        onClick={async (e) => {
           setOpen(true);
           setDone('');
           setError('');
+          if (onPhone()) return setVia('here');
+          e.preventDefault();
+          setVia('sending');
+          const r = await sendToPhone({ to: digits, name, orderId }, headers);
+          setVia(r);
+          if (r !== 'sent') window.location.href = `tel:+${digits}`;
         }}
         title={`Llamar a ${pretty(digits)} desde tu celular`}
         className={className || 'h-9 px-3 rounded-lg border border-slate-200 bg-white text-[13px] font-medium text-slate-700 hover:border-slate-300 inline-flex items-center gap-1.5'}
@@ -91,12 +113,36 @@ export default function CallButton({
             <div className="flex-1 min-w-0">
               <p className="text-sm font-semibold truncate">{name || pretty(digits)}</p>
               <p className="text-[12px] text-slate-300">
-                Llamando desde tu celular a <b className="text-white">{pretty(digits)}</b>. Si no se abrió la llamada,{' '}
+                {via === 'sending' ? (
+                  'Enviando a tu celular…'
+                ) : via === 'sent' ? (
+                  <>
+                    <b className="text-white">{pretty(digits)}</b> ya está en tu celular: toca el aviso y luego «Llamar». ¿Prefieres hablar por aquí?{' '}
+                    <a href={`tel:+${digits}`} className="font-semibold text-sky-300 hover:underline">
+                      Abrir en este computador
+                    </a>
+                    , o{' '}
+                  </>
+                ) : (
+                  <>
+                    Llamando desde tu celular a <b className="text-white">{pretty(digits)}</b>. Si no se abrió la llamada,{' '}
+                  </>
+                )}
                 <button type="button" onClick={copy} className="inline-flex items-center gap-1 font-semibold text-sky-300 hover:underline">
                   {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />} {copied ? 'copiado' : 'copia el número'}
                 </button>
                 .
               </p>
+              {via === 'none' && (
+                <p className="mt-1 text-[12px] text-slate-300">
+                  ¿Quieres que el número te llegue al celular?{' '}
+                  <Link href="/llamadas" className="font-semibold text-sky-300 hover:underline">
+                    Conéctalo en Llamadas
+                  </Link>
+                  .
+                </p>
+              )}
+              {via === 'failed' && <p className="mt-1 text-[12px] text-amber-200">No se pudo enviar el número a tu celular.</p>}
             </div>
             <button type="button" aria-label="Cerrar" onClick={() => setOpen(false)} className="text-slate-400 hover:text-white">
               <X className="w-4 h-4" />
