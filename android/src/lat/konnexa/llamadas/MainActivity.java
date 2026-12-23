@@ -21,6 +21,7 @@ import android.text.InputType;
 import android.util.Log;
 import android.view.View;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
@@ -121,6 +122,13 @@ public class MainActivity extends Activity {
                 text("Para que funcione con la pantalla apagada, deja que la app siga activa.", 16, "#B45309", false);
                 button("Permitir pantalla apagada", "#0B4FD8", v -> startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))));
             }
+            CheckBox c = new CheckBox(this);
+            c.setText("Poner el altavoz al llamar");
+            c.setTextSize(17);
+            c.setMinHeight(dp(48));
+            c.setChecked(CallService.speaker(this));
+            c.setOnCheckedChangeListener((v, yes) -> Api.prefs(this).edit().putBoolean("speaker", yes).apply());
+            box.addView(c, space());
             try {
                 sims();
             } catch (RuntimeException e) { // choosing the SIM is optional: without it, Android's default one is used
