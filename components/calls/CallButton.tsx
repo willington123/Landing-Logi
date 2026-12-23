@@ -1,7 +1,7 @@
 'use client';
 
 // "Llamar": the team member calls the customer from their own phone and SIM (free, it's a normal call). On a phone
-// it opens the dialer. On a computer the number goes to the person's phone (a notice: tap it and call); with no phone
+// it opens the dialer. On a computer the person's phone dials it (app «Konnexa Llamadas») or gets a notice; with no phone
 // connected, or if they prefer it, the one linked to the computer (Windows «Enlace Móvil», Mac with iPhone) — or the
 // number can be copied. Then Konnexa asks how it went and notes it in the customer's chat.
 import React, { useState } from 'react';
@@ -26,13 +26,31 @@ const post = async (url: string, body: unknown, headers?: Record<string, string>
 };
 export const noteCall = (to: string, outcome: string, headers?: Record<string, string>) => post('/api/calls/note', { to, outcome }, headers);
 
-// Sends the number to the person's phone. 'none': no phone connected; 'failed': it couldn't be delivered.
-export async function sendToPhone(c: { to: string; name?: string | null; orderId?: string }, headers?: Record<string, string>): Promise<'sent' | 'none' | 'failed'> {
+// Sends the number to the person's phone. 'dialing': the app dialed it; 'sent': a notice to tap; 'none': no phone
+// connected; 'failed': it couldn't be delivered; 'no': the app got it but couldn't dial (say why).
+export type PhoneResult = { via: 'dialing' | 'sent' | 'none' | 'failed' | 'no'; error?: string };
+export async function sendToPhone(c: { to: string; name?: string | null; orderId?: string }, headers?: Record<string, string>): Promise<PhoneResult> {
   try {
-    const d = await post('/api/calls/phone', c, headers);
-    return d.sent ? 'sent' : d.phones ? 'failed' : 'none';
+    let d = await post('/api/calls/phone', c, headers);
+    if (d.app) {
+      const job = `/api/calls/app?phone=${d.app.phone}&job=${d.app.job}`;
+      for (let i = 0; i < 28; i++) {
+        await new Promise((r) => setTimeout(r, 900));
+        const s = await fetch(job, { cache: 'no-store' }).then((r) => r.json()).catch(() => ({}));
+        if (s.state === 'dialing') return { via: 'dialing' };
+        if (s.state === 'failed') return { via: 'no', error: s.error };
+        if (s.state === 'expired') break;
+      }
+      // Not picked up: give up on it so it isn't dialed later, and send the notice instead.
+      const x = await fetch(job, { method: 'DELETE' }).then((r) => r.json()).catch(() => ({}));
+      const s = x.cancelled ? {} : await fetch(job, { cache: 'no-store' }).then((r) => r.json()).catch(() => ({}));
+      if (s.state === 'taken' || s.state === 'dialing') return { via: 'dialing' };
+      d = await post('/api/calls/phone', { ...c, notice: true }, headers);
+    }
+    const via = d.sent ? 'sent' : d.phones ? 'failed' : 'none';
+    return { via };
   } catch {
-    return 'failed';
+    return { via: 'failed' };
   }
 }
 
@@ -56,7 +74,7 @@ export default function CallButton({
   const [saving, setSaving] = useState<string | null>(null);
   const [done, setDone] = useState('');
   const [error, setError] = useState('');
-  const [via, setVia] = useState<'here' | 'sending' | 'sent' | 'none' | 'failed'>('here');
+  const [via, setVia] = useState<'here' | 'sending' | PhoneResult['via']>('here');
   const digits = (phone || '').replace(/\D/g, '');
   if (digits.length < 8) return null;
 
@@ -94,8 +112,9 @@ export default function CallButton({
           e.preventDefault();
           setVia('sending');
           const r = await sendToPhone({ to: digits, name, orderId }, headers);
-          setVia(r);
-          if (r !== 'sent') window.location.href = `tel:+${digits}`;
+          setVia(r.via);
+          if (r.via === 'no') setError(r.error || 'El celular no pudo marcar.');
+          if (r.via === 'none' || r.via === 'failed') window.location.href = `tel:+${digits}`;
         }}
         title={`Llamar a ${pretty(digits)} desde tu celular`}
         className={className || 'h-9 px-3 rounded-lg border border-slate-200 bg-white text-[13px] font-medium text-slate-700 hover:border-slate-300 inline-flex items-center gap-1.5'}
@@ -115,6 +134,12 @@ export default function CallButton({
               <p className="text-[12px] text-slate-300">
                 {via === 'sending' ? (
                   'Enviando a tu celular…'
+                ) : via === 'dialing' ? (
+                  <>
+                    Tu celular está marcando a <b className="text-white">{pretty(digits)}</b>. Si quieres,{' '}
+                  </>
+                ) : via === 'no' ? (
+                  <>El celular no pudo marcar. Puedes marcar tú: {' '}</>
                 ) : via === 'sent' ? (
                   <>
                     <b className="text-white">{pretty(digits)}</b> ya está en tu celular: toca el aviso y luego «Llamar». ¿Prefieres hablar por aquí?{' '}
@@ -135,7 +160,7 @@ export default function CallButton({
               </p>
               {via === 'none' && (
                 <p className="mt-1 text-[12px] text-slate-300">
-                  ¿Quieres que el número te llegue al celular?{' '}
+                  ¿Quieres que tu celular marque solo?{' '}
                   <Link href="/llamadas" className="font-semibold text-sky-300 hover:underline">
                     Conéctalo en Llamadas
                   </Link>

@@ -29,7 +29,7 @@ export default function PhoneCallsCard() {
           <Link href="/llamadas" className="font-semibold text-brand-blue hover:underline">
             Llamadas
           </Link>
-          . «Llamar» le envía el número: tocas el aviso, tocas «Llamar» y hablas por el celular.
+           con la app para Android. «Llamar» hace que tu celular marque solo, con tu SIM.
         </li>
         <li>
           <b>¿Prefieres hablar por el PC?</b> Con Windows, vincula tu celular con la app <b>Enlace Móvil</b> (Phone Link), activa las llamadas y elige «Abrir en este computador».

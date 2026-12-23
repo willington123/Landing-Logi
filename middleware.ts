@@ -37,6 +37,7 @@ const PUBLIC_PREFIXES = [
   '/manifest.webmanifest',
   '/sw.js',
   '/pwa/',
+  '/descargas/', // the Android app
 ];
 
 const SESSION_HEADERS = ['x-lp-org', 'x-lp-uid', 'x-lp-sv', 'x-lp-path', 'x-kx-domain-org'];

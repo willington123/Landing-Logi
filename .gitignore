@@ -32,5 +32,8 @@ pnpm-debug.log*
 # Sistema / editores
 .DS_Store
 *.pem
+*.jks
+*.keystore
+*.idsig
 .idea/
 .vscode/

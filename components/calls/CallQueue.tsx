@@ -6,7 +6,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { CheckCircle2, Loader2, MapPin, MessageCircle, Package, Phone, RefreshCw, SkipForward, X } from 'lucide-react';
-import { noteCall, onPhone, OUTCOMES, sendToPhone } from '@/components/calls/CallButton';
+import { noteCall, onPhone, OUTCOMES, sendToPhone, type PhoneResult } from '@/components/calls/CallButton';
 import PhoneSetup from '@/components/calls/PhoneSetup';
 import StorePicker, { useInboxStores } from '@/components/crm/StorePicker';
 import { CALL_OUTCOMES, QUEUE_DAYS, queueTab, readCallLink, sortQueue, type CallOutcome, type PhoneCallLink, type QueueTab } from '@/lib/call-queue';
@@ -30,28 +30,75 @@ const card = 'bg-white rounded-2xl border border-slate-200/80';
 const small = 'h-10 px-3 rounded-xl border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 disabled:opacity-50';
 
 // Big "Llamar": the dialer on a phone; on a computer, the person's phone (or the one linked to the computer).
-function BigCall({ tel, name, orderId, headers }: { tel: string; name?: string; orderId?: string; headers?: Record<string, string> }) {
-  const [via, setVia] = useState<'' | 'sending' | 'sent' | 'none' | 'failed'>('');
-  useEffect(() => setVia(''), [tel, orderId]);
+// `auto`: each new value starts a countdown and calls (the next order, right after noting the last one).
+function BigCall({ tel, name, orderId, headers, auto = 0 }: { tel: string; name?: string; orderId?: string; headers?: Record<string, string>; auto?: number }) {
+  const [via, setVia] = useState<'' | 'sending' | PhoneResult['via']>('');
+  const [error, setError] = useState('');
+  const [left, setLeft] = useState(0);
+  const shown = useRef(''); // an answer about the previous number isn't shown on the next one
+  const started = useRef(auto);
+  useEffect(() => {
+    shown.current = `${tel}|${orderId || ''}`;
+    setVia('');
+    setLeft(0);
+  }, [tel, orderId]);
+  useEffect(() => {
+    if (auto === started.current) return;
+    started.current = auto;
+    setLeft(5);
+  }, [auto]);
+
+  const call = async () => {
+    const mine = shown.current;
+    setLeft(0);
+    setVia('sending');
+    const r = await sendToPhone({ to: tel, name, orderId }, headers);
+    if (shown.current !== mine) return;
+    setVia(r.via);
+    setError(r.error || '');
+    if (r.via === 'none' || r.via === 'failed') window.location.href = `tel:+${tel}`;
+  };
+  const latest = useRef(call);
+  latest.current = call;
+  useEffect(() => {
+    if (!left) return;
+    const t = setTimeout(() => (left === 1 ? latest.current() : setLeft(left - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [left]);
   return (
     <div>
       <a
         href={`tel:+${tel}`}
-        onClick={async (e) => {
+        onClick={(e) => {
           if (onPhone()) return;
           e.preventDefault();
-          setVia('sending');
-          const r = await sendToPhone({ to: tel, name, orderId }, headers);
-          setVia(r);
-          if (r !== 'sent') window.location.href = `tel:+${tel}`;
+          if (via !== 'sending') call();
         }}
         className="h-14 w-full rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-[17px] font-bold inline-flex items-center justify-center gap-2"
       >
         {via === 'sending' ? <Loader2 className="w-5 h-5 animate-spin" /> : <Phone className="w-5 h-5" />} Llamar a {prettyPhone(tel)}
       </a>
-      {via && via !== 'sending' && (
+      {left > 0 && (
         <p role="status" className="mt-2 text-[13px] text-slate-600">
-          {via === 'sent' ? 'Ya está en tu celular: toca el aviso y luego «Llamar». ' : via === 'none' ? 'Todavía no tienes un celular conectado. ' : 'No se pudo enviar a tu celular. '}
+          Llamando en {left}…{' '}
+          <button type="button" onClick={() => setLeft(0)} className="font-semibold text-brand-blue hover:underline">
+            Detener
+          </button>
+        </p>
+      )}
+      {via === 'sending' && (
+        <p role="status" className="mt-2 text-[13px] text-slate-600">
+          Enviando a tu celular…
+        </p>
+      )}
+      {via === 'dialing' && (
+        <p role="status" className="mt-2 text-[13px] font-semibold text-emerald-700">
+          Tu celular está marcando.
+        </p>
+      )}
+      {via && via !== 'sending' && via !== 'dialing' && (
+        <p role="status" className="mt-2 text-[13px] text-slate-600">
+          {via === 'no' ? `${error || 'Tu celular no pudo marcar.'} ` : via === 'sent' ? 'Ya está en tu celular: toca el aviso y luego «Llamar». ' : via === 'none' ? 'Todavía no tienes un celular conectado. ' : 'No se pudo enviar a tu celular. '}
           <a href={`tel:+${tel}`} className="font-semibold text-brand-blue hover:underline">
             Llamar con la app de este computador
           </a>
@@ -76,6 +123,10 @@ export default function CallQueue() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [sure, setSure] = useState(false); // "Canceló" asks once more
   const [link, setLink] = useState<PhoneCallLink | null>(null);
+  const [ready, setReady] = useState(false); // the app that dials by itself is connected
+  const [follow, setFollow] = useState(false); // after noting a call, dial the next one
+  const [auto, setAuto] = useState(0);
+  useEffect(() => setFollow(localStorage.getItem('kx_call_follow') === '1'), []);
   const seq = useRef(0);
   const top = useRef<HTMLDivElement>(null);
 
@@ -167,17 +218,20 @@ export default function CallQueue() {
     if (outcome === 'cancelled' && !sure) return setSure(true);
     setSaving(outcome);
     setMsg(null);
+    let saved = false;
     try {
       const res = await fetch('/api/calls/queue', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', ...orderOrgHeaders(o) }, body: JSON.stringify({ orderId: o.id, outcome }) });
       const d = await res.json().catch(() => ({}));
       if (!res.ok || !d.success) throw new Error(d.error || `HTTP ${res.status}`);
       setMsg({ ok: true, text: `${o.customerName || o.orderNumber}: ${CALL_OUTCOMES[outcome].label.toLowerCase()}. Sigue el próximo.` });
+      saved = true;
       top.current?.scrollIntoView({ block: 'start' });
     } catch (e: any) {
       setMsg({ ok: false, text: e.message });
     } finally {
       await load(); // the next one comes up
       setSaving(null);
+      if (saved && ready && follow && tab === 'now') setAuto((n) => n + 1);
     }
   };
 
@@ -201,7 +255,7 @@ export default function CallQueue() {
       </div>
 
       {link && !linked && (orders || !link.order) && <LinkedCall link={link} onClose={closeLink} />}
-      <PhoneSetup />
+      <PhoneSetup onReady={setReady} />
 
       {msg && (
         <p role="status" className={`text-[13px] font-semibold ${msg.ok ? 'text-emerald-700' : 'text-red-600'}`}>
@@ -278,7 +332,7 @@ export default function CallQueue() {
           </div>
 
           {telOf(active).length >= 8 ? (
-            <BigCall tel={telOf(active)} name={active.customerName} orderId={active.id} headers={orderOrgHeaders(active)} />
+            <BigCall tel={telOf(active)} name={active.customerName} orderId={active.id} headers={orderOrgHeaders(active)} auto={auto} />
           ) : (
             <p className="text-sm text-red-600">Este pedido no tiene un celular válido.</p>
           )}
@@ -301,6 +355,21 @@ export default function CallQueue() {
               ))}
             </div>
           </div>
+
+          {ready && (
+            <label className="flex items-center gap-2 text-[13px] text-slate-700">
+              <input
+                type="checkbox"
+                checked={follow}
+                onChange={(e) => {
+                  setFollow(e.target.checked);
+                  localStorage.setItem('kx_call_follow', e.target.checked ? '1' : '0');
+                }}
+                className="w-4 h-4"
+              />
+              Al anotar el resultado, marcar el siguiente solo
+            </label>
+          )}
 
           <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-3">
             {chatOf(active).length >= 8 && (
