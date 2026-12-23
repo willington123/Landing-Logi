@@ -10,7 +10,7 @@ import InstallApp from '@/components/layout/InstallApp';
 import StoreAvatar, { STORE_LOGO_EVENT } from '@/components/layout/StoreAvatar';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutDashboard, Sparkles, Layers, ShoppingBag, PhoneCall, MessageSquare, Workflow, BarChart3, Plug, Settings, X, LogOut, CreditCard, ShieldCheck, FileText, ChevronsUpDown, ChevronDown, Check, Megaphone, Plus, Store, CalendarDays, Globe, Menu, Package, Users, Building2, Wallet, Send, PackageX, Target, Trophy, Boxes } from 'lucide-react';
+import { LayoutDashboard, Sparkles, Layers, ShoppingBag, PhoneCall, MessageSquare, Workflow, BarChart3, Plug, Settings, X, LogOut, CreditCard, ShieldCheck, FileText, ChevronsUpDown, ChevronDown, Check, Megaphone, Plus, Store, CalendarDays, Globe, Menu, Package, Users, Building2, Wallet, Send, PackageX, Target, Trophy, Boxes, Truck } from 'lucide-react';
 
 interface AccountInfo {
   user: { id: string; email: string; name: string | null } | null;
@@ -54,6 +54,7 @@ const NAV_GROUPS = [
       { href: '/automations', label: 'Automatizaciones', icon: Workflow },
       { href: '/envios', label: 'Envíos masivos', icon: Send },
       { href: '/analytics', label: 'Analíticas', icon: BarChart3 },
+      { href: '/entregas', label: 'Entregas', icon: Truck },
     ],
   },
   {
@@ -78,7 +79,7 @@ function navGroups(type?: 'store' | 'appointments', role?: string) {
   };
   const order = ['/dashboard', '/agenda', '/reservas'];
   return groups.map((g) =>
-    g.label === 'Vender' ? { ...g, items: g.items.filter((i) => i.href !== '/inventario').map((i) => swap[i.href] || i).sort((a, b) => order.indexOf(a.href) - order.indexOf(b.href)) } : { ...g, items: g.items.filter((i) => i.href !== '/novedades' && i.href !== '/pixeles') },
+    g.label === 'Vender' ? { ...g, items: g.items.filter((i) => i.href !== '/inventario').map((i) => swap[i.href] || i).sort((a, b) => order.indexOf(a.href) - order.indexOf(b.href)) } : { ...g, items: g.items.filter((i) => !['/novedades', '/pixeles', '/entregas'].includes(i.href)) },
   );
 }
 
