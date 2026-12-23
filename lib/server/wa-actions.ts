@@ -126,6 +126,8 @@ export async function handleInbound(m: InboundMessage) {
     const said = await vn.transcribeVoiceNote(m);
     if (said) m = { ...m, text: said, type: 'text' };
   }
+  // "No me escriban más": out of the mass sends from now on.
+  await (await import('@/lib/server/optout')).noteOptOut(m).catch((e) => console.error('No molestar', e));
   // A guide photo that couldn't go with the template: the customer wrote, so the 24 h window is open now.
   await sendPendingGuidePhoto(m.from).catch((e) => console.error('Foto de guía pendiente', e));
 
