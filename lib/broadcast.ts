@@ -76,6 +76,17 @@ export const tally = (rows: BroadcastRow[]) => ({
   skipped: rows.filter((r) => r.status === 'skipped').length,
 });
 
+// The groups of customers offered for a send, by the state of their order (pending_call = every pending state).
+export const BOUGHT = ['confirmed_by_voice', 'shipped', 'delivered'];
+export const ORDER_GROUPS: { id: string; label: string; statuses: string[] }[] = [
+  { id: 'open', label: 'No confirmados', statuses: ['pending_call', 'needs_review', 'unanswered'] },
+  { id: 'bought', label: 'Compraron', statuses: BOUGHT },
+  { id: 'received', label: 'Ya lo recibieron', statuses: ['delivered'] },
+  { id: 'cancelled', label: 'Cancelaron', statuses: ['cancelled'] },
+  { id: 'returned', label: 'Lo devolvieron', statuses: ['returned'] },
+  { id: 'all', label: 'Todos', statuses: [] },
+];
+
 // "SALIR", "No me escriban más", Meta's own "Detener promociones" button… Only when it's the whole message: "¿puedo
 // darme de baja del plan?" or a plain "no" don't count.
 const OPT_OUT =
