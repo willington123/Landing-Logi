@@ -2,6 +2,7 @@
 
 // Plantillas: the store's WhatsApp message templates (type, review status, preview) and the number's limits.
 import React, { useEffect, useMemo, useState } from 'react';
+import { Skeleton } from '@/components/layout/Loading';
 import Link from 'next/link';
 import { AlertTriangle, Check, CheckCircle2, Gauge, Loader2, Plus, RefreshCw, ShieldCheck, Trash2, Zap } from 'lucide-react';
 import TemplateBuilder from '@/components/templates/TemplateBuilder';
@@ -490,7 +491,7 @@ export default function TemplatesManager() {
           </div>
         )}
 
-        {list === null && <Loader2 className="w-5 h-5 animate-spin text-slate-300" />}
+        {list === null && <Skeleton shape="cards" />}
         {list && shown.length === 0 && !error && <p className="text-sm text-slate-500">{list.length ? 'No hay plantillas de este tipo.' : 'Aún no tienes plantillas. Crea la de confirmación de pedidos.'}</p>}
 
         <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">

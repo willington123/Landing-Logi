@@ -4,6 +4,7 @@
 // Chats that need a person come first; the four cards on top (Necesitan tu ayuda, Retoma, IA trabajando, Atendiendo) filter the list.
 import { explainWaError } from '@/lib/wa-errors';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Skeleton } from '@/components/layout/Loading';
 import Link from 'next/link';
 import {
   AlertCircle,
@@ -1191,8 +1192,8 @@ export default function OmnichannelInbox() {
 
   if (cloud === null) {
     return (
-      <div className={`${card} flex-1 flex items-center justify-center text-slate-400`}>
-        <Loader2 className="w-5 h-5 animate-spin" />
+      <div className="flex-1 min-h-0">
+        <Skeleton shape="chat" className="h-full" />
       </div>
     );
   }
@@ -1456,9 +1457,7 @@ export default function OmnichannelInbox() {
 
           <div className="flex-1 overflow-y-auto">
             {!loaded && (
-              <div className="flex justify-center py-8 text-slate-400">
-                <Loader2 className="w-5 h-5 animate-spin" />
-              </div>
+              <Skeleton shape="rows" rows={8} className="px-3" />
             )}
             {listError && <p className="m-3 text-xs text-red-600 bg-red-50 rounded-xl p-3">No se pudieron cargar las conversaciones: {listError}</p>}
             {loaded && targets && !targets.length && <p className="p-6 text-center text-[13px] text-slate-500">Elige al menos una tienda en “Bandejas que ves”.</p>}

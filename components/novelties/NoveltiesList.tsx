@@ -3,6 +3,7 @@
 // Novedades: every order the carrier couldn't deliver, the oldest first, to call or write to the customer before
 // the package goes back. It leaves the list when the carrier moves it or someone marks it as solved.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Skeleton } from '@/components/layout/Loading';
 import Link from 'next/link';
 import { CheckCircle2, ExternalLink, Loader2, MessageCircle, PackageCheck, RefreshCw, Search, Send } from 'lucide-react';
 import CallButton from '@/components/calls/CallButton';
@@ -145,7 +146,7 @@ export default function NoveltiesList() {
       ))}
 
       {first ? (
-        <Loader2 className="w-5 h-5 animate-spin text-slate-300" />
+        <Skeleton />
       ) : shown.length ? (
         <ul className="space-y-3">
           {shown.map((x) => (

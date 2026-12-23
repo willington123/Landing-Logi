@@ -4,6 +4,7 @@
 // "Llamar" opens the dialer; on the computer it sends the number to the phone. After each call: how it went, and next.
 // It also opens the number the computer sent (the part of the address after "#").
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Skeleton } from '@/components/layout/Loading';
 import Link from 'next/link';
 import { CheckCircle2, Loader2, MapPin, MessageCircle, Package, Phone, RefreshCw, SkipForward, X } from 'lucide-react';
 import { callVia, noteCall, onPhone, OUTCOMES, sendToPhone, type PhoneResult } from '@/components/calls/CallButton';
@@ -299,7 +300,7 @@ export default function CallQueue() {
         ))}
       </div>
 
-      {!orders && !failed.length && <Loader2 className="w-5 h-5 animate-spin text-slate-300" />}
+      {!orders && !failed.length && <Skeleton shape="form" />}
 
       {active && (
         <section aria-label="Pedido para llamar" className={`${card} p-4 sm:p-6 space-y-4`}>

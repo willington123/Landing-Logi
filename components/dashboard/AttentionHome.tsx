@@ -2,6 +2,7 @@
 
 // Inicio: what needs a person right now (chats the AI handed over, chats to pick up again) and how the AI is doing.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { HomeLoader } from '@/components/layout/Loading';
 import Link from 'next/link';
 import { AlertTriangle, ArrowRight, Bot, Clock, Loader2, Megaphone, RefreshCw, ShoppingCart, UserRound } from 'lucide-react';
 import { TAG_COLORS } from '@/lib/crm';
@@ -208,11 +209,7 @@ export default function AttentionHome({ name, fallback }: { name?: string | null
   };
 
   if (!data && !error) {
-    return (
-      <div className="flex items-center justify-center py-24 text-slate-400">
-        <Loader2 className="w-6 h-6 animate-spin" />
-      </div>
-    );
+    return <HomeLoader />;
   }
   // No chats yet (WhatsApp not connected) or no database (local demo): the classic welcome.
   if ((data && !data.hasChats) || (!data && error)) return <>{fallback}</>;

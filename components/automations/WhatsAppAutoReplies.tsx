@@ -2,6 +2,7 @@
 
 // WhatsApp automatic replies: answers by keyword and an out-of-hours message (stored in Supabase, sent by the webhook).
 import React, { useEffect, useState } from 'react';
+import { Skeleton } from '@/components/layout/Loading';
 import { ManagerFields, ManagersNote } from '@/components/account/ManagersOnly';
 import { Bot, CheckCircle2, Clock, Loader2, MoonStar, Plus, Trash2 } from 'lucide-react';
 import { TIMEZONES, type AutoSettings } from '@/lib/crm';
@@ -105,7 +106,7 @@ export default function WhatsAppAutoReplies() {
       </div>
 
       {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl p-3">No se pudo cargar: {error}</p>}
-      {!cfg && !error && <Loader2 className="w-5 h-5 animate-spin text-slate-300" />}
+      {!cfg && !error && <Skeleton shape="form" />}
 
       {cfg && away && (
         <ManagerFields className="space-y-5">

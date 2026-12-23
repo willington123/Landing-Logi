@@ -19,6 +19,7 @@ import {
   Eye,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import CreatingLanding from '@/components/landings/CreatingLanding';
 import { logiStore } from '@/lib/store';
 import { ImpactStyle, LandingPageConfig } from '@/lib/types';
 import { DROPS_STYLES, IMPACT_STYLES, heroAspect } from '@/lib/landing-styles';
@@ -868,15 +869,7 @@ export default function LandingWizardModal({ isOpen, onClose, onGenerated }: Lan
 
           {phase === 'generating' && (
             <div className="p-6 sm:p-10 max-w-2xl mx-auto">
-              <div className="flex items-center gap-4 mb-6">
-                {productImage && (
-                  <img src={productImage} alt="" className="w-16 h-16 rounded-2xl object-cover border border-slate-200" />
-                )}
-                <div>
-                  <h3 className="text-lg font-black text-slate-900">Creando tu landing…</h3>
-                  <p className="text-xs text-slate-500">No cierres esta ventana. Puede tardar unos minutos si Google está saturado.</p>
-                </div>
-              </div>
+              <CreatingLanding photo={productImage} tasks={tasks} />
               <ul className="space-y-2">
                 {tasks.map((t) => (
                   <li key={t.key} className="flex items-center gap-3 p-3 rounded-xl border border-slate-200 bg-white">

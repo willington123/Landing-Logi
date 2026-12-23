@@ -2,6 +2,7 @@
 
 // Asesores: how each person of the team is doing (owner and admins). Numbers: lib/team-report.ts.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Skeleton } from '@/components/layout/Loading';
 import Link from 'next/link';
 import { ChevronDown, Loader2, RefreshCw } from 'lucide-react';
 import { useManager } from '@/components/account/ManagersOnly';
@@ -87,7 +88,7 @@ export default function TeamPerformance() {
           {error}
         </p>
       )}
-      {!data && !error && <div className="h-64 rounded-2xl bg-white border border-slate-200 animate-pulse" />}
+      {!data && !error && <Skeleton shape="table" />}
 
       {data && (
         <div className={`space-y-5 ${loading ? 'opacity-60' : ''}`}>

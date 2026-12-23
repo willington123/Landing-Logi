@@ -2,6 +2,7 @@
 
 // /pixeles: the store's advertising pixels in one list. "Agregar píxel" → platform → ID and token → landings.
 import React, { useEffect, useState } from 'react';
+import { Skeleton } from '@/components/layout/Loading';
 import { AlertCircle, ArrowLeft, Check, CheckCircle2, Copy, ExternalLink, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { ConversionsCard, loadIntegrations, type IntegrationsInfo } from '@/components/integrations/Connections';
 import { landingLink, storeDomain } from '@/components/account/DomainsCard';
@@ -76,7 +77,7 @@ export default function PixelsManager() {
         <button type="button" onClick={load} className={secondary}>Reintentar</button>
       </div>
     );
-  if (!data) return <Loader2 className="w-6 h-6 animate-spin text-slate-400 mx-auto my-16" />;
+  if (!data) return <Skeleton />;
 
   const nameOf = (id: string) => data.landings.find((l) => l.id === id)?.name;
   const where = (p: { landings: 'all' | string[] }) => {

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { BrandLoader } from '@/components/layout/Loading';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -205,10 +206,7 @@ export default function LandingEditor({ landingId }: LandingEditorProps) {
   if (!config) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-100">
-        <div className="text-center space-y-3">
-          <div className="w-10 h-10 border-4 border-brand-blue border-t-transparent rounded-full animate-spin mx-auto"></div>
-          <p className="text-xs font-semibold text-slate-500">Cargando editor visual de Konnexa...</p>
-        </div>
+        <BrandLoader text="Abriendo el editor…" />
       </div>
     );
   }

@@ -2,6 +2,7 @@
 
 import { orderStatusName } from '@/lib/order-status';
 import React, { useState, useEffect } from 'react';
+import { HomeLoader } from '@/components/layout/Loading';
 import Link from 'next/link';
 import Sidebar from '@/components/layout/Sidebar';
 import Header from '@/components/layout/Header';
@@ -321,7 +322,9 @@ export default function DashboardPage() {
             </div>
           </div>
             </>
-          ) : null}
+          ) : (
+            <HomeLoader />
+          )}
         </main>
       </div>
 

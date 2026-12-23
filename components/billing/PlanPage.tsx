@@ -2,6 +2,7 @@
 
 // Plan y pagos: current plan, usage this month, plans, payment (Wompi) and history.
 import React, { useCallback, useEffect, useState } from 'react';
+import { Skeleton } from '@/components/layout/Loading';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Check, CheckCircle2, CreditCard, Landmark, Loader2, Lock, X } from 'lucide-react';
 import { STATUS_LABEL, cop, prepayTotal, type Plan, type SubStatus } from '@/lib/plans';
@@ -229,7 +230,7 @@ export default function PlanPage() {
   }, [pendingPay, load]);
 
   if (error) return <p className="text-sm text-red-600 bg-red-50 rounded-xl p-4">{error}</p>;
-  if (!b) return <Loader2 className="w-5 h-5 animate-spin text-slate-300" />;
+  if (!b) return <Skeleton shape="cards" />;
 
   const s = b.subscription;
   const current = b.plans.find((p) => p.id === s.plan) || b.plans[1];

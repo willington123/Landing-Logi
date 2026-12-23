@@ -8,6 +8,7 @@ import { UNREAD_REFRESH_EVENT, playHandoffSound, playMessageSound, showNotice, s
 import { fetchAccount } from '@/lib/account-client';
 import InstallApp from '@/components/layout/InstallApp';
 import StoreAvatar, { STORE_LOGO_EVENT } from '@/components/layout/StoreAvatar';
+import { NextPage, moduleOf } from '@/components/layout/Loading';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { LayoutDashboard, Sparkles, Layers, ShoppingBag, Phone, PhoneCall, MessageSquare, Workflow, BarChart3, Plug, Settings, X, LogOut, CreditCard, ShieldCheck, FileText, ChevronsUpDown, ChevronDown, Check, Megaphone, Plus, Store, CalendarDays, Globe, Menu, Package, Users, Building2, Wallet, Send, PackageX, Target, Trophy, Boxes, Truck } from 'lucide-react';
@@ -85,7 +86,38 @@ function navGroups(type?: 'store' | 'appointments', role?: string) {
 }
 
 export default function Sidebar({ onOpenWizard }: { onOpenWizard?: () => void }) {
-  const pathname = usePathname();
+  const current = usePathname();
+  // A module that takes a moment to open: its name is marked in the menu and its outline shows, instead of nothing happening.
+  const [going, setGoing] = useState<string | null>(null);
+  const pathname = going || current;
+  useEffect(() => {
+    let wait: ReturnType<typeof setTimeout> | undefined;
+    let giveUp: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      clearTimeout(wait);
+      clearTimeout(giveUp);
+      setGoing(null);
+    };
+    const click = (e: MouseEvent) => {
+      const to = moduleOf(e);
+      if (!to) return;
+      stop();
+      wait = setTimeout(() => {
+        setGoing(to);
+        setOpen(false);
+      }, 250);
+      giveUp = setTimeout(stop, 15000); // it never opened: back to the page that is there
+    };
+    document.addEventListener('click', click);
+    window.addEventListener('popstate', stop);
+    return () => {
+      clearTimeout(wait);
+      clearTimeout(giveUp);
+      document.removeEventListener('click', click);
+      window.removeEventListener('popstate', stop);
+    };
+  }, [current]);
+  useEffect(() => setGoing(null), [current]);
   const [open, setOpen] = useState(false);
   const [authOn, setAuthOn] = useState(false);
   const [storeName, setStoreName] = useState('');
@@ -270,6 +302,7 @@ export default function Sidebar({ onOpenWizard }: { onOpenWizard?: () => void })
   return (
     <>
       <LiveAlerts />
+      {going && <NextPage path={going} />}
       {open && (
         <div className="lg:hidden fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-[2px]" onClick={() => setOpen(false)} />
       )}

@@ -2,6 +2,7 @@
 
 // Creativos: which ads sell (confirmed cash-on-delivery sales) and which spend without selling.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Skeleton } from '@/components/layout/Loading';
 import Link from 'next/link';
 import DateRangePicker, { RANGE_IDS, rangeQuery, type RangeValue } from './DateRangePicker';
 import { AlertTriangle, Check, ChevronRight, Copy, ExternalLink, Eye, Flame, FlaskConical, LayoutGrid, List, X, Image as ImageIcon, Info, Loader2, Megaphone, PlayCircle, RefreshCw, ShoppingBag, Trophy } from 'lucide-react';
@@ -438,9 +439,7 @@ export default function CreativesPage() {
       </div>
 
       {state.loading && !rep ? (
-        <section className={`${card} py-16 flex justify-center`}>
-          <Loader2 className="w-5 h-5 animate-spin text-slate-300" />
-        </section>
+        <Skeleton shape="stats" />
       ) : empty ? (
         <section className={card}>
           <p className="py-14 text-center text-sm text-slate-500">

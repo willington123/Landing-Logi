@@ -2,7 +2,8 @@
 
 // Envíos masivos: the list of sends with their results, "No molestar", and the way into a new send or one of them.
 import React, { useEffect, useState } from 'react';
-import { BellOff, Loader2, Plus, X } from 'lucide-react';
+import { Skeleton } from '@/components/layout/Loading';
+import { BellOff, Plus, X } from 'lucide-react';
 import type { BroadcastMeta, TemplateOption } from '@/lib/broadcast';
 import { prettyPhone } from '@/lib/phone';
 import NewBroadcast, { type Start } from './NewBroadcast';
@@ -67,7 +68,7 @@ export default function Broadcasts() {
       {tab === 'optout' ? (
         <OptOutList />
       ) : list === null ? (
-        <Loader2 className="w-5 h-5 animate-spin text-slate-300" />
+        <Skeleton rows={4} />
       ) : !list.length ? (
         <div className={`${card} text-sm text-slate-500`}>Todavía no has hecho envíos. Con «Nuevo envío» eliges la plantilla y los clientes; antes de enviar puedes probarlo en tu celular.</div>
       ) : (
@@ -145,7 +146,7 @@ function OptOutList() {
       </form>
       {error && <p className="text-sm text-red-600">{error}</p>}
       {items === null ? (
-        <Loader2 className="w-5 h-5 animate-spin text-slate-300" />
+        <Skeleton rows={3} />
       ) : !items.length ? (
         <p className="text-sm text-slate-500">Nadie ha pedido salir.</p>
       ) : (
