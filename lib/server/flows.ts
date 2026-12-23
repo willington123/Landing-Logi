@@ -141,31 +141,45 @@ function doneKey(flow: Flow, ev: FlowEvent): string {
   }
 }
 
+// One settings row per mark ("mark:<key>"): the primary key (org_id, id) lets only one of two notices that arrive
+// at the same moment have it. (A single shared list was read by both before either one wrote: the message went twice.)
+const MARK = 'mark:';
+const MARK_DAYS = 90;
+
 async function claim(keys: { key: string; again?: number }[]): Promise<Set<string>> {
-  const done = (await readSetting<Record<string, string>>(DONE)) || {};
-  const now = Date.now();
   const ok = new Set<string>();
-  for (const { key, again } of keys) {
-    const at = done[key] ? new Date(done[key]).getTime() : 0;
-    if (at && (!again || now - at < again)) continue;
-    done[key] = new Date(now).toISOString();
-    ok.add(key);
-  }
-  if (ok.size) {
-    // Keep 90 days of marks.
-    const cutoff = now - 90 * 86400000;
-    for (const [k, v] of Object.entries(done)) if (new Date(v).getTime() < cutoff) delete done[k];
-    await writeSetting(DONE, done);
+  // Marks from before each one had its own row (that list is no longer written).
+  const old = (await readSetting<Record<string, string>>(DONE)) || {};
+  const now = Date.now();
+  const at = new Date(now).toISOString();
+  const open = keys.filter(({ key, again }) => !old[key] || (again && now - new Date(old[key]).getTime() >= again));
+  if (!open.length) return ok;
+  const d = await db();
+  const { data, error } = await d
+    .from('settings')
+    .upsert(open.map(({ key }) => ({ id: MARK + key, data: { at } })), { onConflict: 'org_id,id', ignoreDuplicates: true })
+    .select('id');
+  if (error) throw new Error(error.message);
+  const fresh = new Set((data || []).map((r: any) => r.id as string));
+  for (const { key, again } of open) {
+    if (fresh.has(MARK + key)) ok.add(key);
+    else if (again) {
+      // Taken before: only an expired mark can be taken again, and by one caller.
+      const { data: taken, error: e } = await d.from('settings').update({ data: { at } }).eq('id', MARK + key).lte('data->>at', new Date(now - again).toISOString()).select('id');
+      if (e) throw new Error(e.message);
+      if (taken?.length) ok.add(key);
+    }
   }
   return ok;
 }
 
 // Frees a mark (the send failed: a later try may send it).
 async function unclaim(key: string) {
-  const done = (await readSetting<Record<string, string>>(DONE)) || {};
-  if (!done[key]) return;
-  delete done[key];
-  await writeSetting(DONE, done);
+  await (await db()).from('settings').delete().eq('id', MARK + key);
+}
+
+async function dropOldMarks(now: Date) {
+  await (await db()).from('settings').delete().like('id', `${MARK}%`).lt('data->>at', new Date(now.getTime() - MARK_DAYS * 86400000).toISOString());
 }
 
 // Called where things happen. Never throws and never blocks the caller for long.
@@ -343,15 +357,21 @@ async function doAction(a: FlowAction, ctx: Ctx, flow: Flow): Promise<{ ok: bool
       const { alreadySent } = await import('@/lib/server/wa-store');
       // Another flow (or the LogiGho / Pregona notice) already sent this to the customer: not twice. The mark
       // (once per order and template) also stops two notices arriving at the same moment.
-      const once = `tpl:${a.template}:${ctx.order?.id || ctx.phone}`;
-      if ((await alreadySent(ctx.phone, { template: a.template, orderId: ctx.order?.id })) || !(await claim([{ key: once, again: (ctx.order ? 3 * 24 : 24) * 3600000 }])).has(once))
+      // Same with the guide: a customer with two orders on one guide hears about it once.
+      const guide = ctx.order?.trackingNumber;
+      const marks = [`tpl:${a.template}:${ctx.order?.id || ctx.phone}`, ...(guide ? [`tpl:${a.template}:${ctx.phone}:guia:${guide}`] : [])];
+      const again = (ctx.order ? 3 * 24 : 24) * 3600000;
+      const free = async () => {
+        for (const k of marks) await unclaim(k);
+      };
+      if ((await alreadySent(ctx.phone, { template: a.template, orderId: ctx.order?.id })) || (await claim(marks.map((key) => ({ key, again })))).size < marks.length)
         return { ok: true, skipped: `La plantilla «${a.template}» ya se le había enviado a este cliente.` };
       if (a.textIfOpen && Date.now() - lastIn < 24 * 3600000 - 5 * 60000) {
         const body = fill(a.textIfOpen, ctx);
         if (await alreadySent(ctx.phone, { text: body })) return { ok: true, skipped: 'Ese mensaje ya se le había enviado a este cliente.' };
         const result = await sendText(ctx.phone, body);
         await recordOutbound({ phone: ctx.phone, name: ctx.name, orderId: ctx.order?.id, type: 'text', body, result, auto: true, template: a.template }).catch(() => {});
-        if (!result.ok) await unclaim(once);
+        if (!result.ok) await free();
         return result.ok ? { ok: true } : { ok: false, error: result.error };
       }
       const vars = a.vars.map((v) => fill(v, ctx));
@@ -359,7 +379,7 @@ async function doAction(a: FlowAction, ctx: Ctx, flow: Flow): Promise<{ ok: bool
       // The chat shows the template as the customer reads it (the bare name and values only if Meta can't be read).
       const shown = (await templateText({ name: a.template, lang: a.lang }, vars).catch(() => null)) || `[${a.template}] ${vars.join(' · ')}`;
       await recordOutbound({ phone: ctx.phone, name: ctx.name, orderId: ctx.order?.id, type: 'template', body: shown, result, auto: true, template: a.template }).catch(() => {});
-      if (!result.ok) await unclaim(once);
+      if (!result.ok) await free();
       return result.ok ? { ok: true } : { ok: false, error: result.error };
     }
     case 'send_text': {
@@ -510,6 +530,7 @@ export async function processFlows(now = new Date(), deadline = Date.now() + 400
   const out = { ran: 0, idle: 0 };
   const flows = (await getFlows()).filter((f) => f.enabled);
   if (!flows.length) return out;
+  if (now.getUTCHours() === 8 && now.getUTCMinutes() < 5) await dropOldMarks(now).catch(() => {}); // once a day
 
   // Chats that went quiet: we answered last and the customer hasn't written for the flow's hours.
   for (const f of flows) {
