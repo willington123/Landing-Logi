@@ -3,7 +3,7 @@
 // Brand-style product page (layout "sales-v2"): Shopify-like buy box above the fold,
 // soft tinted sections, rich-text titles and a COD order drawer.
 import React, { useEffect, useMemo, useState } from 'react';
-import { Inter, Playfair_Display, Fraunces } from 'next/font/google';
+import localFont from 'next/font/local';
 import { orderWhatsAppUrl, DEFAULT_THANK_YOU, fillThankYou, storeWhatsAppUrl } from '@/lib/whatsapp-link';
 import WhatsAppConfirmStep from '@/components/landings/WhatsAppConfirmStep';
 import OfferCountdownBox from '@/components/landings/OfferCountdownBox';
@@ -78,9 +78,25 @@ import { trackPixel, trackPixelOn } from '@/lib/meta-pixel';
 import { trackTiktok } from '@/lib/tiktok-pixel';
 import type { PixelEvent } from '@/lib/pixels';
 
-const inter = Inter({ subsets: ['latin'], display: 'swap' });
-const playfair = Playfair_Display({ weight: ['600', '700'], style: ['normal', 'italic'], subsets: ['latin'], display: 'swap', preload: false });
-const fraunces = Fraunces({ weight: ['600', '700'], style: ['normal', 'italic'], subsets: ['latin'], display: 'swap', preload: false });
+const inter = localFont({ src: '../../app/fonts/inter.woff2', weight: '100 900', style: 'normal', display: 'swap' });
+const playfair = localFont({
+  src: [
+    { path: '../../app/fonts/playfair.woff2', weight: '600 700', style: 'normal' },
+    { path: '../../app/fonts/playfair-italic.woff2', weight: '600 700', style: 'italic' },
+  ],
+  display: 'swap',
+  preload: false,
+  adjustFontFallback: 'Times New Roman',
+});
+const fraunces = localFont({
+  src: [
+    { path: '../../app/fonts/fraunces.woff2', weight: '600 700', style: 'normal' },
+    { path: '../../app/fonts/fraunces-italic.woff2', weight: '600 700', style: 'italic' },
+  ],
+  display: 'swap',
+  preload: false,
+  adjustFontFallback: 'Times New Roman',
+});
 
 const ICONS: Record<string, LucideIcon> = {
   Zap, ShieldCheck, Clock, Heart, Sparkles, Battery, Droplets, Sun, Moon, Leaf, Flame, Smile, Frown,

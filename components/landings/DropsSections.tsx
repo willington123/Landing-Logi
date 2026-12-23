@@ -6,7 +6,7 @@
 // week routine, how to use it, packages again, FAQ and a final call to action. Every button opens the order
 // form of SalesPageRenderer. Prices always come from the seller's combos; reviews only from the seller.
 import React from 'react';
-import { Inter } from 'next/font/google';
+import localFont from 'next/font/local';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -55,7 +55,7 @@ import type { LandingDesign, LandingPageConfig, ProductCombo } from '@/lib/types
 import { impactTheme, shade } from '@/lib/landing-styles';
 import { splitTime, useOfferCountdown } from '@/lib/offer-countdown';
 
-const inter = Inter({ weight: ['400', '500', '600', '700', '800', '900'], subsets: ['latin'], display: 'swap' });
+const inter = localFont({ src: '../../app/fonts/inter.woff2', weight: '100 900', style: 'normal', display: 'swap' });
 
 const ICONS: Record<string, LucideIcon> = {
   Zap, ShieldCheck, Clock, Heart, Sparkles, Battery, Droplets, Sun, Moon, Leaf, Flame, Smile, Frown, AlertTriangle,
