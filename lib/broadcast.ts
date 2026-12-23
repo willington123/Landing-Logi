@@ -2,7 +2,7 @@
 import { normalizePhone } from '@/lib/phone';
 
 export type VarSource = { kind: 'name' } | { kind: 'col'; col: number } | { kind: 'text'; text: string };
-export type RowStatus = 'pending' | 'sent' | 'failed';
+export type RowStatus = 'pending' | 'sending' | 'sent' | 'failed' | 'skipped';
 export interface BroadcastRow {
   phone: string; // E.164 digits
   name: string;
@@ -10,6 +10,18 @@ export interface BroadcastRow {
   status: RowStatus;
   error?: string;
   sentAt?: string;
+  unsure?: boolean; // the server stopped halfway: it isn't known whether this one went out, so it's never retried in bulk
+}
+// draft: created, nothing sent · scheduled: goes out at "at" · running: the server is sending · paused: by hand or after errors
+export type BroadcastState = 'draft' | 'scheduled' | 'running' | 'paused' | 'done';
+export interface BroadcastStats {
+  delivered: number;
+  read: number;
+  replied: number;
+  orders: number; // customers who ordered in the next days
+  revenue: number;
+  undelivered: number; // accepted by WhatsApp and failed later
+  at: string;
 }
 export interface Broadcast {
   id: string;
@@ -29,8 +41,55 @@ export interface Broadcast {
   createdAt: string;
   by?: string | null;
 }
+// What the list shows: everything but the customers, which are saved apart in blocks.
+export interface BroadcastMeta extends Omit<Broadcast, 'rows'> {
+  rev: number;
+  state: BroadcastState;
+  at?: string | null; // when it goes out
+  why?: string | null; // why it stopped or waits
+  respectHours: boolean; // only at the hours the law allows for advertising (lib/broadcast-hours.ts)
+  total: number;
+  sent: number;
+  failed: number;
+  skipped: number;
+  startedAt?: string;
+  finishedAt?: string;
+  stats?: BroadcastStats;
+  lease?: { token: string; until: number } | null; // the server that is sending it now
+}
+// What happened with one customer after the message went out.
+export interface RowResult {
+  delivered?: boolean;
+  read?: boolean;
+  undelivered?: string; // Meta's reason
+  replied?: boolean;
+  order?: { number: string; total: number };
+}
 
-export const MAX_ROWS = 500;
+export const MAX_ROWS = 2000;
+export const REPLY_DAYS = 3;
+export const ORDER_DAYS = 7;
+export const tally = (rows: BroadcastRow[]) => ({
+  total: rows.length,
+  sent: rows.filter((r) => r.status === 'sent').length,
+  failed: rows.filter((r) => r.status === 'failed').length,
+  skipped: rows.filter((r) => r.status === 'skipped').length,
+});
+
+// "SALIR", "No me escriban más", Meta's own "Detener promociones" button… Only when it's the whole message: "¿puedo
+// darme de baja del plan?" or a plain "no" don't count.
+const OPT_OUT =
+  /^(por favor )?(stop|stop promotions|unsubscribe|salir|baja|dar(me)? de baja|quiero darme de baja|desuscrib(ir|irme|ir me)|cancelar suscripcion|detener promociones|no mas (mensajes|publicidad|promociones)|no (me )?(escriban|escriba|escribas|envien|envie|envies|manden|mande|mandes) mas( mensajes| publicidad| promociones)?|no (me )?(envien|manden) (mas )?(mensajes|publicidad|promociones)|no quiero (recibir )?(mas )?(mensajes|publicidad|promociones)|dejen de (escribirme|molestar|enviarme mensajes))( por favor| gracias)?$/;
+export const asksToStop = (text: string) =>
+  OPT_OUT.test(
+    String(text || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z ]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  );
 
 export interface TemplateOption {
   name: string;
@@ -273,12 +332,18 @@ export function guessVars(body: string, vars: number, columns: string[]): VarSou
   const total = find(/total|valor|precio|monto/i);
   const city = find(/ciudad|municipio|city/i);
   const address = find(/direcci|address/i);
+  const guide = find(/^gu[ií]a|rastreo/i);
+  const carrier = find(/transportadora/i);
+  const order = find(/^pedido|orden/i);
   const pick = (i: number): VarSource | null => (i >= 0 ? { kind: 'col', col: i } : null);
   return Array.from({ length: vars }, (_, k) => {
     const n = k + 1;
     const before = (body.split(`{{${n}}}`)[0] || '').slice(-40).toLowerCase();
     if (n === 1 && /(hola|hi|buen[oa]s?)\W*$/i.test(before)) return { kind: 'name' } as VarSource;
     return (
+      (/(gu[ií]a|rastreo)\W*(n[uú]mero|no)?\W*$/.test(before) && pick(guide)) ||
+      (/transportadora\W*$/.test(before) && pick(carrier)) ||
+      (/(pedido|orden)\W*(n[uú]mero|no|n)?\W*$/.test(before) && pick(order)) ||
       // "Dirección: {{3}}", "Producto: {{2}}", "Valor a pagar: {{4}}", "Ciudad: {{5}}" (a label and a colon)…
       (/(direcci[oó]n|entrega en)\W*$/.test(before) && pick(address)) ||
       (/(produc\w*|art[ií]culo)\W*$/.test(before) && pick(product)) ||

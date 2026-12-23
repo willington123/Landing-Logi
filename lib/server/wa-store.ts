@@ -197,6 +197,8 @@ export async function applyStatus(s: StatusUpdate) {
   // A voice note WhatsApp couldn't process: sent once more as an MP3 audio, in the same message of the chat.
   if (s.status === 'failed' && (await resendAudioAsMp3(row).catch((e) => (console.error('Nota de voz como MP3', e), false)))) return;
   await (await db()).from('wa_messages').update({ status: s.status, error: s.error || null }).eq('id', row.id);
+  // They stopped this business's marketing inside WhatsApp: out of the next mass sends.
+  if (s.status === 'failed' && (row.payload as any)?.broadcast && /pidió no recibir/.test(s.error || '')) await (await import('@/lib/server/optout')).addOptOut(row.conversation_id as string, 'meta');
 }
 
 async function resendAudioAsMp3(row: any): Promise<boolean> {

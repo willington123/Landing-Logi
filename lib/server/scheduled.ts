@@ -104,6 +104,8 @@ async function runScheduledForOrg(origin: string | undefined, source: RunSource,
   await processDailySummary().catch((e) => console.error('Resumen diario:', e));
   // The store's own flows: waits that ended and chats that went quiet.
   await processFlows(new Date(), deadline).catch((e) => console.error('Flujos:', e));
+  // Mass sends whose time came, or left halfway: they go on after this run answers.
+  await (await import('@/lib/server/broadcasts')).processBroadcasts(source === 'cron' ? 240_000 : 40_000).catch((e) => console.error('Envíos masivos:', e));
   // Shopify abandoned carts whose wait ended.
   await (await import('@/lib/server/shopify-carts')).processCarts(new Date()).catch((e) => console.error('Carritos Shopify:', e));
   // Products running out.

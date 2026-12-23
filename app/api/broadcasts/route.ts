@@ -1,14 +1,15 @@
 import { NextRequest } from 'next/server';
 import { currentOrgId } from '@/lib/server/tenant';
 import { requireManager } from '@/lib/server/integrations-api';
-import { createBroadcast, listBroadcasts, templateOptions } from '@/lib/server/broadcasts';
-import { MAX_ROWS, cleanCell, parseList, type BroadcastRow, type VarSource } from '@/lib/broadcast';
+import { BroadcastError, createBroadcast, listBroadcasts, startBroadcast, templateOptions } from '@/lib/server/broadcasts';
+import { chosenTemplate } from '@/lib/server/broadcast-input';
+import { MAX_ROWS, cleanCell, parseList, type BroadcastRow } from '@/lib/broadcast';
 import { normalizePhone } from '@/lib/phone';
-import { getUser } from '@/lib/server/accounts';
-import { sessionUserId } from '@/lib/server/tenant';
+import { whoIsIt } from '@/lib/server/who';
 import { fail, failFrom, ok } from '@/lib/server/http';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 300; // the send goes on after the answer
 
 // Envíos masivos: the store's sends (summary) and its approved templates.
 export async function GET() {
@@ -22,15 +23,7 @@ export async function GET() {
       ),
     ]);
     return ok({
-      broadcasts: list.map((b) => ({
-        id: b.id,
-        name: b.name,
-        template: b.template.name,
-        createdAt: b.createdAt,
-        total: b.rows.length,
-        sent: b.rows.filter((r) => r.status === 'sent').length,
-        failed: b.rows.filter((r) => r.status === 'failed').length,
-      })),
+      broadcasts: list,
       templates: templates.items,
       templatesError: templates.error,
     });
@@ -39,22 +32,12 @@ export async function GET() {
   }
 }
 
-// New send. Body: { name, template: { name, lang }, vars: VarSource[], image?, columns + rows (reviewed in the panel) or list (pasted text) }
+// New send. when: 'draft' (nothing goes out yet), 'now' or the date and time (ISO). Body: { when, respectHours, name, template: { name, lang }, vars: VarSource[], image?, columns + rows (reviewed in the panel) or list (pasted text) }
 export async function POST(req: NextRequest) {
   try {
-    await requireManager();
+    await requireManager('hacer envíos masivos');
     const b = await req.json().catch(() => ({}));
-    const options = await templateOptions();
-    const t = options.find((x) => x.name === b.template?.name && x.lang === b.template?.lang) || options.find((x) => x.name === b.template?.name);
-    if (!t) return fail('Elige una plantilla aprobada.');
-    if (!t.supported) return fail(`Esa plantilla no se puede usar en un envío masivo: ${t.why}`);
-    const vars: VarSource[] = (Array.isArray(b.vars) ? b.vars : []).slice(0, t.vars).map((v: any) =>
-      v?.kind === 'col' && Number.isInteger(v.col) && v.col >= 0 ? { kind: 'col', col: v.col } : v?.kind === 'text' ? { kind: 'text', text: String(v.text || '').slice(0, 200) } : { kind: 'name' },
-    );
-    if (vars.length < t.vars) return fail(`La plantilla tiene ${t.vars} datos variables: elige qué va en cada uno.`);
-    if (vars.some((v) => v.kind === 'text' && !v.text.trim())) return fail('Escribe el texto fijo de cada dato variable.');
-    const image = String(b.image || '').trim();
-    if (t.imageHeader && !/^https:\/\/\S+\.(jpe?g|png)(\?\S*)?$/i.test(image)) return fail('Esta plantilla lleva una foto arriba: pega el enlace de la imagen (https, .jpg o .png).');
+    const { t, vars, image } = await chosenTemplate(b);
     // The rows the store reviewed in the panel (from a file or a pasted list), or a pasted list as text.
     let parsed: { columns: string[]; rows: BroadcastRow[]; invalid: number; duplicates: number };
     if (Array.isArray(b.rows)) {
@@ -79,11 +62,13 @@ export async function POST(req: NextRequest) {
       parsed = { columns, rows, invalid, duplicates };
     } else parsed = parseList(String(b.list || ''));
     if (!parsed.rows.length) return fail('No hay clientes con celular en la lista.');
-    const uid = sessionUserId();
-    const me = uid ? await getUser(uid).catch(() => null) : null;
-    const created = await createBroadcast({ name: String(b.name || ''), template: t, vars, image: t.imageHeader ? image : undefined, columns: parsed.columns, rows: parsed.rows }, me?.name || me?.email || null);
-    return ok({ broadcast: created, invalid: parsed.invalid, duplicates: parsed.duplicates });
+    const when = String(b.when || 'draft');
+    if (when !== 'draft' && when !== 'now' && !Number.isFinite(Date.parse(when))) return fail('La fecha no es válida.');
+    const created = await createBroadcast({ name: String(b.name || ''), template: t, vars, image, columns: parsed.columns, rows: parsed.rows, respectHours: b.respectHours !== false }, (await whoIsIt())?.name || null);
+    // Created even if it can't start (WhatsApp down…): the panel opens it and shows why.
+    const notStarted = when === 'draft' ? null : await startBroadcast(created.id, when === 'now' ? null : when).then(() => null, (e) => String(e?.message || e));
+    return ok({ broadcast: { id: created.id }, notStarted, invalid: parsed.invalid, duplicates: parsed.duplicates });
   } catch (e) {
-    return failFrom(e);
+    return e instanceof BroadcastError ? fail(e.message) : failFrom(e);
   }
 }
