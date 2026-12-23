@@ -11,6 +11,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -18,6 +20,7 @@ import android.os.IBinder;
 import android.os.PowerManager;
 import android.telecom.PhoneAccountHandle;
 import android.telecom.TelecomManager;
+import android.util.Log;
 import org.json.JSONObject;
 
 /** While it is on, asks Konnexa for the number the person sent from their computer and dials it with their SIM. */
@@ -36,8 +39,12 @@ public class CallService extends Service {
     /** Starts or stops the service, as the person left it. */
     static void sync(Context c) {
         Intent i = new Intent(c, CallService.class);
-        if (on(c)) c.startForegroundService(i);
-        else c.stopService(i);
+        try {
+            if (on(c)) c.startForegroundService(i);
+            else c.stopService(i);
+        } catch (RuntimeException e) { // Android didn't allow it right now: it starts when the app is opened
+            Log.w("konnexa", e);
+        }
     }
 
     @Override
@@ -135,6 +142,7 @@ public class CallService extends Service {
         TelecomManager tm = getSystemService(TelecomManager.class);
         try {
             Bundle extras = new Bundle();
+            if (speaker(this) && !headset()) extras.putBoolean(TelecomManager.EXTRA_START_CALL_WITH_SPEAKERPHONE, true);
             if (can(this, Manifest.permission.READ_PHONE_STATE)) {
                 if (tm.isInCall()) return "Tu celular está en otra llamada: cuelga y toca «Llamar» otra vez.";
                 PhoneAccountHandle sim = sim(this, tm);
@@ -145,6 +153,20 @@ public class CallService extends Service {
         } catch (RuntimeException e) {
             return "Tu celular no dejó marcar.";
         }
+    }
+
+    /** Optional, hands free: the phone stays on the desk and the person talks without touching it. */
+    static boolean speaker(Context c) {
+        return Api.prefs(c).getBoolean("speaker", false);
+    }
+
+    /** With headphones for calls connected, the sound goes there. */
+    private boolean headset() {
+        for (AudioDeviceInfo a : getSystemService(AudioManager.class).getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+            int t = a.getType();
+            if (t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || t == AudioDeviceInfo.TYPE_WIRED_HEADSET || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || t == AudioDeviceInfo.TYPE_USB_HEADSET || t == 26 /* TYPE_BLE_HEADSET */) return true;
+        }
+        return false;
     }
 
     /** The SIM chosen in the app; null: the one Android uses by default. */

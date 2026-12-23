@@ -12,12 +12,16 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
-import android.telecom.PhoneAccount;
 import android.telecom.PhoneAccountHandle;
 import android.telecom.TelecomManager;
+import android.telephony.SubscriptionInfo;
+import android.telephony.SubscriptionManager;
+import android.telephony.TelephonyManager;
 import android.text.InputType;
+import android.util.Log;
 import android.view.View;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
@@ -118,8 +122,29 @@ public class MainActivity extends Activity {
                 text("Para que funcione con la pantalla apagada, deja que la app siga activa.", 16, "#B45309", false);
                 button("Permitir pantalla apagada", "#0B4FD8", v -> startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))));
             }
-            sims();
+            CheckBox c = new CheckBox(this);
+            c.setText("Poner el altavoz al llamar");
+            c.setTextSize(17);
+            c.setMinHeight(dp(48));
+            c.setChecked(CallService.speaker(this));
+            c.setOnCheckedChangeListener((v, yes) -> Api.prefs(this).edit().putBoolean("speaker", yes).apply());
+            box.addView(c, space());
+            try {
+                sims();
+            } catch (RuntimeException e) { // choosing the SIM is optional: without it, Android's default one is used
+                Log.w("konnexa", e);
+            }
             button("Pausar", "#475569", v -> turn(false));
+        }
+        String crash = Api.prefs(this).getString("crash", "");
+        if (!crash.isEmpty()) {
+            text("La app se cerró sola la última vez. Envía una captura de esto a soporte:", 14, "#B45309", false);
+            text(crash, 11, "#475569", false);
+            button("Ocultar", "#475569", v -> {
+                Api.prefs(this).edit().remove("crash").apply();
+                shown = "";
+                draw();
+            });
         }
     }
 
@@ -132,11 +157,11 @@ public class MainActivity extends Activity {
         text("Llamar con:", 16, "#0F172A", true);
         RadioGroup g = new RadioGroup(this);
         PhoneAccountHandle now = CallService.sim(this, tm);
+        int n = 0;
         for (PhoneAccountHandle h : all) {
-            PhoneAccount a = tm.getPhoneAccount(h);
             RadioButton r = new RadioButton(this);
             r.setId(View.generateViewId());
-            r.setText(a == null ? "SIM" : a.getLabel());
+            r.setText(simName(h, ++n));
             r.setTextSize(17);
             r.setMinHeight(dp(48));
             g.addView(r);
@@ -144,6 +169,19 @@ public class MainActivity extends Activity {
             r.setOnClickListener(v -> Api.prefs(this).edit().putString("sim", h.getId()).apply());
         }
         box.addView(g, space());
+    }
+
+    /** "SIM 1 · Claro". TelecomManager.getPhoneAccount would need one more permission since Android 12. */
+    private String simName(PhoneAccountHandle h, int n) {
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                SubscriptionInfo s = getSystemService(SubscriptionManager.class).getActiveSubscriptionInfo(getSystemService(TelephonyManager.class).getSubscriptionId(h));
+                if (s != null) return "SIM " + (s.getSimSlotIndex() + 1) + " · " + s.getDisplayName();
+            }
+        } catch (RuntimeException e) {
+            Log.w("konnexa", e);
+        }
+        return "SIM " + n;
     }
 
     private void turn(boolean on) {

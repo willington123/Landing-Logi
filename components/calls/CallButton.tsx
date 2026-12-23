@@ -18,6 +18,17 @@ export const OUTCOMES: { id: string; label: string }[] = [
 
 export const onPhone = () => typeof navigator !== 'undefined' && /android|iphone|ipad|mobile/i.test(navigator.userAgent);
 
+// Where the person talks when they call from a computer (kept in this browser): 'phone', their phone dials it and they
+// talk there; 'pc', it opens the calls app of the computer (Windows «Enlace Móvil»), with the sound in its headphones.
+export type CallVia = 'phone' | 'pc';
+export const callVia = (): CallVia => {
+  try {
+    return localStorage.getItem('kx_call_via') === 'pc' ? 'pc' : 'phone';
+  } catch {
+    return 'phone';
+  }
+};
+
 const post = async (url: string, body: unknown, headers?: Record<string, string>) => {
   const res = await fetch(url, { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', ...(headers || {}) }, body: JSON.stringify(body) });
   const d = await res.json().catch(() => ({}));
@@ -74,7 +85,7 @@ export default function CallButton({
   const [saving, setSaving] = useState<string | null>(null);
   const [done, setDone] = useState('');
   const [error, setError] = useState('');
-  const [via, setVia] = useState<'here' | 'sending' | PhoneResult['via']>('here');
+  const [via, setVia] = useState<'here' | 'pc' | 'sending' | PhoneResult['via']>('here');
   const digits = (phone || '').replace(/\D/g, '');
   if (digits.length < 8) return null;
 
@@ -109,6 +120,7 @@ export default function CallButton({
           setDone('');
           setError('');
           if (onPhone()) return setVia('here');
+          if (callVia() === 'pc') return setVia('pc');
           e.preventDefault();
           setVia('sending');
           const r = await sendToPhone({ to: digits, name, orderId }, headers);
@@ -132,7 +144,11 @@ export default function CallButton({
             <div className="flex-1 min-w-0">
               <p className="text-sm font-semibold truncate">{name || pretty(digits)}</p>
               <p className="text-[12px] text-slate-300">
-                {via === 'sending' ? (
+                {via === 'pc' ? (
+                  <>
+                    Se abre la app de llamadas de este computador con <b className="text-white">{pretty(digits)}</b>. Si no se abrió,{' '}
+                  </>
+                ) : via === 'sending' ? (
                   'Enviando a tu celular…'
                 ) : via === 'dialing' ? (
                   <>
