@@ -1,8 +1,9 @@
 import type { Metadata, Viewport } from 'next';
-import { Inter } from 'next/font/google';
+import localFont from 'next/font/local';
 import './globals.css';
 
-const inter = Inter({ subsets: ['latin'], display: 'swap', variable: '--font-inter' });
+// The fonts are files of the project (app/fonts): asking Google for them on every build made some builds fail.
+const inter = localFont({ src: './fonts/inter.woff2', weight: '100 900', style: 'normal', display: 'swap', variable: '--font-inter' });
 
 // Favicon and Apple icon come from app/favicon.ico, app/icon.png and app/apple-icon.png.
 export const metadata: Metadata = {

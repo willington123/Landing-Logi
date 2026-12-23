@@ -6,7 +6,7 @@
 // trust seals, benefits, ingredients, real reviews, packages with "más vendido", FAQ and a final call to action.
 // Prices always come from the seller's combos; reviews only from the seller.
 import React, { useState } from 'react';
-import { Barlow_Condensed, Cinzel, Exo_2, Manrope } from 'next/font/google';
+import localFont from 'next/font/local';
 import {
   Award,
   ArrowRight,
@@ -55,10 +55,40 @@ import VioletSections from './VioletSections';
 import DropsSections from './DropsSections';
 import { splitTime, useOfferCountdown } from '@/lib/offer-countdown';
 
-const barlow = Barlow_Condensed({ weight: ['600', '700', '800'], style: ['normal', 'italic'], subsets: ['latin'], display: 'swap' });
-const cinzel = Cinzel({ weight: ['500', '600', '700'], subsets: ['latin'], display: 'swap', preload: false });
-const manrope = Manrope({ weight: ['500', '600', '700', '800'], subsets: ['latin'], display: 'swap', preload: false });
-const exo = Exo_2({ weight: ['600', '700', '800'], style: ['normal', 'italic'], subsets: ['latin'], display: 'swap', preload: false });
+const barlow = localFont({
+  src: [
+    { path: '../../app/fonts/barlow-600.woff2', weight: '600', style: 'normal' },
+    { path: '../../app/fonts/barlow-600-italic.woff2', weight: '600', style: 'italic' },
+    { path: '../../app/fonts/barlow-700.woff2', weight: '700', style: 'normal' },
+    { path: '../../app/fonts/barlow-700-italic.woff2', weight: '700', style: 'italic' },
+    { path: '../../app/fonts/barlow-800.woff2', weight: '800', style: 'normal' },
+    { path: '../../app/fonts/barlow-800-italic.woff2', weight: '800', style: 'italic' },
+  ],
+  display: 'swap',
+});
+const cinzel = localFont({
+  src: '../../app/fonts/cinzel.woff2',
+  weight: '500 700',
+  style: 'normal',
+  display: 'swap',
+  preload: false,
+  adjustFontFallback: 'Times New Roman',
+});
+const manrope = localFont({
+  src: '../../app/fonts/manrope.woff2',
+  weight: '500 800',
+  style: 'normal',
+  display: 'swap',
+  preload: false,
+});
+const exo = localFont({
+  src: [
+    { path: '../../app/fonts/exo2.woff2', weight: '600 800', style: 'normal' },
+    { path: '../../app/fonts/exo2-italic.woff2', weight: '600 800', style: 'italic' },
+  ],
+  display: 'swap',
+  preload: false,
+});
 
 const ICONS: Record<string, LucideIcon> = {
   Zap, ShieldCheck, Clock, Heart, Sparkles, Battery, Droplets, Sun, Moon, Leaf, Flame, Smile, Frown, AlertTriangle,
