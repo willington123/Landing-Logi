@@ -2,8 +2,8 @@
 
 // Where the customers of a send come from: orders or chats of Konnexa, a file, or a pasted list.
 import React, { useEffect, useRef, useState } from 'react';
-import { FileSpreadsheet, Loader2, MessageCircle, Package, ClipboardList, Upload } from 'lucide-react';
-import { MAX_ROWS, importCsv, parseList, type BroadcastRow } from '@/lib/broadcast';
+import { FileSpreadsheet, Loader2, Search, MessageCircle, Package, ClipboardList, Upload } from 'lucide-react';
+import { BOUGHT, MAX_ROWS, ORDER_GROUPS, importCsv, parseList, type BroadcastRow } from '@/lib/broadcast';
 import { orderStatusName } from '@/lib/order-status';
 import { call, chip, input, plural, primary, secondary } from './shared';
 
@@ -43,14 +43,28 @@ interface Facet {
   id: string;
   count: number;
 }
+interface Found {
+  columns: string[];
+  rows: BroadcastRow[];
+  found: number;
+  noPhone: number;
+  groups: Facet[];
+  statuses: Facet[];
+  products: Facet[];
+}
+const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+
 function Orders({ onList }: { onList: Give }) {
-  const [from, setFrom] = useState(day(29));
+  const [from, setFrom] = useState(day(89));
   const [to, setTo] = useState(day());
-  const [statuses, setStatuses] = useState<string[]>([]);
+  const [statuses, setStatuses] = useState<string[]>(ORDER_GROUPS[0].statuses);
+  const [byState, setByState] = useState(false);
   const [products, setProducts] = useState<string[]>([]);
+  const [search, setSearch] = useState('');
+  const [skipBought, setSkipBought] = useState(true);
+  const [notBought, setNotBought] = useState('');
   const [city, setCity] = useState('');
-  const [facets, setFacets] = useState<{ statuses: Facet[]; products: Facet[] } | null>(null);
-  const [found, setFound] = useState<{ columns: string[]; rows: BroadcastRow[]; found: number; noPhone: number } | null>(null);
+  const [found, setFound] = useState<Found | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const asked = useRef(0);
@@ -60,72 +74,124 @@ function Orders({ onList }: { onList: Give }) {
     setBusy(true);
     const wait = setTimeout(async () => {
       try {
-        const d = await call('/api/broadcasts/audience', { source: 'orders', from, to, statuses, products, city });
+        const d = await call<Found>('/api/broadcasts/audience', { source: 'orders', from, to, statuses, products, city, skipBought, notBought });
         if (n !== asked.current) return;
-        setFacets({ statuses: d.statuses, products: d.products });
         setFound(d);
         setError(null);
       } catch (e: any) {
-        if (n === asked.current) (setError(e.message), setFound(null));
+        if (n === asked.current) setError(e.message);
       } finally {
         if (n === asked.current) setBusy(false);
       }
     }, 400);
     return () => clearTimeout(wait);
-  }, [from, to, statuses, products, city]);
+  }, [from, to, statuses, products, city, skipBought, notBought]);
 
   const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+  const chosen = ORDER_GROUPS.find((g) => same(g.statuses, statuses));
+  const label = chosen ? chosen.label.toLowerCase() : statuses.map((x) => orderStatusName(x).toLowerCase()).join(', ');
+  const onlyBuyers = statuses.length > 0 && statuses.every((x) => BOUGHT.includes(x));
+  const q = search.trim().toLowerCase();
+  const list = (found?.products || []).filter((p) => products.includes(p.id) || !q || p.id.toLowerCase().includes(q));
+  const title = 'text-[13px] font-medium text-slate-900 mb-1.5';
   return (
-    <div className="rounded-xl border border-slate-200 p-4 space-y-4">
-      <div className="flex flex-wrap items-end gap-2">
-        {PERIODS.map(([label, back]) => (
-          <button key={label} type="button" aria-pressed={from === day(back) && to === day()} onClick={() => (setFrom(day(back)), setTo(day()))} className={chip(from === day(back) && to === day())}>
-            {label}
-          </button>
-        ))}
-        <label className="text-[12px] text-slate-600">
-          Desde
-          <input type="date" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} className="block h-9 rounded-lg border border-slate-200 px-2 text-[13px] text-slate-800" />
-        </label>
-        <label className="text-[12px] text-slate-600">
-          Hasta
-          <input type="date" value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} className="block h-9 rounded-lg border border-slate-200 px-2 text-[13px] text-slate-800" />
-        </label>
+    <div className="rounded-xl border border-slate-200 p-4 space-y-5">
+      <div>
+        <p className={title}>¿A quiénes les escribes?</p>
+        <div className="flex flex-wrap gap-1.5">
+          {ORDER_GROUPS.map((g) => (
+            <button key={g.id} type="button" aria-pressed={chosen?.id === g.id} onClick={() => setStatuses(g.statuses)} className={chip(chosen?.id === g.id)}>
+              {g.label} {found && <span className="opacity-70">{(found.groups.find((x) => x.id === g.id)?.count || 0).toLocaleString('es-CO')}</span>}
+            </button>
+          ))}
+        </div>
+        <button type="button" aria-expanded={byState} onClick={() => setByState((v) => !v)} className="mt-2 text-[12.5px] text-slate-600 underline underline-offset-2 hover:text-slate-900">
+          {byState ? 'Ocultar los estados' : 'Elegir por estado del pedido'}
+        </button>
+        {byState && (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {(found?.statuses || []).map((x) => (
+              <button key={x.id} type="button" aria-pressed={statuses.includes(x.id)} onClick={() => setStatuses((l) => toggle(l, x.id))} className={chip(statuses.includes(x.id))}>
+                {orderStatusName(x.id)} <span className="opacity-70">{x.count}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
-      {facets && facets.statuses.length > 0 && (
-        <div>
-          <p className="text-[12px] text-slate-600 mb-1.5">Estado del pedido (ninguno marcado = todos)</p>
-          <div className="flex flex-wrap gap-1.5">
-            {facets.statuses.map((s) => (
-              <button key={s.id} type="button" aria-pressed={statuses.includes(s.id)} onClick={() => setStatuses((l) => toggle(l, s.id))} className={chip(statuses.includes(s.id))}>
-                {orderStatusName(s.id)} <span className="opacity-70">{s.count}</span>
-              </button>
-            ))}
-          </div>
+
+      <div>
+        <p className={title}>¿De qué productos?</p>
+        {(found?.products.length || 0) > 8 && (
+          <label className="relative block max-w-xs mb-2">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar producto" aria-label="Buscar producto" className="w-full h-9 rounded-lg border border-slate-200 pl-9 pr-3 text-[13px]" />
+          </label>
+        )}
+        <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+          <button type="button" aria-pressed={!products.length} onClick={() => setProducts([])} className={chip(!products.length)}>
+            Todos los productos
+          </button>
+          {list.map((p) => (
+            <button key={p.id} type="button" aria-pressed={products.includes(p.id)} onClick={() => setProducts((l) => toggle(l, p.id))} className={chip(products.includes(p.id))}>
+              <span className="truncate max-w-[220px]">{p.id}</span> <span className="opacity-70">{p.count}</span>
+            </button>
+          ))}
         </div>
-      )}
-      {facets && facets.products.length > 1 && (
-        <div>
-          <p className="text-[12px] text-slate-600 mb-1.5">Producto (ninguno marcado = todos)</p>
-          <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
-            {facets.products.map((s) => (
-              <button key={s.id} type="button" aria-pressed={products.includes(s.id)} onClick={() => setProducts((l) => toggle(l, s.id))} className={chip(products.includes(s.id))}>
-                <span className="truncate max-w-[200px]">{s.id}</span> <span className="opacity-70">{s.count}</span>
-              </button>
-            ))}
-          </div>
+        <p className="mt-1.5 text-[12px] text-slate-500">Puedes marcar varios. El número es cuántos clientes hay.</p>
+      </div>
+
+      <div>
+        <p className={title}>¿De qué fechas?</p>
+        <div className="flex flex-wrap items-end gap-2">
+          {PERIODS.map(([name, back]) => (
+            <button key={name} type="button" aria-pressed={from === day(back) && to === day()} onClick={() => (setFrom(day(back)), setTo(day()))} className={chip(from === day(back) && to === day())}>
+              {name}
+            </button>
+          ))}
+          <label className="text-[12px] text-slate-600">
+            Desde
+            <input type="date" value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} className="block h-9 rounded-lg border border-slate-200 px-2 text-[13px] text-slate-800" />
+          </label>
+          <label className="text-[12px] text-slate-600">
+            Hasta
+            <input type="date" value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} className="block h-9 rounded-lg border border-slate-200 px-2 text-[13px] text-slate-800" />
+          </label>
         </div>
-      )}
-      <label className="block text-[12px] text-slate-600 max-w-xs">
-        Ciudad (opcional)
-        <input value={city} onChange={(e) => setCity(e.target.value)} placeholder="Ej.: Cali" className={input} />
-      </label>
+      </div>
+
+      <div className="space-y-3">
+        <p className={`${title} mb-0`}>Afinar (opcional)</p>
+        {!onlyBuyers && (
+          <label className="flex items-start gap-2 text-sm text-slate-700">
+            <input type="checkbox" checked={skipBought} onChange={(e) => setSkipBought(e.target.checked)} className="w-4 h-4 mt-0.5 shrink-0" />
+            <span>Quitar a quienes después sí hicieron un pedido confirmado</span>
+          </label>
+        )}
+        <div className="grid sm:grid-cols-2 gap-3">
+          <label className="block text-[12px] text-slate-600">
+            Quitar a quienes ya compraron
+            <select value={notBought} onChange={(e) => setNotBought(e.target.value)} className={input}>
+              <option value="">Ninguno</option>
+              {Array.from(new Set([...(notBought ? [notBought] : []), ...(found?.products || []).map((p) => p.id)])).map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-[12px] text-slate-600">
+            Ciudad
+            <input value={city} onChange={(e) => setCity(e.target.value)} placeholder="Ej.: Cali" className={input} />
+          </label>
+        </div>
+      </div>
+
       {error && <p className="text-sm text-red-600">{error}</p>}
       <Use
         busy={busy}
         n={found?.rows.length ?? null}
-        note={found ? `${found.noPhone ? ` · ${found.noPhone} pedidos sin celular válido` : ''}${cut(found.found)}` : ''}
-        onUse={() => found && onList(found, `${plural(found.rows.length, 'cliente', 'clientes')} de tus pedidos${cut(found.found)}. Si alguien tiene varios pedidos, se usa el más reciente`, 'orders')}
+        note={found ? `${found.noPhone ? ` · ${plural(found.noPhone, 'pedido', 'pedidos')} sin celular válido` : ''}${cut(found.found)}` : ''}
+        onUse={() => found && onList(found, `${plural(found.rows.length, 'cliente', 'clientes')} · ${label}${products.length ? ` · ${products.join(', ')}` : ''}${cut(found.found)}. Si alguien tiene varios pedidos, se usa el más reciente`, 'orders')}
       />
     </div>
   );

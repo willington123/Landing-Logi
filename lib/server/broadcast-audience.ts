@@ -3,7 +3,7 @@ import { allRows, db } from '@/lib/server/db';
 import { getConversationTags, getTags } from '@/lib/server/crm-store';
 import { optedOut } from '@/lib/server/optout';
 import { normalizePhone } from '@/lib/phone';
-import { MAX_ROWS, cleanCell, type BroadcastRow } from '@/lib/broadcast';
+import { BOUGHT, MAX_ROWS, ORDER_GROUPS, cleanCell, type BroadcastRow } from '@/lib/broadcast';
 
 const DAY = 86_400_000;
 const PENDING = ['pending_call', 'retry_scheduled', 'calling'];
@@ -12,6 +12,8 @@ const group = (s: string) => (PENDING.includes(s) ? 'pending_call' : s);
 export const ORDER_COLUMNS = ['Producto', 'Total', 'Ciudad', 'Dirección', 'Pedido', 'Guía', 'Transportadora'];
 
 interface Row {
+  created_at: string;
+  source: string | null;
   status: string;
   phone: string | null;
   to: string | null;
@@ -31,58 +33,96 @@ export interface OrderFilters {
   statuses: string[];
   products: string[];
   city: string;
+  skipBought: boolean; // leave out orders that didn't go through when the customer bought afterwards
+  notBought: string; // leave out who ever bought this product
 }
 const plain = (v: string) => v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
 const phoneOf = (r: { to: string | null; phone: string | null }) => (r.to && /^\d{10,15}$/.test(r.to) ? r.to : normalizePhone(r.phone || ''));
 const dayStart = (d: string, plus = 0) => new Date(Date.parse(`${d}T00:00:00-05:00`) + plus * DAY).toISOString();
 
-// One customer per phone, with their newest order that matches. Statuses and products of the period come along, so the
-// filters only offer what exists.
+// A Shopify order with several products keeps them together ("A + B"): each one counts.
+const productsOf = (r: { product: string | null; source: string | null }) => (/^shopify/.test(r.source || '') ? (r.product || '').split(' + ') : [r.product || '']).map(cleanCell).filter(Boolean);
+
+// One customer per phone, with their newest order that matches. The groups, states and products of the period come
+// along with how many customers each has, given the other filters.
 export async function fromOrders(f: OrderFilters) {
   const d = await db();
-  const all = await allRows<Row>((a, b) =>
-    d
-      .from('orders')
-      .select(
-        'status, phone:data->>phone, to:data->whatsapp->>to, customer:data->>customerName, product:data->>productName, units:data->units, total:data->totalAmount, city:data->>city, address:data->>address, number:data->>orderNumber, guide:data->>trackingNumber, carrier:data->>carrier',
-      )
-      .gte('created_at', dayStart(f.from))
-      .lt('created_at', dayStart(f.to, 1))
-      .order('created_at', { ascending: false })
-      .order('id', { ascending: false })
-      .range(a, b),
-  );
-  const count = (of: (r: Row) => string) => {
-    const n = new Map<string, number>();
-    for (const r of all) if (of(r)) n.set(of(r), (n.get(of(r)) || 0) + 1);
-    return Array.from(n, ([id, count]) => ({ id, count })).sort((a, b) => b.count - a.count);
-  };
+  const [loaded, had] = await Promise.all([
+    // Up to today even if the period ends before: a later purchase matters.
+    allRows<Row>((a, b) =>
+      d
+        .from('orders')
+        .select(
+          'created_at, status, source:data->>source, phone:data->>phone, to:data->whatsapp->>to, customer:data->>customerName, product:data->>productName, units:data->units, total:data->totalAmount, city:data->>city, address:data->>address, number:data->>orderNumber, guide:data->>trackingNumber, carrier:data->>carrier',
+        )
+        .gte('created_at', dayStart(f.from))
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(a, b),
+    ),
+    f.notBought ? buyersOf(f.notBought) : Promise.resolve(new Set<string>()),
+  ]);
+  const end = Date.parse(dayStart(f.to, 1));
   const city = plain(f.city);
+  const lastBuy = new Map<string, number>();
+  const all = loaded.map((r) => ({ r, phone: phoneOf(r), at: Date.parse(r.created_at), status: group(r.status), products: productsOf(r) }));
+  for (const x of all) if (BOUGHT.includes(x.status) && x.at > (lastBuy.get(x.phone) || 0)) lastBuy.set(x.phone, x.at);
+  let noPhone = 0;
+  const pool = all.filter((x) => {
+    if (x.at >= end || (city && !plain(x.r.city || '').includes(city))) return false;
+    if (x.phone.length < 10 || x.phone.length > 15) return noPhone++, false;
+    if (had.has(x.phone)) return false;
+    return !(f.skipBought && !BOUGHT.includes(x.status) && (lastBuy.get(x.phone) || 0) > x.at);
+  });
+  const wanted = new Set(f.products.map(plain));
+  const byProduct = (x: (typeof pool)[number]) => !wanted.size || x.products.some((p) => wanted.has(plain(p)));
+  const byStatus = (x: (typeof pool)[number], list: string[]) => !list.length || list.includes(x.status);
+
+  // Customers, not orders: the same number the send would have.
+  const people = (list: typeof pool) => new Set(list.map((x) => x.phone)).size;
+  const ofProduct = pool.filter(byProduct);
+  const products = new Map<string, { name: string; phones: Set<string> }>();
+  for (const x of pool.filter((y) => byStatus(y, f.statuses)))
+    for (const p of x.products) {
+      const have = products.get(plain(p)) || { name: p, phones: new Set<string>() };
+      have.phones.add(x.phone);
+      products.set(plain(p), have);
+    }
+  // A chosen product stays in the list even if nobody is left with the other filters.
+  for (const p of f.products) if (!products.has(plain(p))) products.set(plain(p), { name: p, phones: new Set() });
+
   const seen = new Set<string>();
   const rows: BroadcastRow[] = [];
-  let noPhone = 0;
-  let orders = 0;
-  for (const r of all) {
-    if (f.statuses.length && !f.statuses.includes(group(r.status))) continue;
-    if (f.products.length && !f.products.includes(cleanCell(r.product))) continue;
-    if (city && !plain(r.city || '').includes(city)) continue;
-    orders++;
-    const phone = phoneOf(r);
-    if (phone.length < 10 || phone.length > 15) {
-      noPhone++;
-      continue;
-    }
+  for (const { r, phone, products: names } of ofProduct.filter((x) => byStatus(x, f.statuses))) {
     if (seen.has(phone)) continue;
     seen.add(phone);
     const units = Number(r.units) || 1;
     rows.push({
       phone,
       name: cleanCell(r.customer).slice(0, 80),
-      cols: [`${cleanCell(r.product)} (${units} ${units === 1 ? 'unidad' : 'unidades'})`, r.total ? `$${Math.round(r.total).toLocaleString('es-CO')}` : '', r.city, r.address, r.number, r.guide, r.carrier].map(cleanCell),
+      cols: [`${names.join(' + ')} (${units} ${units === 1 ? 'unidad' : 'unidades'})`, r.total ? `$${Math.round(r.total).toLocaleString('es-CO')}` : '', r.city, r.address, r.number, r.guide, r.carrier].map(cleanCell),
       status: 'pending',
     });
   }
-  return { columns: ORDER_COLUMNS, rows: rows.slice(0, MAX_ROWS), found: rows.length, orders, noPhone, statuses: count((r) => group(r.status)), products: count((r) => cleanCell(r.product)).slice(0, 100) };
+  return {
+    columns: ORDER_COLUMNS,
+    rows: rows.slice(0, MAX_ROWS),
+    found: rows.length,
+    noPhone,
+    groups: ORDER_GROUPS.map((g) => ({ id: g.id, count: people(ofProduct.filter((x) => byStatus(x, g.statuses))) })),
+    statuses: Array.from(new Set(all.map((x) => x.status))).map((id) => ({ id, count: people(ofProduct.filter((x) => x.status === id)) })).sort((a, b) => b.count - a.count),
+    products: Array.from(products.values(), (p) => ({ id: p.name, count: p.phones.size })).sort((a, b) => b.count - a.count).slice(0, 200),
+  };
+}
+
+// Everyone with a confirmed order of this product, whatever the date.
+async function buyersOf(product: string): Promise<Set<string>> {
+  const d = await db();
+  const rows = await allRows<{ phone: string | null; to: string | null; product: string | null; source: string | null }>((a, b) =>
+    d.from('orders').select('phone:data->>phone, to:data->whatsapp->>to, product:data->>productName, source:data->>source').in('status', BOUGHT).order('created_at', { ascending: false }).order('id').range(a, b),
+  );
+  const key = plain(product);
+  return new Set(rows.filter((r) => productsOf(r).some((p) => plain(p) === key)).map(phoneOf));
 }
 
 export interface ChatFilters {
