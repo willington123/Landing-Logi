@@ -3,7 +3,8 @@ import { notFound } from 'next/navigation';
 import { headers } from 'next/headers';
 import PublicLanding from '@/components/landings/PublicLanding';
 import LandingPrivacy, { type StoreContact } from '@/components/landings/LandingPrivacy';
-import { cloudEnabled, getPublicLandingWithOrg, getSettings } from '@/lib/server/db';
+import { cloudEnabled, getSettings } from '@/lib/server/db';
+import { cachedPublicLanding } from '@/lib/server/landing-public';
 import { publicPixels } from '@/lib/server/pixels';
 import { runWithOrg } from '@/lib/server/tenant';
 import type { LandingPageConfig } from '@/lib/types';
@@ -13,7 +14,7 @@ export const dynamic = 'force-dynamic';
 async function load(slug: string): Promise<{ landing: LandingPageConfig; orgId: string } | null> {
   if (!cloudEnabled()) return null;
   try {
-    const found = await getPublicLandingWithOrg(slug);
+    const found = await cachedPublicLanding(slug);
     // On a store's own domain, only that store's landings.
     const domainOrg = headers().get('x-kx-domain-org');
     if (found && domainOrg && found.orgId !== domainOrg) return null;

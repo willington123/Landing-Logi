@@ -8,7 +8,7 @@ import { access, assertCanAddLanding } from '@/lib/server/billing';
 import type { LandingPageConfig, OrderItem } from '@/lib/types';
 import { isConfirmedStatus } from '@/lib/order-filters';
 import { stockLog } from '@/lib/inventory';
-import type { VslStats } from '@/lib/vsl';
+import { forgetLanding, forgetVisits, landingVisits, withVisits } from '@/lib/server/landing-public';
 
 export { cloudEnabled };
 
@@ -195,7 +195,7 @@ export async function upsertLanding(input: LandingPageConfig) {
     }
   }
   // Visits are counted on the server; never let a save from the editor lower them.
-  const { data: existing } = await d.from('landings').select('data').eq('id', input.id).maybeSingle();
+  const { data: existing } = await d.from('landings').select('slug, data').eq('id', input.id).maybeSingle();
   const storedViews = (existing?.data as LandingPageConfig | undefined)?.viewsCount || 0;
   const stored = (existing?.data as LandingPageConfig | undefined)?.vslStats || {};
   const sent = uploaded.landing.vslStats || {};
@@ -205,6 +205,7 @@ export async function upsertLanding(input: LandingPageConfig) {
   if (!existing) await assertCanAddLanding(d.orgId);
   const { error } = existing ? await d.from('landings').update(row).eq('id', landing.id) : await d.from('landings').insert({ id: landing.id, ...row });
   if (error) throw new Error(/landings_slug_key|duplicate key/.test(error.message) ? 'Ese enlace de landing ya está en uso. Cambia el enlace (slug) por otro.' : error.message);
+  forgetLanding(landing.id, landing.slug, existing?.slug as string | undefined);
   return { landing, replaced };
 }
 
@@ -223,8 +224,8 @@ export async function listLandings(): Promise<LandingPageConfig[]> {
   if (error) throw new Error(error.message);
   const landings = (data || []).map((r) => r.data as LandingPageConfig);
   // Orders are counted from the orders table (the number stored in the landing JSON is never updated by the server).
-  const counts = await countOrdersByLanding(landings.map((l) => l.id));
-  return landings.map((l) => ({ ...l, ordersCount: counts[l.id] ?? l.ordersCount ?? 0 }));
+  const [counts, visits] = await Promise.all([countOrdersByLanding(landings.map((l) => l.id)), landingVisits().catch(() => ({}) as Awaited<ReturnType<typeof landingVisits>>)]);
+  return landings.map((l) => ({ ...withVisits(l, visits[l.id]), ordersCount: counts[l.id] ?? l.ordersCount ?? 0 }));
 }
 
 // Number of orders per landing (one small count query each, run in parallel).
@@ -262,35 +263,18 @@ export async function getPublicLanding(slugOrId: string): Promise<LandingPageCon
   return (await getPublicLandingWithOrg(slugOrId))?.landing || null;
 }
 
-// Counts a visit on a public landing (stored inside the landing JSON).
 // One landing of the current store (for the Conversions API after an order changes status).
 export async function getLandingById(id: string): Promise<LandingPageConfig | null> {
   const { data } = await (await db()).from('landings').select('data').eq('id', safeKey(id)).maybeSingle();
   return (data?.data as LandingPageConfig) || null;
 }
 
-export async function incrementLandingViews(slugOrId: string) {
-  const found = await getPublicLandingWithOrg(slugOrId);
-  if (!found) return;
-  const next = { ...found.landing, viewsCount: (found.landing.viewsCount || 0) + 1 };
-  const { error } = await rawDb().from('landings').update({ data: next }).eq('id', found.landing.id).eq('org_id', found.orgId);
-  if (error) throw new Error(error.message);
-}
-
-// Sales video stats (lib/vsl.ts): one more view, button shown or click.
-export async function incrementLandingVsl(slugOrId: string, field: keyof VslStats) {
-  const found = await getPublicLandingWithOrg(slugOrId);
-  if (!found?.landing.vsl?.enabled) return;
-  const stats = found.landing.vslStats || {};
-  const next = { ...found.landing, vslStats: { ...stats, [field]: (stats[field] || 0) + 1 } };
-  const { error } = await rawDb().from('landings').update({ data: next }).eq('id', found.landing.id).eq('org_id', found.orgId);
-  if (error) throw new Error(error.message);
-}
-
 export async function deleteLanding(id: string) {
-  const { data: gone, error } = await (await (await db())).from('landings').delete().eq('id', id).select('id');
+  const { data: gone, error } = await (await (await db())).from('landings').delete().eq('id', id).select('id, slug');
   if (error) throw new Error(error.message);
   if (!gone?.length) return; // not this account's landing: leave its images alone
+  forgetLanding(id, gone[0].slug as string);
+  await forgetVisits(id).catch(() => {});
   const { data: files } = await rawDb().storage.from(BUCKET).list(id, { limit: 1000 });
   if (files?.length) await rawDb().storage.from(BUCKET).remove(files.map((f) => `${id}/${f.name}`));
 }

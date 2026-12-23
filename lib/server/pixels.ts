@@ -1,4 +1,5 @@
 // The store's advertising pixels (page /pixeles), saved with its connections: tokens are encrypted and only used here.
+import { forgetLanding } from '@/lib/server/landing-public';
 import { randomBytes } from 'crypto';
 import { db, listLandingRefs } from '@/lib/server/db';
 import { capiConfig, seal, storedIntegrations, tiktokConfig, updateIntegrations } from '@/lib/server/integrations';
@@ -128,6 +129,7 @@ export async function removePixel(id: string): Promise<PublicPixel | null> {
     const { [field]: _old, ...rest } = row.data as Record<string, unknown>;
     const { error: e } = await d.from('landings').update({ data: rest }).eq('id', row.id);
     if (e) throw new Error(e.message);
+    forgetLanding(row.id as string, (rest as { slug?: string }).slug);
   }
   await updateIntegrations((s) => ({ ...s, pixels: (s.pixels || []).filter((p) => p.id !== id) }));
   return { platform: gone.platform, pixelId: gone.pixelId };
