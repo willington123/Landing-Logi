@@ -36,6 +36,7 @@ import { buildCombos, ICON_NAMES } from '@/lib/landing-ai';
 import { DROPS_STYLES, IMPACT_STYLES, heroAspect } from '@/lib/landing-styles';
 import { fmtSeconds, parseSeconds, parseVturb, type VslStats } from '@/lib/vsl';
 import { DEFAULT_THANK_YOU } from '@/lib/whatsapp-link';
+import { extraFor, extraTitle, MAX_EXTRA_UNITS, type ExtraOffer } from '@/lib/extra-offer';
 import { DEFAULT_COUNTDOWN } from '@/lib/offer-countdown';
 import { compressImage, fileToDataUrl, isGif, uploadGif } from '@/lib/image-utils';
 import { isCloud, pushLanding, swapStrings } from '@/lib/cloud';
@@ -379,6 +380,12 @@ export default function SalesLandingEditor({ initial }: { initial: LandingPageCo
     const valid = drafts.map((o) => ({ units: Number(o.units) || 0, price: Number(o.price) || 0, label: o.label, popular: o.popular, selected: o.selected })).filter((o) => o.units > 0 && o.price > 0);
     if (valid.length) applyOffers(valid, Number(unit) || 0);
   };
+
+  // "Oferta extra" of the order form.
+  const extra: ExtraOffer = config.extraOffer || { enabled: false, units: 1, price: 0 };
+  const setExtra = (patch: Partial<ExtraOffer>) => update({ extraOffer: { ...extra, ...patch } });
+  const extraHidden = config.combos.filter((c) => !extraFor(config, c));
+  const extraDear = extra.units > 0 && extra.price > 0 && config.combos.length > 0 && extra.price / extra.units >= config.combos[0].promoPrice / config.combos[0].units;
 
   // ----- AI image generation (uses the configured image provider) -----
   const generateImage = useCallback(
@@ -918,6 +925,36 @@ export default function SalesLandingEditor({ initial }: { initial: LandingPageCo
                   <p className="text-[11px] text-slate-500">
                     La oferta con menos unidades es la compra mínima y su precio aparece arriba. Si no marcas ninguna como &quot;Seleccionada al abrir&quot;, se selecciona la destacada.
                   </p>
+                </Group>
+                <Group title="Oferta extra en el formulario" defaultOpen>
+                  <label className="text-sm text-slate-700 flex items-start gap-2">
+                    <input type="checkbox" className="mt-1" checked={extra.enabled} onChange={(e) => setExtra({ enabled: e.target.checked })} />
+                    <span>
+                      Ofrecer más unidades antes de enviar el pedido
+                      <span className="block text-xs text-slate-500">Sale una casilla justo encima del botón. El cliente la marca si quiere y el total se actualiza.</span>
+                    </span>
+                  </label>
+                  {extra.enabled && (
+                    <>
+                      <div className="grid grid-cols-[110px_1fr] gap-2">
+                        <Field label="Unidades extra">
+                          <input className={inputCls} inputMode="numeric" value={String(extra.units || '')} onChange={(e) => setExtra({ units: Math.min(MAX_EXTRA_UNITS, Number(e.target.value.replace(/\D/g, '')) || 0) })} />
+                        </Field>
+                        <Field label={`Precio de esas unidades (${config.currency})`}>
+                          <input className={inputCls} inputMode="numeric" value={String(extra.price || '')} onChange={(e) => setExtra({ price: Number(e.target.value.replace(/\D/g, '').slice(0, 9)) || 0 })} />
+                        </Field>
+                      </div>
+                      <Text label="Texto (opcional)" value={extra.text || ''} onChange={(v) => setExtra({ text: v.slice(0, 80) })} placeholder={extraTitle({ units: extra.units || 1 })} />
+                      {(!extra.units || !extra.price) && <p className="text-[11px] text-amber-700 bg-amber-50 rounded-lg px-2.5 py-2">Escribe las unidades y el precio: hasta entonces la casilla no sale.</p>}
+                      {extra.units > 0 && extra.price > 0 && extraHidden.length > 0 && (
+                        <p className="text-[11px] text-amber-700 bg-amber-50 rounded-lg px-2.5 py-2">
+                          {extraHidden.length === config.combos.length ? 'La casilla no sale con ninguna oferta' : `La casilla no sale con ${extraHidden.map((c) => `«${c.name}»`).join(', ')}`}: otra de tus ofertas ya da esas unidades por lo mismo o menos. Baja el precio extra si quieres que salga.
+                        </p>
+                      )}
+                      {extraDear && <p className="text-[11px] text-amber-700 bg-amber-50 rounded-lg px-2.5 py-2">Cada unidad extra cuesta lo mismo o más que en tu oferta más pequeña: el cliente no verá ningún ahorro.</p>}
+                      <p className="text-[11px] text-slate-500">En Analíticas ves cuántos clientes la aceptan. El pedido llega con las unidades y el total ya sumados.</p>
+                    </>
+                  )}
                 </Group>
                 <Group title="Contador de oferta" defaultOpen>
                   <label className="text-sm text-slate-700 flex items-center gap-2">

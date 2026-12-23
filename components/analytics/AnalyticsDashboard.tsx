@@ -127,6 +127,21 @@ export default function AnalyticsDashboard() {
     return Array.from(m.values()).sort((a, b) => b.revenue - a.revenue);
   }, [filtered]);
 
+  // "Oferta extra" of the landing forms: how many saw it and took it.
+  const extras = useMemo(() => {
+    const m = new Map<string, { name: string; seen: number; taken: number; amount: number }>();
+    filtered.forEach((o) => {
+      if (!o.extraOffer) return;
+      const row = m.get(o.landingPageId) || { name: landings.find((l) => l.id === o.landingPageId)?.productName || o.productName, seen: 0, taken: 0, amount: 0 };
+      row.seen += 1;
+      if (o.extraOffer.taken) {
+        row.taken += 1;
+        if (!isVoidStatus(o.status)) row.amount += o.extraOffer.price;
+      }
+      m.set(o.landingPageId, row);
+    });
+    return Array.from(m, ([id, r]) => ({ id, ...r })).sort((a, b) => b.amount - a.amount || b.seen - a.seen);
+  }, [filtered, landings]);
 
   const stats = [
     { label: 'Pedidos', value: filtered.length.toLocaleString('es-CO'), hint: 'en el periodo', Icon: ShoppingBag },
@@ -270,6 +285,23 @@ export default function AnalyticsDashboard() {
         )}
         <p className="px-5 py-3 text-[11px] text-slate-400 border-t border-slate-100">Las visitas se cuentan una vez por persona y sesión. La conversión usa los pedidos del periodo elegido.</p>
       </section>
+
+      {extras.length > 0 && (
+        <section className={`${card} p-5`}>
+          <h3 className="text-[15px] font-semibold text-slate-900">Oferta extra</h3>
+          <p className="text-xs text-slate-500 mt-0.5">Pedidos que marcaron la casilla del formulario, y lo que sumó (sin cancelados).</p>
+          <ul className="mt-3 divide-y divide-slate-100 text-sm">
+            {extras.map((x) => (
+              <li key={x.id} className="py-2.5 flex flex-wrap justify-between gap-x-4 gap-y-0.5">
+                <span className="font-medium text-slate-900 min-w-0 break-words">{x.name}</span>
+                <span className="text-slate-600 tabular-nums">
+                  La aceptaron {x.taken} de {x.seen} ({pct(x.taken, x.seen)}) · <b className="text-slate-900">+{money(x.amount)}</b>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className={card}>
         <div className="px-5 pt-5 pb-3">

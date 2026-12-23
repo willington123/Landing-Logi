@@ -12,6 +12,7 @@ import { sendOrderConfirmation } from '@/lib/server/wa-actions';
 import { getWaSettings } from '@/lib/server/wa-store';
 import { onNewOrder } from '@/lib/server/voice-actions';
 import type { LandingPageConfig, OrderItem } from '@/lib/types';
+import { extraFor, withExtra } from '@/lib/extra-offer';
 import { serverOrderErrors } from '@/lib/order-form';
 
 export const dynamic = 'force-dynamic';
@@ -38,6 +39,9 @@ async function placeOrder(req: NextRequest, b: any, landing: LandingPageConfig) 
 
     const units = Number(b.units) || 0;
     const combo = landing.combos.find((c) => c.units === units) || landing.combos[0];
+    // "Oferta extra": only at the price the customer saw (the store may have changed it meanwhile).
+    const extra = combo ? extraFor(landing, combo) : null;
+    const extraTaken = Boolean(extra && Number(b.extraPrice) === extra.price);
     const name = clean(b.customerName, 120);
     const phone = clean(b.phone, 40);
     const city = clean(b.city, 80);
@@ -53,9 +57,7 @@ async function placeOrder(req: NextRequest, b: any, landing: LandingPageConfig) 
       orderNumber: `LP-${Math.floor(10000 + Math.random() * 90000)}`,
       landingPageId: landing.id,
       productName: landing.productName,
-      comboName: combo.name,
-      units: combo.units,
-      totalAmount: combo.promoPrice,
+      ...withExtra(combo, extra, extraTaken),
       customerName: name,
       phone,
       department: clean(b.department, 80),

@@ -236,6 +236,7 @@ export interface LandingPageConfig {
   whatsappRedirect?: boolean;
   // Thank-you screen when the customer is not sent to WhatsApp. {nombre} {pedido} {total} {telefono} are filled in.
   thankYou?: { title?: string; text?: string; whatsappButton?: boolean };
+  extraOffer?: import('./extra-offer').ExtraOffer; // "Oferta extra" in the order form
   themeStyle: 'impact-vibrant' | 'dark-luxe' | 'dropship-fast' | 'clean-white' | 'tech-neon';
   primaryColor: string;
   accentColor: string;
@@ -271,6 +272,7 @@ export interface OrderItem {
   comboName: string;
   units: number;
   totalAmount: number;
+  extraOffer?: { units: number; price: number; taken: boolean }; // the form offered these extra units (already in units and totalAmount when taken)
   customerName: string;
   phone: string;
   email?: string;
