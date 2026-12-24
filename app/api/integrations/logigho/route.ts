@@ -5,8 +5,14 @@ import { currentOrgId, currentRole } from '@/lib/server/tenant';
 import { fail, failFrom, ok } from '@/lib/server/http';
 import { publicBaseUrl } from '@/lib/server/vapi';
 import { SECRET_RE } from '@/lib/server/logigho';
+import { forgetSync, getSync } from '@/lib/server/logigho-api';
 
 export const dynamic = 'force-dynamic';
+
+const syncView = async () => {
+  const { approvedAt, last, error } = await getSync();
+  return { auto: Boolean(approvedAt), last: last || null, error: error || null };
+};
 
 const handle = (e: any) => (e instanceof Forbidden ? fail(e.message, 403) : failFrom(e));
 
@@ -22,6 +28,7 @@ export async function GET(req: NextRequest) {
       hasSecret: Boolean(s?.secret),
       url: `${publicBaseUrl(req.nextUrl.origin)}/api/logigho/webhook/${orgId}`,
       log: s?.log || [],
+      api: s?.api ? { stores: s.api.stores || [], at: s.api.at, ...(await syncView()) } : null,
     });
   } catch (e) {
     return handle(e);
@@ -52,6 +59,7 @@ export async function DELETE() {
       const { logigho: _drop, ...rest } = st;
       return rest;
     });
+    await forgetSync();
     return ok({});
   } catch (e) {
     return handle(e);

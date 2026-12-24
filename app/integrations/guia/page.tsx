@@ -376,7 +376,7 @@ const SECTIONS: Section[] = [
     id: 'logigho',
     title: 'LogiGho: estados de las guías',
     short: 'LogiGho',
-    what: 'LogiGho le avisa a Konnexa cada cambio de la guía: creada, admitida, en tránsito, novedad, entregada o devuelta. Konnexa guarda la guía, mueve el pedido y le escribe al cliente. No crea guías: solo recibe sus estados.',
+    what: 'LogiGho le avisa a Konnexa cada cambio de la guía: creada, admitida, en tránsito, novedad, entregada o devuelta. Konnexa guarda la guía, mueve el pedido y le escribe al cliente. No crea guías: solo recibe sus estados. Si algún aviso se perdió, «Actualizar con LogiGho» pone al día todos los pedidos juntos.',
     time: '10 minutos',
     flow: [
       { icon: Truck, label: 'La guía cambia' },
@@ -392,10 +392,13 @@ const SECTIONS: Section[] = [
       { text: <>Toca <b>Enviar prueba</b>: debe decir «¡Llegó!». Luego toca <b>Terminar</b>.</>, ui: { kind: 'tap', app: 'logigho', label: 'Enviar prueba' } },
       { text: <>LogiGho muestra <b>una sola vez</b> una clave que empieza por <b>whsec_</b>. Cópiala, pégala en la tarjeta de Konnexa y toca <b>Guardar clave</b>.</>, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'Clave whsec_…', value: 'whsec_xxxxxxxx', secret: true }], button: 'Guardar clave' } },
       { text: <>En <b>Automatizaciones → Mis flujos</b> abre las ideas <b>Guía generada</b>, <b>Tu pedido sale hoy a entrega</b> y <b>Novedad en el envío</b>, elige la plantilla de cada una y guárdalas. Dicen «Pregona», pero también funcionan con LogiGho.</>, ui: { kind: 'toggle', app: 'konnexa', items: ['Guía generada', 'Pedido en reparto', 'Novedad en el envío'] } },
+      { text: <>Opcional, para corregir pedidos atrasados: en <b>Logi Connect</b> crea una aplicación con el permiso de <b>consultar</b> y descarga su archivo de llaves. En la tarjeta de Konnexa, en <b>Ponerse al día con LogiGho</b>, elige ese archivo y toca <b>Guardar y probar</b>.</>, ui: { kind: 'tap', app: 'konnexa', label: 'Elegir archivo de llaves' } },
+      { text: <>Toca <b>Actualizar con LogiGho</b>, revisa qué cambiaría y toca <b>Aplicar</b>. No le escribe a los clientes. Desde ahí, Konnexa lo revisa sola cada 12 horas.</>, ui: { kind: 'tap', app: 'konnexa', label: 'Actualizar con LogiGho' } },
     ],
     check: ['En la tarjeta, «Últimos avisos recibidos» muestra cada aviso y qué pedido cambió.', 'El pedido recibe su número de guía y pasa solo a Enviado (con guía, aún en tu bodega), Admitido (la transportadora ya lo recibió), Entregado o Devuelto.'],
     problems: [
       ['Un pedido sigue «En tu bodega» y ya lo entregaste', 'LogiGho puede tardar unas 4 horas en avisar que la transportadora lo admitió. Si pasa más tiempo, pregunta por el paquete o márcalo Admitido a mano.'],
+      ['Muchos pedidos siguen en «Enviado» y ya se entregaron', 'Usa «Actualizar con LogiGho» en la tarjeta: los corrige todos juntos, sin escribirles a los clientes.'],
       ['Llegan los avisos pero no cambia nada', 'Falta guardar la clave whsec_. Sin ella, Konnexa recibe los avisos pero no toca los pedidos.'],
       ['«No encontré el pedido en Konnexa»', 'Activa «Incluir datos del destinatario» en el aviso de LogiGho y revisa que el celular del pedido sea el mismo de la guía.'],
       ['Perdí la clave whsec_', 'LogiGho no la vuelve a mostrar. Genera una nueva en ese aviso (o crea otro aviso) y pégala en Konnexa.'],

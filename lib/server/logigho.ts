@@ -19,6 +19,7 @@ export interface LogiGhoStored {
   log?: { at: string; result: string }[];
   done?: string[]; // last webhook-id values applied (LogiGho may send a notice twice). Not the ones without an order: «Reenviar» in LogiGho tries them again
   connectedAt: string;
+  api?: { id: string; secret: string; key: string; stores?: string[]; at: string }; // sealed keys of the API (lib/server/logigho-api.ts)
 }
 
 export const SECRET_RE = /^whsec_[A-Za-z0-9+/=_-]{16,200}$/;
