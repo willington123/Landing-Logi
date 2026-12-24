@@ -20,6 +20,7 @@ export interface WaConfig {
   confirmTemplate: string | null;
   templateLang: string;
   displayPhone: string | null;
+  coexist: boolean; // the same number is also in the WhatsApp Business app of the store's phone
 }
 
 export interface VapiConfig {
@@ -41,6 +42,7 @@ export interface StoredIntegrations {
     verifyToken: string;
     confirmTemplate?: string | null;
     templateLang?: string | null;
+    coexist?: boolean; // also used in the WhatsApp Business app (lib/server/wa-coexist.ts)
     connectedAt: string;
   };
   vapi?: { apiKey: string; phoneNumberId: string; webhookSecret: string; connectedAt: string };
@@ -134,6 +136,7 @@ export async function waConfig(orgId?: string | null): Promise<WaConfig | null> 
       confirmTemplate: s.confirmTemplate || null,
       templateLang: s.templateLang || 'es',
       displayPhone: s.displayPhone || null,
+      coexist: Boolean(s.coexist),
     };
   }
   if (usesEnv(org) && env('WHATSAPP_TOKEN') && env('WHATSAPP_PHONE_NUMBER_ID')) {
@@ -148,6 +151,7 @@ export async function waConfig(orgId?: string | null): Promise<WaConfig | null> 
       confirmTemplate: env('WHATSAPP_CONFIRM_TEMPLATE') || null,
       templateLang: env('WHATSAPP_TEMPLATE_LANG') || 'es',
       displayPhone: null,
+      coexist: false,
     };
   }
   return null;

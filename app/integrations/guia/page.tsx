@@ -103,6 +103,7 @@ const SECTIONS: Section[] = [
   {
     id: 'whatsapp',
     go: card('whatsapp', 'WhatsApp'),
+    rev: 2,
     title: 'WhatsApp (API oficial de Meta)',
     short: 'WhatsApp',
     what: 'Konnexa envía los mensajes de confirmación, las plantillas y los chats desde tu número de WhatsApp, y recibe las respuestas en Mensajes.',
@@ -113,14 +114,15 @@ const SECTIONS: Section[] = [
       { icon: Zap, label: 'Konnexa' },
     ],
     need: [
-      'Un número de teléfono que NO esté abierto en la app de WhatsApp (ni normal ni Business). Si lo está, primero borra esa cuenta en el celular.',
+      'El número del negocio en WhatsApp Business, con el celular a la mano (lo sigues usando ahí). O un número que no esté abierto en ningún WhatsApp, solo para Konnexa.',
       'Un portafolio de Meta (Business Manager) con tu usuario de Facebook como administrador.',
       'Una tarjeta para pagar las conversaciones (Meta cobra por cada conversación que inicias con plantilla).',
     ],
     steps: [
-      { text: <>En Konnexa entra a <b>Integraciones → WhatsApp</b> y toca <b>Conectar con Facebook</b>.</>, ui: { kind: 'tap', app: 'konnexa', label: 'Conectar con Facebook', fb: true } },
+      { text: <>En Konnexa entra a <b>Integraciones → WhatsApp</b> y elige qué número vas a conectar.</>, ui: { kind: 'choice', app: 'konnexa', options: ['El número que ya uso en WhatsApp Business', 'Un número solo para Konnexa'], pick: 0 } },
+      { text: <>Toca <b>Conectar con Facebook</b>.</>, ui: { kind: 'tap', app: 'konnexa', label: 'Conectar con Facebook', fb: true } },
       { text: <>Se abre una ventana de Facebook. Elige tu <b>portafolio</b>, crea o elige tu <b>cuenta de WhatsApp</b> y escribe el <b>número</b>.</>, ui: { kind: 'path', app: 'meta', items: ['Portafolio', 'Cuenta de WhatsApp', 'Número', 'Continuar'] } },
-      { text: <>Meta te manda un <b>código por SMS o llamada</b> a ese número. Escríbelo en la ventana.</>, ui: { kind: 'code', app: 'phone' } },
+      { text: <><b>Si ya lo usas en WhatsApp Business:</b> sigue lo que dice la ventana y escanea el <b>QR</b> con esa app; acepta compartir los chats si los quieres en Konnexa. <b>Si es un número solo para Konnexa:</b> Meta te manda un <b>código por SMS o llamada</b>; escríbelo en la ventana.</>, ui: { kind: 'code', app: 'phone' } },
       { text: <>Cierra la ventana. Konnexa queda conectado y el webhook (para recibir mensajes) se configura solo.</>, ui: { kind: 'status', app: 'konnexa', text: 'WhatsApp conectado' } },
       { text: <>Agrega el método de pago en el <b>Administrador de WhatsApp</b> → Configuración de pagos.</>, link: { label: 'Abrir Administrador de WhatsApp', href: 'https://business.facebook.com/wa/manage/home/' }, ui: { kind: 'path', app: 'whatsapp', items: ['Configuración de pagos', 'Agregar método de pago', 'Tarjeta'] } },
       { text: <>¿Tienes otra tienda en el mismo portafolio? En esa tienda usa <b>«Usar un número del mismo portafolio que otra de tus tiendas»</b>: no hay que repetir nada.</>, ui: { kind: 'tap', app: 'konnexa', label: 'Usar un número del mismo portafolio' } },
@@ -146,7 +148,7 @@ const SECTIONS: Section[] = [
       'En «Avisos de Meta (webhook)» dice «El webhook funciona», con la hora del último aviso.',
     ],
     problems: [
-      ['«El número ya está registrado»', 'Ese número sigue abierto en la app de WhatsApp. Bórralo de la app (Ajustes → Cuenta → Eliminar cuenta) y vuelve a intentar.'],
+      ['«El número ya está registrado»', 'Ese número está abierto en un celular. Si es WhatsApp Business, elige «El número que ya uso en WhatsApp Business» y escanea el QR: no tienes que borrar nada. Si es WhatsApp normal, pásalo primero a WhatsApp Business.'],
       ['Envío bien pero no recibo respuestas', 'Falta el webhook o el campo messages, o la app de Meta sigue en modo desarrollo. Revisa los pasos 6 a 8 de la conexión a mano.'],
       ['«Token inválido» días después', 'Usaste el token temporal de 24 horas. Genera uno de usuario del sistema con caducidad Nunca.'],
       ['Las plantillas no salen', 'Falta el método de pago en el Administrador de WhatsApp, o la plantilla aún no está aprobada.'],

@@ -3,7 +3,8 @@
 // Integrations: each store connects its own WhatsApp, Vapi, Meta Conversions API and Claude keys.
 import React, { useEffect, useState } from 'react';
 import { fetchAccount } from '@/lib/account-client';
-import { AlertCircle, Check, CheckCircle2, Copy, ExternalLink, Loader2, Plug, Unplug } from 'lucide-react';
+import { AlertCircle, Check, CheckCircle2, Copy, ExternalLink, Loader2, Plug, Smartphone, Unplug } from 'lucide-react';
+import { canRetrySync, whyDisconnected, type CoexistState } from '@/lib/wa-coexist';
 
 export interface IntegrationsInfo {
   canManage: boolean;
@@ -21,6 +22,7 @@ export interface IntegrationsInfo {
     appSecretSet?: boolean;
     webhookUrl: string;
     verifyToken?: string | null;
+    coexist?: CoexistState | null; // the number is also in the WhatsApp Business app
   };
   vapi: { connected: boolean; source?: 'env' | 'store'; phoneNumberId?: string; apiKey?: string | null };
   capi: { connected: boolean; source?: 'env' | 'store'; token?: string | null; testCode?: string | null };
@@ -99,14 +101,14 @@ function SourceBadge({ source, left }: { source?: 'env' | 'store' | 'plan'; left
   );
 }
 
-function Disconnect({ kind, onDone, label = 'Desconectar' }: { kind: string; onDone: () => void; label?: string }) {
+function Disconnect({ kind, onDone, label = 'Desconectar', note = '' }: { kind: string; onDone: () => void; label?: string; note?: string }) {
   const [busy, setBusy] = useState(false);
   return (
     <button
       type="button"
       disabled={busy}
       onClick={async () => {
-        if (!window.confirm('¿Desconectar? La tienda dejará de usar esta conexión.')) return;
+        if (!window.confirm('¿Desconectar? La tienda dejará de usar esta conexión.' + note)) return;
         setBusy(true);
         try {
           await call(`/api/integrations/${kind}`, 'DELETE');
@@ -151,12 +153,15 @@ function loadFacebookSdk(appId: string, version: string): Promise<any> {
 }
 
 function EmbeddedSignup({ info, onDone }: { info: IntegrationsInfo['embedded']; onDone: () => void }) {
+  // phone = the number stays in the WhatsApp Business app too (the store scans a QR); new = a number only for Konnexa.
+  const [kind, setKind] = useState<'phone' | 'new'>('phone');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const start = async () => {
+    const onPhone = kind === 'phone';
     setBusy(true);
     setError(null);
-    let session: { phoneNumberId?: string; wabaId?: string } = {};
+    let session: { phoneNumberId?: string; wabaId?: string; coexist?: boolean } = {};
     let fbError: string | null = null;
     const onMessage = (ev: MessageEvent) => {
       if (!/facebook\.com$/.test(new URL(ev.origin).hostname)) return;
@@ -164,7 +169,8 @@ function EmbeddedSignup({ info, onDone }: { info: IntegrationsInfo['embedded']; 
         const data = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
         if (data?.type !== 'WA_EMBEDDED_SIGNUP') return;
         const d = data.data || {};
-        if (d.waba_id || d.phone_number_id) session = { phoneNumberId: d.phone_number_id || session.phoneNumberId, wabaId: d.waba_id || session.wabaId };
+        if (d.waba_id || d.phone_number_id) session = { ...session, phoneNumberId: d.phone_number_id || session.phoneNumberId, wabaId: d.waba_id || session.wabaId };
+        if (data.event === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING') session = { ...session, coexist: true };
         if (data.event === 'ERROR' && d.error_message) fbError = `Facebook: ${d.error_message}`;
       } catch {
         // other messages from Facebook
@@ -178,12 +184,12 @@ function EmbeddedSignup({ info, onDone }: { info: IntegrationsInfo['embedded']; 
           config_id: info.configId,
           response_type: 'code',
           override_default_response_type: true,
-          extras: { setup: {}, sessionInfoVersion: '3' },
+          extras: { setup: {}, ...(onPhone ? { featureType: 'whatsapp_business_app_onboarding' } : {}), sessionInfoVersion: '3' },
         }),
       );
       if (!code) throw new Error(fbError || 'Se canceló la conexión con Facebook.');
       // The session message (account and number) can arrive a bit after the login callback.
-      for (let i = 0; i < 20 && !session.phoneNumberId; i++) await new Promise((r) => setTimeout(r, 250));
+      for (let i = 0; i < 20 && !session.phoneNumberId && !session.coexist; i++) await new Promise((r) => setTimeout(r, 250));
       // Without it, the server finds the account and number from what was shared in the popup.
       await call('/api/integrations/whatsapp/embedded', 'POST', { code, ...session });
       onDone();
@@ -195,17 +201,105 @@ function EmbeddedSignup({ info, onDone }: { info: IntegrationsInfo['embedded']; 
     }
   };
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-2.5">
+      <div className="grid sm:grid-cols-2 gap-2" role="radiogroup" aria-label="Qué número vas a conectar">
+        {(
+          [
+            ['phone', 'El número que ya uso en WhatsApp Business', 'Escaneas un QR. Lo sigues usando en el celular y también en Konnexa.'],
+            ['new', 'Un número solo para Konnexa', 'Que no esté abierto en WhatsApp en ningún celular. Se atiende todo desde el panel.'],
+          ] as const
+        ).map(([id, title, text]) => (
+          <button
+            key={id}
+            type="button"
+            role="radio"
+            aria-checked={kind === id}
+            disabled={busy}
+            onClick={() => setKind(id)}
+            className={`text-left rounded-xl border bg-white p-3 transition ${kind === id ? 'border-[#1877F2] ring-2 ring-[#1877F2]/15' : 'border-slate-200 hover:border-slate-300'}`}
+          >
+            <span className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-900">
+              {id === 'phone' ? <Smartphone className="w-4 h-4 text-slate-500 shrink-0" /> : <Plug className="w-4 h-4 text-slate-500 shrink-0" />} {title}
+            </span>
+            <span className="block mt-1 text-[11px] text-slate-500 leading-relaxed">{text}</span>
+          </button>
+        ))}
+      </div>
+      {kind === 'phone' && (
+        <ul className="rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-2.5 text-[11px] text-slate-700 space-y-1 list-disc pl-6">
+          <li>
+            Tiene que ser <strong>WhatsApp Business</strong> (no el normal), actualizado, y con el celular a la mano.
+          </li>
+          <li>
+            Úsalo solo si el número es del negocio: tu equipo verá en Mensajes los chats con cada persona y, si el asistente está prendido, le responde a quien escriba.
+          </li>
+          <li>Los grupos siguen solo en el celular. Las listas de difusión y los mensajes temporales se apagan.</li>
+          <li>WhatsApp Web se cierra en tus computadores: lo vuelves a vincular después.</li>
+          <li>Abre WhatsApp Business en el celular al menos una vez por semana. Si pasa unos 14 días sin abrirse, Meta corta la conexión.</li>
+        </ul>
+      )}
       <button type="button" onClick={start} disabled={busy} className="h-10 px-4 rounded-lg bg-[#1877F2] hover:bg-[#166fe0] text-white text-[13px] font-semibold inline-flex items-center gap-2 disabled:opacity-60">
         {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <span className="font-black text-base leading-none">f</span>} Conectar con Facebook
       </button>
-      <p className="text-[11px] text-slate-500">Eliges tu portafolio y tu número de WhatsApp en una ventana de Facebook. Sin copiar claves.</p>
+      <p className="text-[11px] text-slate-500">{kind === 'phone' ? 'En la ventana de Facebook escribes tu número y escaneas el QR con WhatsApp Business. Si aceptas compartir tus chats, llegan los de los últimos 6 meses.' : 'Eliges tu portafolio y tu número de WhatsApp en una ventana de Facebook. Sin copiar claves.'}
+      </p>
       {error && <p className="text-xs text-red-600">{error}</p>}
     </div>
   );
 }
 
 // ---------- WhatsApp ----------
+
+// The number is also in the phone's WhatsApp Business app: how the earlier chats are coming, or why it was cut.
+function OnPhone({ s, canManage, onChanged }: { s: CoexistState; canManage: boolean; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const retry = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await call('/api/integrations/whatsapp/embedded', 'PUT');
+      onChanged();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (s.disconnected)
+    return (
+      <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-[12px] text-red-800">
+        <p className="font-semibold flex items-center gap-1.5">
+          <AlertCircle className="w-4 h-4 shrink-0" /> WhatsApp se desconectó: {whyDisconnected(s.disconnected.reason)}.
+        </p>
+        <p className="mt-0.5">Los mensajes ya no llegan aquí ni se pueden enviar. En el celular todo sigue igual. Toca «Desconectar» y vuelve a conectarlo con el QR.</p>
+      </div>
+    );
+  const chats = s.declined
+    ? 'No compartiste los chats anteriores: aquí empiezan desde hoy.'
+    : s.history?.ok === false
+      ? 'No se pudieron pedir los chats anteriores.'
+      : (s.progress || 0) >= 100
+        ? 'Los chats anteriores ya están en Mensajes.'
+        : !s.progress && s.since && Date.now() - Date.parse(s.since) > 2 * 86400_000
+          ? 'Meta no envió chats anteriores: aquí empiezan desde que conectaste el número.'
+        : `Trayendo los chats anteriores${s.progress ? `: ${s.progress} %` : ''}. Puede tardar varias horas; deja WhatsApp Business abierto en el celular.`;
+  return (
+    <div className="rounded-lg border border-emerald-100 bg-white px-3 py-2.5 text-[12px] text-slate-600 space-y-1">
+      <p className="font-semibold text-slate-900 flex items-center gap-1.5">
+        <Smartphone className="w-4 h-4 text-emerald-600" /> También funciona en tu celular
+      </p>
+      <p>{chats}</p>
+      <p>Lo que escribas en el celular aparece en Mensajes como «Celular». Abre WhatsApp Business al menos una vez por semana para que Meta no corte la conexión.</p>
+      {canManage && canRetrySync(s) && (
+        <button type="button" onClick={retry} disabled={busy} className="font-semibold text-brand-navy hover:underline inline-flex items-center gap-1 hit">
+          {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Volver a pedir los chats
+        </button>
+      )}
+      {error && <p className="text-red-600">{error}</p>}
+    </div>
+  );
+}
 
 export function WhatsAppConnection({ info, onChanged }: { info: IntegrationsInfo; onChanged: () => void }) {
   const wa = info.whatsapp;
@@ -231,14 +325,16 @@ export function WhatsAppConnection({ info, onChanged }: { info: IntegrationsInfo
   };
 
   if (wa.connected) {
+    const cut = Boolean(wa.coexist?.disconnected);
     return (
-      <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-3">
+      <div className={`rounded-xl border p-4 space-y-3 ${cut ? 'border-red-200 bg-white' : 'border-emerald-200 bg-emerald-50/40'}`}>
         <div className="flex items-center gap-2 flex-wrap">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-          <p className="text-[13px] font-semibold text-slate-900">{wa.displayPhone ? `Conectado: ${wa.displayPhone}` : 'WhatsApp conectado'}</p>
+          {cut ? <Unplug className="w-4 h-4 text-red-600" /> : <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
+          <p className="text-[13px] font-semibold text-slate-900">{wa.displayPhone ? `${cut ? 'Sin conexión' : 'Conectado'}: ${wa.displayPhone}` : cut ? 'WhatsApp sin conexión' : 'WhatsApp conectado'}</p>
           <SourceBadge source={wa.source} />
           {wa.mode === 'embedded' && <span className="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-blue-50 text-blue-700">Con Facebook</span>}
         </div>
+        {wa.coexist && <OnPhone s={wa.coexist} canManage={info.canManage} onChanged={onChanged} />}
         <div className="grid sm:grid-cols-2 gap-2 text-[11px] text-slate-600">
           <p>
             ID del número: <span className="font-mono">{wa.phoneNumberId}</span>
@@ -262,7 +358,7 @@ export function WhatsAppConnection({ info, onChanged }: { info: IntegrationsInfo
             {wa.verifyToken && <CopyField label="Token de verificación" value={wa.verifyToken} />}
           </div>
         )}
-        {info.canManage && wa.source === 'store' && <Disconnect kind="whatsapp" onDone={onChanged} />}
+        {info.canManage && wa.source === 'store' && <Disconnect kind="whatsapp" onDone={onChanged} note={wa.coexist ? ' En el celular sigue funcionando. Para cortarla del todo, en WhatsApp Business ve a Ajustes → Cuenta → Plataforma de empresa → Desconectar cuenta.' : ''} />}
         {info.canManage && wa.source === 'env' && (
           <p className="text-[11px] text-slate-500">
             Esta tienda usa el número configurado en Vercel. Si conectas otro aquí, se usa el nuevo.{' '}

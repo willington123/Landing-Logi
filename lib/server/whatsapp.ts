@@ -462,7 +462,40 @@ export function detectIntent(payload: string, text: string, isButton: boolean): 
   return { intent: null };
 }
 
-const iso = (ts?: string) => (ts && /^\d+$/.test(ts) ? new Date(Number(ts) * 1000).toISOString() : new Date().toISOString());
+// What a message says, for the chat: its text, the button tapped or "[image] caption".
+export function messageText(m: any): { text: string; payload: string; isButton: boolean } {
+  let text = '';
+  let payload = '';
+  let isButton = false;
+  switch (m.type) {
+    case 'text':
+      text = m.text?.body || '';
+      break;
+    case 'button': // quick reply on a template
+      text = m.button?.text || '';
+      payload = m.button?.payload || '';
+      isButton = true;
+      break;
+    case 'interactive': {
+      const r = m.interactive?.button_reply || m.interactive?.list_reply;
+      text = r?.title || '';
+      payload = r?.id || '';
+      isButton = true;
+      break;
+    }
+    case 'reaction':
+      text = m.reaction?.emoji ? `Reaccionó ${m.reaction.emoji}` : '';
+      break;
+    case 'location': // shared location: readable for the team, the assistant and the order
+      text = locationText(m.location) || '[location]';
+      break;
+    default:
+      text = m[m.type]?.caption ? `[${m.type}] ${m[m.type].caption}` : `[${m.type}]`;
+  }
+  return { text, payload, isButton };
+}
+
+export const isoTime = (ts?: string) => (ts && /^\d+$/.test(ts) ? new Date(Number(ts) * 1000).toISOString() : new Date().toISOString());
 
 export function parseWebhook(body: any): { messages: InboundMessage[]; statuses: StatusUpdate[] } {
   const messages: InboundMessage[] = [];
@@ -479,34 +512,8 @@ export function parseWebhook(body: any): { messages: InboundMessage[]; statuses:
 
       for (const m of v.messages || []) {
         if (!m?.id || !m?.from) continue;
-        let text = '';
-        let payload = '';
-        let isButton = false;
-        switch (m.type) {
-          case 'text':
-            text = m.text?.body || '';
-            break;
-          case 'button': // quick reply on a template
-            text = m.button?.text || '';
-            payload = m.button?.payload || '';
-            isButton = true;
-            break;
-          case 'interactive': {
-            const r = m.interactive?.button_reply || m.interactive?.list_reply;
-            text = r?.title || '';
-            payload = r?.id || '';
-            isButton = true;
-            break;
-          }
-          case 'reaction':
-            text = m.reaction?.emoji ? `Reaccionó ${m.reaction.emoji}` : '';
-            break;
-          case 'location': // shared location: readable for the team, the assistant and the order
-            text = locationText(m.location) || '[location]';
-            break;
-          default:
-            text = m[m.type]?.caption ? `[${m.type}] ${m[m.type].caption}` : `[${m.type}]`;
-        }
+        if (m.type === 'edit' || m.type === 'revoke') continue; // changes of an earlier message: lib/server/wa-coexist.ts
+        const { text, payload, isButton } = messageText(m);
         const { intent, orderId, orderNumber } = detectIntent(payload, text, isButton);
         const ap = /^appt_(confirm|cancel):([\w-]{1,80})$/.exec(payload || '');
         const cp = /^cart_(confirm|cancel):([\w-]{1,80})$/.exec(payload || '');
@@ -514,7 +521,7 @@ export function parseWebhook(body: any): { messages: InboundMessage[]; statuses:
           waMessageId: m.id,
           from: String(m.from).replace(/\D/g, ''),
           profileName: names[m.from],
-          timestamp: iso(m.timestamp),
+          timestamp: isoTime(m.timestamp),
           type: m.type,
           text,
           intent,
@@ -523,7 +530,7 @@ export function parseWebhook(body: any): { messages: InboundMessage[]; statuses:
           ...(ap ? { appt: { action: ap[1] as 'confirm' | 'cancel', id: ap[2] } } : {}),
           ...(cp ? { cart: { action: cp[1] as 'confirm' | 'cancel', token: cp[2] } } : {}),
           phoneNumberId,
-          ad: adFromReferral(m.referral, iso(m.timestamp)) || undefined,
+          ad: adFromReferral(m.referral, isoTime(m.timestamp)) || undefined,
           raw: m,
         });
       }
@@ -534,7 +541,7 @@ export function parseWebhook(body: any): { messages: InboundMessage[]; statuses:
           waMessageId: s.id,
           recipient: String(s.recipient_id || '').replace(/\D/g, ''),
           status: s.status,
-          timestamp: iso(s.timestamp),
+          timestamp: isoTime(s.timestamp),
           error: s.errors?.[0] ? explainWaError([s.errors[0].title || s.errors[0].message, s.errors[0].error_data?.details].filter(Boolean).join(': '), Number(s.errors[0].code) || null) : undefined,
           phoneNumberId,
         });

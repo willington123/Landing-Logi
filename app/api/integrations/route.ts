@@ -4,6 +4,7 @@ import { oauthAvailable } from '@/lib/server/meta-ads';
 import { currentOrgId, currentRole } from '@/lib/server/tenant';
 import { decrypt, mask } from '@/lib/server/secrets';
 import { getWebhookHealth } from '@/lib/server/wa-store';
+import { coexistState } from '@/lib/server/wa-coexist';
 import { publicBaseUrl } from '@/lib/server/vapi';
 import { failFrom, ok } from '@/lib/server/http';
 
@@ -55,6 +56,7 @@ export async function GET(req: NextRequest) {
             webhookUrl: `${base}/api/whatsapp/webhook`,
             verifyToken: manual && manager ? wa.verifyToken : null,
             health,
+            coexist: wa.coexist ? await coexistState().catch(() => ({})) : null,
           }
         : { connected: false, webhookUrl: `${base}/api/whatsapp/webhook` },
       vapi: vapi
