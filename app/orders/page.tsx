@@ -12,6 +12,7 @@ import HokoOrderStatus from '@/components/orders/HokoOrderStatus';
 import PregonaOrderStatus from '@/components/orders/PregonaOrderStatus';
 import OrderEditor from '@/components/orders/OrderEditor';
 import ShippingBox, { ShipBadges } from '@/components/orders/ShippingBox';
+import ChatPeek, { type ChatPeekHandle } from '@/components/orders/ChatPeek';
 import OrderDate from '@/components/orders/OrderDate';
 import RiskBox, { RiskBadge } from '@/components/orders/RiskBox';
 import { orderRisks, riskKey } from '@/lib/risk';
@@ -177,6 +178,12 @@ export default function OrdersPage() {
     linked.current = null;
     setSelectedOrder(null);
   };
+  const peek = useRef<ChatPeekHandle>(null);
+  const peekOn = (o: OrderItem) => ({
+    onMouseMove: (e: React.MouseEvent<HTMLElement>) => peek.current?.props(o).onMouseMove?.(e),
+    onMouseLeave: (e: React.MouseEvent<HTMLElement>) => peek.current?.props(o).onMouseLeave?.(e),
+    onMouseDown: (e: React.MouseEvent<HTMLElement>) => peek.current?.props(o).onMouseDown?.(e),
+  });
   const [bulkMsg, setBulkMsg] = useState<string | null>(null);
   const [dropiBulk, setDropiBulk] = useState(false);
   const [phoneFilters, setPhoneFilters] = useState(false); // on a phone the filters open with a button
@@ -536,7 +543,7 @@ export default function OrdersPage() {
 
           <OrderFilterBar all={orders} base={baseOrders} filters={filters} onChange={changeFilters} landingNames={landingNames} hideStatus={view === 'board'} phoneOpen={phoneFilters} riskCount={risks.size} />
 
-          {view === 'board' && <OrdersBoard orders={filters.ship ? baseOrders.filter((o) => matchesShip(o, filters.ship)) : baseOrders} risks={risks} landingNames={landingNames} onOpen={setSelectedOrder} onChanged={() => (refreshData(), loadExtra())} currentStoreId={currentStore?.id} />}
+          {view === 'board' && <OrdersBoard orders={filters.ship ? baseOrders.filter((o) => matchesShip(o, filters.ship)) : baseOrders} risks={risks} landingNames={landingNames} onOpen={setSelectedOrder} hover={peekOn} onChanged={() => (refreshData(), loadExtra())} currentStoreId={currentStore?.id} />}
 
           {view === 'list' && bulkMsg && (
             <p className="flex items-center justify-between gap-3 rounded-xl bg-emerald-50 border border-emerald-100 px-4 py-2 text-[13px] text-emerald-800">
@@ -664,6 +671,7 @@ export default function OrdersPage() {
                     <tr
                       key={`${order._org || ""}|${order.id}`}
                       onClick={() => setSelectedOrder(order)}
+                      {...peekOn(order)}
                       className={`transition cursor-pointer ${checked.has(order.id) ? 'bg-slate-50' : 'hover:bg-slate-50/70'}`}
                     >
                       <td className="py-3.5 pl-5 pr-1" onClick={(e) => e.stopPropagation()}>
@@ -731,6 +739,7 @@ export default function OrdersPage() {
       {/* Order Detail Modal */}
       {newOrder && <NewOrderModal onClose={() => setNewOrder(false)} onCreated={() => pullFromCloud()} />}
       {dropiBulk && <DropiBulkModal orders={localOrders} risks={risks} onClose={() => setDropiBulk(false)} onDone={() => pullFromCloud()} />}
+      <ChatPeek ref={peek} />
       {selectedOrder && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in">
           <div className="bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl max-w-lg w-full p-5 sm:p-6 space-y-4 ring-1 ring-inset ring-slate-600/15 max-h-[92vh] overflow-y-auto pb-[max(1.25rem,env(safe-area-inset-bottom))]">
