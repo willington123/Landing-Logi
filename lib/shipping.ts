@@ -36,8 +36,8 @@ export function shipStageOf(estado: string, novelty?: string | null): ShipStage 
   // Still with the store: the carrier hasn't taken it yet.
   if (/ (pendiente (de |por )?(recog|recolec|admi)|(por|sin|no) (recog|recolec|admiti)|(recogida|recoleccion) (programad|solicitad|pendiente)|solicitud de reco|en preparacion|alistamiento)/.test(t)) return 'guide';
   if (/ (reparto|en distribucion|en ruta|para entrega|sale a entrega|zona de entrega)/.test(t)) return 'delivery';
-  if (/ (transito|en camino|despachad|enviad|recogid|recolectad|admitid|admision|en bodega|centro de acopio|viajando|origen|destino)/.test(t)) return 'transit';
-  if (/ (guia|generad|creada)/.test(t)) return 'guide';
+  if (/ (transito|en camino|despachad|enviad|recogid|recolectad|admitid|admision|en bodega|ingres[a-z]* a (la )?bodega|centro (de )?acopio|reclam[a-z]* en oficina|viajando|origen|destino)/.test(t)) return 'transit';
+  if (/ (guia|generad|cread[ao])/.test(t)) return 'guide';
   return null;
 }
 
