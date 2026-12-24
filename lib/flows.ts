@@ -122,6 +122,42 @@ export const VARIABLES: { token: string; label: string }[] = [
   { token: '{profesional}', label: 'Profesional' },
 ];
 
+// What goes in {{n}} when the words just before it leave no doubt ("la transportadora {{1}}", "Número de guía: {{2}}",
+// "Hola {{1}}"); null when they do.
+export function sureToken(body: string, n: number): string | null {
+  const parts = body.split(`{{${n}}}`);
+  if (parts.length < 2) return null;
+  // Only this variable's own words: not past the one before it.
+  const before = plain(parts[0].split('}}').pop() || '').slice(-40);
+  const ends = (re: string) => new RegExp(`(^|[^a-z])(${re})[^a-z0-9]*$`).test(before);
+  if (ends('hola|buen[oa]s? (dias|tardes|noches)|buenas')) return '{nombre}';
+  if (ends('(link|enlace)( de (la |tu )?(guia|rastreo))?')) return '{link_guia}';
+  if (ends('transportadora( es)?')) return '{transportadora}';
+  if (ends('(guia|rastreo)( es| no| n| numero)?')) return '{guia}';
+  if (ends('(pedido|orden)( no| n| numero)')) return '{pedido}';
+  if (ends('direccion')) return '{direccion}';
+  if (ends('producto')) return '{producto}';
+  if (ends('total|total a pagar|valor a pagar')) return '{total}';
+  if (ends('ciudad')) return '{ciudad}';
+  if (ends('novedad')) return '{novedad}';
+  return null;
+}
+const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+// The variables of a template just chosen: what its words say, else what was there if no other place took it.
+export function varsFor(body: string, count: number, prev: string[]): string[] {
+  const sure = Array.from({ length: count }, (_, k) => sureToken(body, k + 1));
+  return sure.map((s, k) => s || (prev[k] && !sure.includes(prev[k]) ? prev[k] : ''));
+}
+
+// Before sending: a name, carrier or guide that was put in another one's place ("la transportadora Julieth").
+const MIXED = ['{nombre}', '{transportadora}', '{guia}'];
+export const fixMixedVars = (body: string, vars: string[]): string[] =>
+  vars.map((v, k) => {
+    const s = sureToken(body, k + 1);
+    return s && MIXED.includes(s) && MIXED.includes(v.trim()) ? s : v;
+  });
+
 export const WAIT_OPTIONS: { minutes: number; label: string }[] = [
   { minutes: 0, label: 'De inmediato' },
   { minutes: 30, label: '30 minutos' },

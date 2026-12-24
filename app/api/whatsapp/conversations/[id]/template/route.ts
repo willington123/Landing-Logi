@@ -39,8 +39,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     const o = c.order;
     const name = String(o?.customerName || c.name || '').trim().split(/\s+/)[0] || '';
     // Same guesses as mass sends: "Hola {{1}}" = name, "de {{n}}" = product, "por {{n}}" = total, "en {{n}}" = city.
-    const columns = ['Producto', 'Total', 'Ciudad', 'Dirección'];
-    const cells = [o?.comboName || o?.productName || '', o?.totalAmount ? formatMoney(o.totalAmount) : '', o?.city || '', o?.address || ''];
+    const columns = ['Producto', 'Total', 'Ciudad', 'Dirección', 'Transportadora', 'Guía', 'Pedido'];
+    const cells = [o?.comboName || o?.productName || '', o?.totalAmount ? formatMoney(o.totalAmount) : '', o?.city || '', o?.address || '', o?.carrier || '', o?.trackingNumber || '', o?.orderNumber || ''];
     const list = await templateOptions();
     const templates = list.map((t) => {
       const ok = usable(t);
