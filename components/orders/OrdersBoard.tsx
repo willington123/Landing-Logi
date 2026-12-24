@@ -2,6 +2,7 @@
 
 // Pedidos as a board: one column per stage, cards you drag from one to the next (on phones, "Mover a…").
 // Moving a card changes the order's status like everywhere else (flows, Meta sales, reports follow).
+import OrderDate from '@/components/orders/OrderDate';
 import { OriginBadge } from '@/components/orders/OriginBadge';
 import { ShipPlaceBadge } from '@/components/orders/ShipPlace';
 import { RiskBadge } from '@/components/orders/RiskBox';
@@ -191,6 +192,7 @@ export default function OrdersBoard({
                         <p className="text-[13px] font-semibold text-slate-900 truncate">{o.customerName || 'Sin nombre'}</p>
                         {busy === o.id ? <Loader2 className="w-4 h-4 animate-spin text-slate-400 shrink-0" /> : <span className="text-[11px] text-slate-400 shrink-0 font-mono">{o.orderNumber}</span>}
                       </div>
+                      <OrderDate iso={o.createdAt} className="block text-[11px] text-slate-500" />
                       {o.source && ['shopify', 'shopify_cart', 'whatsapp_bot'].includes(o.source) && (
                         <span className="inline-block mt-1 mr-1">
                           <OriginBadge order={o} />

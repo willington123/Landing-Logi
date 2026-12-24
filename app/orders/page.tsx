@@ -12,6 +12,7 @@ import HokoOrderStatus from '@/components/orders/HokoOrderStatus';
 import PregonaOrderStatus from '@/components/orders/PregonaOrderStatus';
 import OrderEditor from '@/components/orders/OrderEditor';
 import ShippingBox, { ShipBadges } from '@/components/orders/ShippingBox';
+import OrderDate from '@/components/orders/OrderDate';
 import RiskBox, { RiskBadge } from '@/components/orders/RiskBox';
 import { orderRisks, riskKey } from '@/lib/risk';
 import NoveltyBox from '@/components/orders/NoveltyBox';
@@ -608,6 +609,7 @@ export default function OrdersPage() {
                     <p className="text-xs text-slate-500 truncate">
                       {order.city} · {order.comboName}
                     </p>
+                    <OrderDate iso={order.createdAt} className="block text-xs text-slate-600" />
                     <p className="text-[11px] font-mono text-slate-400 flex items-center gap-1.5">
                       {order.orderNumber} <OriginBadge order={order} /> {storeTag(order)} <ShipBadges order={order} /> <RiskBadge risk={risks.get(riskKey(order))} />
                     </p>
@@ -675,6 +677,7 @@ export default function OrdersPage() {
                       </td>
                       <td className="py-3.5 px-3 font-mono text-[13px] text-slate-500 whitespace-nowrap">
                         {order.orderNumber}
+                        <OrderDate iso={order.createdAt} className="block font-sans text-xs text-slate-600" />
                         <div className="mt-1 flex gap-1 font-sans">
                           <OriginBadge order={order} />
                           {storeTag(order)}
@@ -738,7 +741,7 @@ export default function OrdersPage() {
                 </span>
                 <p className="text-xs text-slate-400">
                   {selectedOrder._store ? <span className={`mr-1.5 px-1.5 py-0.5 rounded font-medium ${storeColor(selectedOrder._org || currentStore?.id || '')}`}>{selectedOrder._store}</span> : null}
-                  {ORIGIN_DETAIL[orderOrigin(selectedOrder)]}
+                  {ORIGIN_DETAIL[orderOrigin(selectedOrder)]} · <OrderDate iso={selectedOrder.createdAt} className="text-slate-600" />
                 </p>
               </div>
               <button
