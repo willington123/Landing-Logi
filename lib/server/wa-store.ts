@@ -69,7 +69,7 @@ export function mediaFromPayload(payload: any): WaMedia | null {
 
 export const PENDING_STATUSES: OrderStatus[] = ['pending_call', 'retry_scheduled', 'needs_review', 'unanswered'];
 
-const preview = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 160);
+export const preview = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 160);
 
 export async function getConversation(id: string): Promise<WaConversation | null> {
   const { data, error } = await (await db()).from('wa_conversations').select('*').eq('id', id).maybeSingle();

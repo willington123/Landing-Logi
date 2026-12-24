@@ -5,6 +5,7 @@ import { noteWebhook } from '@/lib/server/wa-store';
 import { isStoreVerifyToken, orgForWhatsAppNumber, waSecretsForNumber } from '@/lib/server/integrations';
 import { integrationsOrg, runWithOrg } from '@/lib/server/tenant';
 import { byNumber, processForOrg } from '@/lib/server/wa-webhook';
+import { processCoexist } from '@/lib/server/wa-coexist';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60; // the AI assistant answers right after the reply to Meta
@@ -63,6 +64,8 @@ export async function POST(req: NextRequest) {
     accepted++;
     await processForOrg(org, group.messages, group.statuses);
   }
+  // Numbers also used on the phone: what was written there, earlier chats, contacts, disconnections.
+  if (platformSigned) await processCoexist(body);
   if (!platformSigned && !accepted) {
     // Meta always signs; a signed notice that matches no app secret means a secret is wrong (shown in Integrations).
     if (signature) await runWithOrg(integrationsOrg(), () => noteWebhook({ lastInvalidAt: new Date().toISOString() }));

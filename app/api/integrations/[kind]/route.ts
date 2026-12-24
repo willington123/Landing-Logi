@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { seal, updateIntegrations, waConfig } from '@/lib/server/integrations';
 import { phoneNumberInfo } from '@/lib/server/whatsapp';
+import { forgetCoexist } from '@/lib/server/wa-coexist';
 import { randomToken } from '@/lib/server/secrets';
 import { Forbidden, assertNumberFree, checkAnthropic, checkVapi, graphGet, graphPost, requireManager } from '@/lib/server/integrations-api';
 import { fail, failFrom, ok } from '@/lib/server/http';
@@ -120,6 +121,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { kind: st
       delete next[kind];
       return next;
     });
+    if (kind === 'whatsapp') await forgetCoexist().catch(() => {});
     return ok();
   } catch (e) {
     return handleError(e);
