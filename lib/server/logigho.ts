@@ -56,12 +56,13 @@ const EVENT_STAGE: Record<string, ShipStage | null> = {
 };
 
 // When the type doesn't say it: the carrier's words, then LogiGho's category. INICIAL = the carrier hasn't moved it, so
-// something like "En bodega" there is the store's, unless the words say it was admitted or picked up.
+// something like "En bodega" there is the store's, unless the words say it was admitted, picked up, in transit or
+// entered the carrier's warehouse ("Ingreso a bodega", "Centro acopio").
 const CATEGORY_STAGE: Record<string, ShipStage> = { INICIAL: 'guide', EN_TRANSITO: 'transit', NOVEDAD: 'novelty', ENTREGADO: 'delivered', DEVOLUCION: 'returned' };
 function stageByCategory(categoria: string, texto: string, novedad: string): ShipStage | null {
   const said = shipStageOf(texto, novedad);
   const cat = categoria.toUpperCase();
-  if (cat === 'INICIAL' && said === 'transit' && !/admitid|admisi[oó]n|recogid|recolectad/i.test(texto)) return 'guide';
+  if (cat === 'INICIAL' && said === 'transit' && !/tr[aá]nsito|en camino|admitid|admisi[oó]n|recogid|recolectad|ingres\w* a (la )?bodega|acopio/i.test(texto)) return 'guide';
   return said || CATEGORY_STAGE[cat] || null;
 }
 
