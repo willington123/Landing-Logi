@@ -2,6 +2,7 @@
 import { ORIGIN_LABEL, orderOrigin } from '@/lib/order-filters';
 import { orderStatusName } from '@/lib/order-status';
 import type { OrderItem } from '@/lib/types';
+import { shipPlace } from '@/lib/ship-place';
 import { downloadXlsx, type Cell, type SheetColumn } from '@/lib/xlsx';
 
 const PAYMENT_LABEL: Record<string, string> = {
@@ -37,6 +38,7 @@ const COLUMNS: (SheetColumn & { value: (o: OrderItem & { whatsapp?: { ok?: boole
   { header: 'Confirmado el', width: 17, value: (o) => dateTime(o.confirmedAt) },
   { header: 'Transportadora', width: 16, value: (o) => o.carrier || '' },
   { header: 'Guía', width: 18, value: (o) => o.trackingNumber || '' },
+  { header: 'Dónde va', width: 24, value: (o) => shipPlace(o)?.label || '' },
   { header: 'WhatsApp', width: 11, value: (o) => (o.whatsapp ? (o.whatsapp.ok ? 'Enviado' : 'Falló') : '') },
   { header: 'Origen', width: 16, value: (o) => ORIGIN_LABEL[orderOrigin(o)] },
   { header: 'UTM source', width: 14, value: (o) => o.utmSource },

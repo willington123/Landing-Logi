@@ -6,7 +6,7 @@ import { randomBytes } from 'crypto';
 import { db } from '@/lib/server/db';
 import { confirmationRate } from '@/lib/order-filters';
 import { statusLabel } from '@/lib/flows';
-import { shipStageLabel } from '@/lib/shipping';
+import { shipPlace } from '@/lib/ship-place';
 import type { OrderItem } from '@/lib/types';
 
 export const newMcpKey = () => `kx_${randomBytes(24).toString('base64url')}`;
@@ -140,7 +140,7 @@ function summary(list: OrderItem[]) {
   // Where the shipped ones are, as the carrier tells it.
   const envio = new Map<string, number>();
   for (const o of list.filter((x) => x.status === 'shipped' || x.status === 'admitted')) {
-    const st = o.shipStatus?.stage ? shipStageLabel(o.shipStatus.stage) : o.trackingNumber ? 'Con guía' : 'Sin datos de la transportadora';
+    const st = shipPlace(o)?.label || 'Sin avisos';
     envio.set(st, (envio.get(st) || 0) + 1);
   }
   return {
@@ -165,6 +165,7 @@ function row(o: OrderItem, full = false) {
     guia: o.trackingNumber || null,
     transportadora: o.carrier || null,
     envio: o.shipStatus?.text || null,
+    donde_va: shipPlace(o)?.label || null,
   };
   if (!full) return base;
   return {

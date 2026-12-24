@@ -3,6 +3,7 @@
 // Pedidos as a board: one column per stage, cards you drag from one to the next (on phones, "Mover a…").
 // Moving a card changes the order's status like everywhere else (flows, Meta sales, reports follow).
 import { OriginBadge } from '@/components/orders/OriginBadge';
+import { ShipPlaceBadge } from '@/components/orders/ShipPlace';
 import { RiskBadge } from '@/components/orders/RiskBox';
 import { riskKey, type Risk } from '@/lib/risk';
 import React, { useMemo, useState } from 'react';
@@ -47,7 +48,7 @@ export function stageAge(o: OrderItem, now = Date.now()): { days: number; since:
   let alert: string | null = null;
   if (['pending_call', 'retry_scheduled', 'needs_review', 'unanswered'].includes(o.status) && days >= 1) alert = `${days} d sin confirmar`;
   if (o.status === 'confirmed_by_voice' && days >= 2) alert = `${days} d sin despachar`;
-  if (waitsInWarehouse(o)) alert = days >= 1 ? `${days} d en bodega` : null;
+  if (waitsInWarehouse(o)) alert = days >= 1 ? `${days} d en tu bodega` : null;
   else if ((o.status === 'shipped' || o.status === 'admitted') && days >= 6) alert = `${days} d en camino`;
   return { days, since: since || null, alert };
 }
@@ -212,6 +213,7 @@ export default function OrdersBoard({
                           {o.city || '—'}
                         </span>
                       </div>
+                      <ShipPlaceBadge order={o} className="mt-1" />
                       {(o.status === 'shipped' || o.status === 'admitted') && (o.carrier || o.trackingNumber) && (
                         <p className="text-[11px] text-sky-700 mt-1 truncate inline-flex items-center gap-1">
                           <Truck className="w-3 h-3 shrink-0" />

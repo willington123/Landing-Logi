@@ -54,7 +54,8 @@ import { OPEN_LINK_EVENT } from '@/lib/global-search';
 import PhoneOrdersBar from '@/components/orders/PhoneOrdersBar';
 import OrdersBoard from '@/components/orders/OrdersBoard';
 import { BulkStatus, OrderStatusActions } from '@/components/orders/OrderStatusActions';
-import { EMPTY_FILTERS, activeFilterCount, cleanSavedFilters, dateBounds, inTab, matchesBase, orderOrigin, type Origin, type OrderFilters } from '@/lib/order-filters';
+import { EMPTY_FILTERS, activeFilterCount, cleanSavedFilters, dateBounds, inTab, matchesBase, matchesShip, orderOrigin, type Origin, type OrderFilters } from '@/lib/order-filters';
+import { ShipPlaceBadge, ShipTrack } from '@/components/orders/ShipPlace';
 import { OriginBadge } from '@/components/orders/OriginBadge';
 
 const ORIGIN_DETAIL: Record<Origin, string> = {
@@ -307,7 +308,7 @@ export default function OrdersPage() {
   // Orders that may come back, judged with the store's whole history.
   const risks = useMemo(() => orderRisks(orders), [orders]);
   const baseOrders = orders.filter((o) => matchesBase(o, filters, searchQuery, bounds) && (!filters.risk || risks.has(riskKey(o))));
-  const filteredOrders = baseOrders.filter((o) => inTab(o, filters.status));
+  const filteredOrders = baseOrders.filter((o) => inTab(o, filters.status) && matchesShip(o, filters.ship));
   // The list shows them in parts (thousands of rows would freeze the page). "Select all" takes only the rows shown.
   const [shown, setShown] = useState(LIST_PAGE);
   useEffect(() => setShown(LIST_PAGE), [filters, searchQuery]);
@@ -534,7 +535,7 @@ export default function OrdersPage() {
 
           <OrderFilterBar all={orders} base={baseOrders} filters={filters} onChange={changeFilters} landingNames={landingNames} hideStatus={view === 'board'} phoneOpen={phoneFilters} riskCount={risks.size} />
 
-          {view === 'board' && <OrdersBoard orders={baseOrders} risks={risks} landingNames={landingNames} onOpen={setSelectedOrder} onChanged={() => (refreshData(), loadExtra())} currentStoreId={currentStore?.id} />}
+          {view === 'board' && <OrdersBoard orders={filters.ship ? baseOrders.filter((o) => matchesShip(o, filters.ship)) : baseOrders} risks={risks} landingNames={landingNames} onOpen={setSelectedOrder} onChanged={() => (refreshData(), loadExtra())} currentStoreId={currentStore?.id} />}
 
           {view === 'list' && bulkMsg && (
             <p className="flex items-center justify-between gap-3 rounded-xl bg-emerald-50 border border-emerald-100 px-4 py-2 text-[13px] text-emerald-800">
@@ -613,6 +614,7 @@ export default function OrdersPage() {
                     <div className="mt-2 flex items-center justify-between gap-2">
                       <div className="flex flex-col items-start">
                         {getStatusBadge(order.status)}
+                        <ShipPlaceBadge order={order} className="mt-1" />
                         <WaFallbackBadge order={order} now={now} />
                       </div>
                       {CALLABLE.includes(order.status) && (
@@ -697,6 +699,7 @@ export default function OrdersPage() {
                       <td className="py-3.5 px-3">
                         <div className="flex flex-col items-start">
                           {getStatusBadge(order.status)}
+                          <ShipPlaceBadge order={order} className="mt-1" />
                           <WaFallbackBadge order={order} now={now} />
                         </div>
                       </td>
@@ -799,6 +802,7 @@ export default function OrdersPage() {
               <DropiOrderStatus order={selectedOrder} onSent={reloadAll} />
               <HokoOrderStatus order={selectedOrder} onSent={reloadAll} />
               <PregonaOrderStatus order={selectedOrder} onSent={reloadAll} />
+              <ShipTrack order={selectedOrder} />
               <ShippingBox order={selectedOrder} onChanged={reloadAll} />
               <NoveltyBox order={selectedOrder} onChanged={reloadAll} />
 

@@ -2,8 +2,6 @@
 
 // In the order detail: "Ya está en Dropi" (marked by hand) and the tracking number. After typing the number, the
 // store sees the WhatsApp message for the customer, can edit it, and only sends it after confirming.
-import { closedUnknown, waitsInWarehouse } from '@/lib/shipping';
-import { openNovelty } from '@/lib/novelty';
 import React, { useEffect, useRef, useState } from 'react';
 import { compressImage, fileToDataUrl } from '@/lib/image-utils';
 import { orderOrgHeaders } from '@/lib/inbox-stores';
@@ -350,32 +348,16 @@ function Warn({ children }: { children: React.ReactNode }) {
   );
 }
 
-// Small marks in the orders list: already in Dropi / has a tracking number.
+// Small marks in the orders list: already in Dropi / has a tracking number (where the package is: ShipPlace.tsx).
 export function ShipBadges({ order }: { order: OrderItem }) {
   const dropi = Boolean(order.inDropi || order.dropi?.orderId);
-  const novelty = openNovelty(order);
-  if (!dropi && !order.trackingNumber && !novelty && !waitsInWarehouse(order) && !closedUnknown(order)) return null;
+  if (!dropi && !order.trackingNumber) return null;
   return (
     <>
       {dropi && <span title="Ya está en Dropi" className="text-[10px] font-semibold font-sans px-1.5 py-0.5 rounded bg-orange-50 text-orange-700">Dropi</span>}
       {order.trackingNumber && (
         <span title={`Guía ${order.trackingNumber}${order.carrier ? ` · ${order.carrier}` : ''}`} className="text-[10px] font-semibold font-sans px-1.5 py-0.5 rounded bg-sky-50 text-sky-700">
           Guía
-        </span>
-      )}
-      {waitsInWarehouse(order) && (
-        <span title="Ya tiene guía, pero la transportadora todavía no lo ha recibido" className="text-[10px] font-semibold font-sans px-1.5 py-0.5 rounded bg-amber-100 text-amber-900">
-          En bodega
-        </span>
-      )}
-      {closedUnknown(order) && (
-        <span title="La transportadora archivó la guía, pero no dijo cómo terminó: revisa si se entregó o se devolvió y cambia el estado" className="text-[10px] font-semibold font-sans px-1.5 py-0.5 rounded bg-amber-100 text-amber-900">
-          Archivada: revisar
-        </span>
-      )}
-      {novelty && (
-        <span title={`Novedad: ${novelty.text}`} className="text-[10px] font-semibold font-sans px-1.5 py-0.5 rounded bg-amber-50 text-amber-800">
-          Novedad
         </span>
       )}
     </>

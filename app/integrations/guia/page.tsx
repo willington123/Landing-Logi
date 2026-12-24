@@ -395,7 +395,7 @@ const SECTIONS: Section[] = [
     ],
     check: ['En la tarjeta, «Últimos avisos recibidos» muestra cada aviso y qué pedido cambió.', 'El pedido recibe su número de guía y pasa solo a Enviado (con guía, aún en tu bodega), Admitido (la transportadora ya lo recibió), Entregado o Devuelto.'],
     problems: [
-      ['Un pedido sigue «En bodega» y ya lo entregaste', 'LogiGho puede tardar unas 4 horas en avisar que la transportadora lo admitió. Si pasa más tiempo, pregunta por el paquete o márcalo Admitido a mano.'],
+      ['Un pedido sigue «En tu bodega» y ya lo entregaste', 'LogiGho puede tardar unas 4 horas en avisar que la transportadora lo admitió. Si pasa más tiempo, pregunta por el paquete o márcalo Admitido a mano.'],
       ['Llegan los avisos pero no cambia nada', 'Falta guardar la clave whsec_. Sin ella, Konnexa recibe los avisos pero no toca los pedidos.'],
       ['«No encontré el pedido en Konnexa»', 'Activa «Incluir datos del destinatario» en el aviso de LogiGho y revisa que el celular del pedido sea el mismo de la guía.'],
       ['Perdí la clave whsec_', 'LogiGho no la vuelve a mostrar. Genera una nueva en ese aviso (o crea otro aviso) y pégala en Konnexa.'],

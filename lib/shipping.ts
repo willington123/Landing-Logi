@@ -17,7 +17,7 @@ export const waitsInWarehouse = (o: { status: OrderStatus; shipStatus?: { stage:
   o.status === 'shipped' && (o.shipStatus?.stage === 'guide' || (!o.shipStatus && o.hoko?.guideState === 5));
 export const isShipStage = (s: unknown): s is ShipStage => SHIP_STAGES.some((x) => x.id === s);
 
-const plain = (s: string) =>
+export const plainWords = (s: string) =>
   ` ${String(s || '')
     .toLowerCase()
     .normalize('NFD')
@@ -28,7 +28,7 @@ const plain = (s: string) =>
 // The carrier's words → a stage. A novelty text wins over "in transit" (the package is stuck), not over
 // "delivered" or "returned"; unknown words → null.
 export function shipStageOf(estado: string, novelty?: string | null): ShipStage | null {
-  const t = plain(estado);
+  const t = plainWords(estado);
   if (/ (devuel|devolucion|retorn|regres)/.test(t)) return 'returned';
   if (/ (no entregad|sin entregar|novedad)/.test(t)) return 'novelty';
   if (/ entregad/.test(t)) return 'delivered';
@@ -36,14 +36,14 @@ export function shipStageOf(estado: string, novelty?: string | null): ShipStage 
   // Still with the store: the carrier hasn't taken it yet.
   if (/ (pendiente (de |por )?(recog|recolec|admi)|(por|sin|no) (recog|recolec|admiti)|(recogida|recoleccion) (programad|solicitad|pendiente)|solicitud de reco|en preparacion|alistamiento)/.test(t)) return 'guide';
   if (/ (reparto|en distribucion|en ruta|para entrega|sale a entrega|zona de entrega)/.test(t)) return 'delivery';
-  if (/ (transito|en camino|despachad|enviad|recogid|recolectad|admitid|admision|en bodega|ingres[a-z]* a (la )?bodega|centro (de )?acopio|reclam[a-z]* en oficina|viajando|origen|destino)/.test(t)) return 'transit';
+  if (/ (transito|en camino|despachad|enviad|recogid|recolectad|admitid|admision|en bodega|ingres[a-z]* a (la )?bodega|centro (de )?acopio|reclam[a-z]* en oficina|reexpedi|viajando|origen|destino)/.test(t)) return 'transit';
   if (/ (guia|generad|cread[ao])/.test(t)) return 'guide';
   return null;
 }
 
 // "Archivada", "Digitalizada" (Interrapidísimo): the carrier closed the guide's papers. It comes after "Entregada", but
 // also after a return, and says nothing by itself.
-export const isClosedText = (estado?: string | null) => / (archivad|digitalizad)[ao] /.test(plain(estado || ''));
+export const isClosedText = (estado?: string | null) => / (archivad|digitalizad)[ao] /.test(plainWords(estado || ''));
 
 // How a closed guide ended, by the last thing known before: returned → returned; a novelty → unknown (null, the team
 // decides); on its way → delivered. With nothing known before → null.
