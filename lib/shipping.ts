@@ -25,11 +25,21 @@ export const plainWords = (s: string) =>
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()} `;
 
+// After a novelty, it's on its way again: "SOLUCIONADA EN MALLA EN IBAGUE" (Envía), "Reenvio".
+export const againMoving = (estado: string) => {
+  const t = plainWords(estado);
+  return / (solucionad[ao]|reenvi[oa]|reenviad[ao]) /.test(t) && !/ (no|sin|por) (ser )?(solucionad|reenvi)/.test(t);
+};
+
+// LogiGho's own word for a guide whose money was already paid to the store: it was delivered (confirmed by the owner).
+export const isPaidGuide = (estado: string) => / pagad[ao] $/.test(plainWords(estado)) && !/ (no|sin|por) /.test(plainWords(estado));
+
 // The carrier's words → a stage. A novelty text wins over "in transit" (the package is stuck), not over
 // "delivered" or "returned"; unknown words → null.
 export function shipStageOf(estado: string, novelty?: string | null): ShipStage | null {
   const t = plainWords(estado);
   if (/ (devuel|devolucion|retorn|regres)/.test(t)) return 'returned';
+  if (againMoving(estado)) return 'transit';
   if (/ (no entregad|sin entregar|novedad)/.test(t)) return 'novelty';
   if (/ entregad[ao] (a|en) (la )?(transportadora|mensajeria)/.test(t)) return 'transit'; // the store gave it to the carrier
   if (/ entregad/.test(t)) return 'delivered';

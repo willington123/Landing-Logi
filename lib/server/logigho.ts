@@ -11,7 +11,7 @@ import { storedIntegrations, updateIntegrations } from '@/lib/server/integration
 import { samePhone } from '@/lib/server/wa-store';
 import { normalizePhone } from '@/lib/phone';
 import { applyShippingUpdate, findByExterno, linkOf } from '@/lib/server/pregona-hook';
-import { guideForms, isClosedText, sameGuide, shipStageOf, type ShipStage } from '@/lib/shipping';
+import { guideForms, isClosedText, isPaidGuide, sameGuide, shipStageOf, type ShipStage } from '@/lib/shipping';
 import { VOID_STATUS_FILTER, type OrderItem, type OrderStatus } from '@/lib/types';
 
 export interface LogiGhoStored {
@@ -61,7 +61,7 @@ const EVENT_STAGE: Record<string, ShipStage | null> = {
 // entered the carrier's warehouse ("Ingreso a bodega", "Centro acopio").
 const CATEGORY_STAGE: Record<string, ShipStage> = { INICIAL: 'guide', EN_TRANSITO: 'transit', NOVEDAD: 'novelty', ENTREGADO: 'delivered', DEVOLUCION: 'returned' };
 function stageByCategory(categoria: string, texto: string, novedad: string): ShipStage | null {
-  const said = shipStageOf(texto, novedad);
+  const said = isPaidGuide(texto) ? 'delivered' : shipStageOf(texto, novedad);
   const cat = categoria.toUpperCase();
   if (cat === 'INICIAL' && said === 'transit' && !/tr[aá]nsito|en camino|admitid|admisi[oó]n|recogid|recolectad|ingres\w* a (la )?bodega|acopio/i.test(texto)) return 'guide';
   return said || CATEGORY_STAGE[cat] || null;
