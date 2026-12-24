@@ -69,10 +69,12 @@ export default function OrdersBoard({
   onChanged,
   currentStoreId,
   risks,
+  hover,
 }: {
   orders: OrderItem[]; // already filtered (every filter except the status tab)
   landingNames: Record<string, string>;
   onOpen: (o: OrderItem) => void;
+  hover?: (o: OrderItem) => React.HTMLAttributes<HTMLElement>; // the chat beside the pointer
   onChanged: () => void;
   risks?: Map<string, Risk>; // orders that may come back
   currentStoreId?: string; // color of the session's store chip
@@ -184,6 +186,7 @@ export default function OrdersBoard({
                         setOver(null);
                       }}
                       onClick={() => onOpen(o)}
+                      {...hover?.(o)}
                       className={`bg-white rounded-xl border p-3 cursor-pointer hover:border-slate-300 active:scale-[0.99] transition shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${
                         dragId === o.id ? 'opacity-50' : ''
                       } ${age.alert ? 'border-amber-300' : 'border-slate-200'}`}

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cloudEnabled } from '@/lib/server/db';
-import { fixTemplateSummaries, getConversationWithOrder, restoreMissingChats, listMessages, recordOutbound, restoreConfirmation } from '@/lib/server/wa-store';
+import { fixTemplateSummaries, getConversation, getConversationWithOrder, restoreMissingChats, listMessages, recordOutbound, restoreConfirmation } from '@/lib/server/wa-store';
 import { insideServiceWindow, sendText, whatsappEnabled } from '@/lib/server/whatsapp';
 import { getBotSettings, setBotState } from '@/lib/server/bot';
 import { assertCanSeeChat, getAgents, myAgent, othersOnChat, touchPresence } from '@/lib/server/crm-store';
@@ -29,6 +29,13 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   if (!cloudEnabled()) return NextResponse.json({ success: false, error: 'La base de datos no está configurada.' }, { status: 503 });
   if (!validId(params.id)) return NextResponse.json({ success: false, error: 'Conversación no válida.' }, { status: 400 });
   try {
+    // Pedidos, with the mouse on an order: the last messages, to read only (it isn't marked as read nor as open).
+    if (req.nextUrl.searchParams.get('peek')) {
+      await assertCanSeeChat(params.id);
+      const [conversation, messages] = await Promise.all([getConversation(params.id), listMessages(params.id, 15)]);
+      if (!conversation) return NextResponse.json({ success: false, error: 'Conversación no encontrada.' }, { status: 404 });
+      return NextResponse.json({ success: true, messages, lastIn: conversation.last_inbound_at || null });
+    }
     const here = req.nextUrl.searchParams.get('here');
     if (here !== null) {
       const allowed = assertCanSeeChat(params.id);
