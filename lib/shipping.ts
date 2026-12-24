@@ -31,6 +31,7 @@ export function shipStageOf(estado: string, novelty?: string | null): ShipStage 
   const t = plainWords(estado);
   if (/ (devuel|devolucion|retorn|regres)/.test(t)) return 'returned';
   if (/ (no entregad|sin entregar|novedad)/.test(t)) return 'novelty';
+  if (/ entregad[ao] (a|en) (la )?(transportadora|mensajeria)/.test(t)) return 'transit'; // the store gave it to the carrier
   if (/ entregad/.test(t)) return 'delivered';
   if (novelty && novelty.trim()) return 'novelty';
   // Still with the store: the carrier hasn't taken it yet.
@@ -62,7 +63,7 @@ export const closedUnknown = (o: { status: OrderStatus; shipStatus?: { stage: Sh
   (o.status === 'shipped' || o.status === 'admitted') && !o.shipStatus?.stage && isClosedText(o.shipStatus?.text);
 
 // The same guide written in two ways: Envía prints "034060227525" and LogiGho may send "34060227525"; people type spaces.
-const guideKey = (g?: string | null) => String(g || '').replace(/[^a-z0-9]/gi, '').replace(/^0+/, '').toUpperCase();
+export const guideKey = (g?: string | null) => String(g || '').replace(/[^a-z0-9]/gi, '').replace(/^0+/, '').toUpperCase();
 export const sameGuide = (a?: string | null, b?: string | null) => Boolean(guideKey(a)) && guideKey(a) === guideKey(b);
 export function guideForms(g: string): string[] {
   const k = guideKey(g);

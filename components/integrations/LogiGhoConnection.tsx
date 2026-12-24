@@ -5,6 +5,7 @@
 // Automatizaciones («Guía generada», «Pedido en reparto», «Novedad en el envío»).
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import LogiGhoSync, { type SyncInfo } from '@/components/integrations/LogiGhoSync';
 import { CheckCircle2, ClipboardCopy, Loader2, Truck } from 'lucide-react';
 
 interface Info {
@@ -13,6 +14,7 @@ interface Info {
   hasSecret: boolean;
   url: string;
   log: { at: string; result: string }[];
+  api: SyncInfo | null;
 }
 
 async function call<T = any>(url: string, init?: RequestInit): Promise<T> {
@@ -164,6 +166,8 @@ export default function LogiGhoConnection() {
               <p className="mt-1 text-[12px] text-slate-400">Todavía no ha llegado ninguno.</p>
             )}
           </div>
+
+          <LogiGhoSync info={info.api} canManage={info.canManage} reload={load} />
 
           {info.canManage && (
             <button type="button" onClick={off} disabled={busy !== null} className="text-[13px] text-red-600 hover:underline disabled:opacity-60">

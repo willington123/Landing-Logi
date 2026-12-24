@@ -241,7 +241,7 @@ export async function orgForWhatsAppNumber(phoneNumberId: string): Promise<strin
 export async function orgsWithConnections(): Promise<string[]> {
   const { data } = await rawDb().from('settings').select('org_id, data').eq('id', 'integrations');
   const out = new Set<string>([integrationsOrg()]);
-  for (const r of data || []) if ((r.data as StoredIntegrations)?.whatsapp || (r.data as StoredIntegrations)?.vapi) out.add(r.org_id as string);
+  for (const r of data || []) if ((r.data as StoredIntegrations)?.whatsapp || (r.data as StoredIntegrations)?.vapi || (r.data as StoredIntegrations)?.logigho?.api) out.add(r.org_id as string);
   return Array.from(out);
 }
 

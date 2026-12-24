@@ -117,6 +117,8 @@ async function runScheduledForOrg(origin: string | undefined, source: RunSource,
   await (await import('@/lib/server/shopify-carts')).processCarts(new Date()).catch((e) => console.error('Carritos Shopify:', e));
   // Products running out.
   await (await import('@/lib/server/inventory')).processStockAlerts().catch((e) => console.error('Inventario:', e));
+  // Guides whose notice from LogiGho never came (every 12 hours, only stores that saved its API keys).
+  if (source === 'cron') await (await import('@/lib/server/logigho-api')).processLogiGhoSync().catch((e) => console.error('LogiGho:', e));
   // Keep what happened so the panel can explain it.
   const now = new Date().toISOString();
   const patch: Partial<SchedulerInfo> = {};
