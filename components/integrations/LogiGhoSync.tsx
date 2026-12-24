@@ -65,7 +65,7 @@ function Changes({ r }: { r: SyncResult }) {
   );
 }
 
-function Notes({ r }: { r: Pick<SyncResult, 'checked' | 'found' | 'unknown' | 'review' | 'partial' | 'fields' | 'failed'> }) {
+function Notes({ r }: { r: Pick<SyncResult, 'checked' | 'found' | 'unknown' | 'voided' | 'review' | 'partial' | 'fields' | 'failed'> }) {
   const missing = r.checked - r.found;
   return (
     <ul className="space-y-0.5 text-[12px] text-slate-500">
@@ -77,6 +77,12 @@ function Notes({ r }: { r: Pick<SyncResult, 'checked' | 'found' | 'unknown' | 'r
         missing > 0 && <li>{orders(missing)} con guía no {missing === 1 ? 'apareció' : 'aparecieron'} en LogiGho.</li>
       )}
       {r.review > 0 && <li>{orders(r.review)} «Archivada» sin saber si se entregó o se devolvió: revísalos a mano.</li>}
+      {(r.voided || []).length > 0 && (
+        <li className="break-words">
+          Guía anulada en LogiGho (no se tocaron): <b className="font-medium text-slate-700">{r.voided.slice(0, 40).join(', ')}</b>
+          {r.voided.length > 40 && ` y ${r.voided.length - 40} más`}. Si ya no se van a enviar, cancélalos; si tienen otra guía, cámbiala en el pedido.
+        </li>
+      )}
       {r.unknown.length > 0 && <li className="break-words">Estados que Konnexa no reconoce (no se tocaron): {r.unknown.map((x) => `«${x}»`).join(', ')}</li>}
     </ul>
   );

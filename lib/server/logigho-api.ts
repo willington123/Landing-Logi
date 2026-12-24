@@ -11,7 +11,7 @@ import { currentOrgId } from '@/lib/server/tenant';
 import { reportSale } from '@/lib/server/conversions';
 import { stockLog } from '@/lib/inventory';
 import { noveltySince } from '@/lib/novelty';
-import { closedStage, guideKey, isClosedText, shipStageOf, STAGE_STATUS, type ShipStage } from '@/lib/shipping';
+import { againMoving, closedStage, guideKey, isClosedText, isPaidGuide, shipStageOf, STAGE_STATUS, type ShipStage } from '@/lib/shipping';
 import type { OrderItem, OrderStatus } from '@/lib/types';
 
 const API = 'https://api.logigho.com';
@@ -46,6 +46,7 @@ export interface SyncResult {
   changes: SyncChange[];
   failed: number;
   unknown: string[]; // words that weren't understood
+  voided: string[]; // orders whose guide was voided in LogiGho: nothing changes, the person decides
   review: number; // archived, without knowing how they ended
   partial: boolean; // LogiGho didn't answer everything in time
   fields?: string[]; // when no guide was recognised: names and shapes of LogiGho's fields, never their values
@@ -130,6 +131,8 @@ export async function savedKeys(orgId: string): Promise<LogiGhoKeys | null> {
 
 // ---------- reading the list ----------
 
+const stageOf = (text: string) => (isPaidGuide(text) ? 'delivered' : shipStageOf(text));
+const isVoided = (text: string) => /^anulad[ao]$/i.test(text.trim());
 const flat = (s: string) => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
 const STATE_KEY = /^estado(de|del|dela)?(actual|guia|envio|transportadora|pedido)?(texto|nombre|descripcion)?$/; // not «EstadoPago», «EstadoRecaudo»…
 const MONEY = /pago|recaudo|cartera|liquid|factura|producto/;
@@ -154,7 +157,7 @@ export function readRow(row: any, wanted: Set<string>): { guides: string[]; text
   const guides = all.filter((x) => x.value.length <= 40 && !PERSONAL.test(x.key) && wanted.has(guideKey(x.value))).map((x) => guideKey(x.value));
   // «Estado» first; another state field only when «Estado» doesn't say where the package is.
   const states = all.filter((x) => STATE_KEY.test(x.state) && x.value).sort((x, y) => x.key.length - y.key.length).map((x) => x.value.replace(/\s+/g, ' ').slice(0, 120));
-  const says = states.find((t) => isClosedText(t) || !['guide', null].includes(shipStageOf(t)));
+  const says = states.find((t) => isClosedText(t) || !['guide', null].includes(stageOf(t)));
   return { guides: Array.from(new Set(guides)), text: says || states[0] || '' };
 }
 
@@ -273,13 +276,13 @@ function decide(o: OrderItem, text: string): { to: OrderStatus; stage: ShipStage
     if (!ended) return { ...same, write: !isClosedText(prev?.text), review: true };
     return { to: STAGE_STATUS[ended], stage: ended, write: true };
   }
-  const stage = shipStageOf(text);
+  const stage = stageOf(text);
   if (!stage) return { ...same, unknown: true };
   if (stage === 'guide') return same;
   const to = STAGE_STATUS[stage];
   if ((RANK[to] || 0) > (RANK[o.status] || 0)) return { to, stage, write: true };
-  // Same status: only what the notices didn't tell (none arrived, or a novelty was missed).
-  return { to: o.status, stage, write: !prev || (stage === 'novelty' && prev.stage !== 'novelty') };
+  // Same status: only what the notices didn't tell (none arrived, a novelty was missed, or it was solved).
+  return { to: o.status, stage, write: !prev || (stage === 'novelty' && prev.stage !== 'novelty') || (prev.stage === 'novelty' && againMoving(text)) };
 }
 
 async function onTheWay(): Promise<{ id: string; status: OrderStatus; data: OrderItem; created_at: string }[]> {
@@ -326,7 +329,7 @@ export async function syncWithLogiGho(k: LogiGhoKeys, mode: 'look' | 'apply' | '
   const now = new Date().toISOString();
   const oldest = Date.now() - MAX_DAYS * DAY;
   const orders = (await onTheWay()).filter((r) => guideKey(r.data.trackingNumber).length >= 6 && Date.parse(r.created_at) >= oldest);
-  const out: SyncResult = { at: now, applied: mode !== 'look', ...(mode === 'auto' ? { auto: true } : {}), checked: orders.length, found: 0, changes: [], failed: 0, unknown: [], review: 0, partial: false };
+  const out: SyncResult = { at: now, applied: mode !== 'look', ...(mode === 'auto' ? { auto: true } : {}), checked: orders.length, found: 0, changes: [], failed: 0, unknown: [], voided: [], review: 0, partial: false };
   const state = await getSync();
   const waiting: NonNullable<SyncState['waiting']> = {};
   if (orders.length) {
@@ -341,7 +344,8 @@ export async function syncWithLogiGho(k: LogiGhoKeys, mode: 'look' | 'apply' | '
       if (!text) continue;
       out.found++;
       const x = decide({ ...r.data, status: r.status }, text);
-      if (x.unknown) unknown.add(text);
+      if (isVoided(text)) out.voided.push(r.data.orderNumber);
+      else if (x.unknown) unknown.add(text);
       if (x.review) out.review++;
       if (!x.write) continue;
       const seen = state.waiting?.[r.id];

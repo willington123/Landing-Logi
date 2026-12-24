@@ -29,12 +29,12 @@ const info = (id: ShipPlace) => SHIP_PLACES.find((p) => p.id === id)!;
 
 function placeOfText(text: string): ShipPlace {
   const t = plainWords(text);
-  if (/ (reexpedi|re expedi)/.test(t)) return 'reship';
+  if (/ (reexpedi|re expedi|reenvi)/.test(t)) return 'reship';
   if (/ (reclam|retir|recoger|disponible)[a-z ]* oficina/.test(t)) return 'office';
   if (/ (reparto|en distribucion|en ruta|para entrega|sale a entrega|zona de entrega)/.test(t)) return 'delivery';
   if (/ acopio /.test(t)) return 'hub';
   if (/ bodega /.test(t)) return / origen /.test(t) ? 'origin' : 'warehouse';
-  if (/ (transito|en camino|viajando|despachad)/.test(t)) return 'transit';
+  if (/ (transito|en camino|viajando|despachad|solucionad)/.test(t)) return 'transit';
   if (/ (admitid|admision|recogid|recolectad|recibi)/.test(t)) return 'received';
   return 'other';
 }
