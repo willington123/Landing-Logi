@@ -48,7 +48,7 @@ export interface SyncResult {
   unknown: string[]; // words that weren't understood
   review: number; // archived, without knowing how they ended
   partial: boolean; // LogiGho didn't answer everything in time
-  fields?: string[]; // names of the fields (never their values) when the guide or the state weren't found
+  fields?: string[]; // when no guide was recognised: names and shapes of LogiGho's fields, never their values
 }
 export interface SyncState {
   approvedAt?: string; // the person applied it once: it may run by itself
@@ -131,69 +131,133 @@ export async function savedKeys(orgId: string): Promise<LogiGhoKeys | null> {
 // ---------- reading the list ----------
 
 const flat = (s: string) => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
-const STATE_KEY = /^estado(de|del|dela)?(actual|guia|envio|transportadora|pedido)?$/; // not «EstadoPago», «EstadoRecaudo»…
+const STATE_KEY = /^estado(de|del|dela)?(actual|guia|envio|transportadora|pedido)?(texto|nombre|descripcion)?$/; // not «EstadoPago», «EstadoRecaudo»…
+const MONEY = /pago|recaudo|cartera|liquid|factura|producto/;
+const PERSONAL = /tel|cel|movil|phone|document|cedula|identific|nit/; // a phone may look like a guide
 
-export function readRow(row: any): { guides: string[]; text: string } {
-  const all = Object.entries(row || {}).filter(([, v]) => typeof v === 'string' || typeof v === 'number').map(([k, v]) => [flat(k), String(v).trim()] as const);
-  const guides = all.filter(([k, v]) => k.includes('guia') && /^[A-Za-z0-9 -]{6,40}$/.test(v) && /\d{5}/.test(v)).map(([, v]) => guideKey(v));
-  // «Estado» first; another state field only when «Estado» doesn't say where the package is.
-  const states = all.filter(([k, v]) => STATE_KEY.test(k) && v).sort(([a], [b]) => a.length - b.length).map(([, v]) => v.replace(/\s+/g, ' ').slice(0, 120));
-  const says = states.find((s) => isClosedText(s) || !['guide', null].includes(shipStageOf(s)));
-  return { guides, text: says || states[0] || '' };
+// Every simple value of the row with its name, also inside other objects.
+function values(row: any, path = '', depth = 0): { name: string; value: string }[] {
+  if (!row || typeof row !== 'object' || depth > 3) return [];
+  return Object.entries(row).flatMap(([k, v]) => {
+    const name = path && !Array.isArray(row) ? `${path}.${k}` : path || k;
+    return typeof v === 'string' || typeof v === 'number' ? [{ name, value: String(v).trim() }] : values(v, name, depth + 1);
+  });
 }
+
+// The guide is any value that is one of our guides, whatever its field is called.
+export function readRow(row: any, wanted: Set<string>): { guides: string[]; text: string } {
+  const all = values(row).map((x) => {
+    const parts = x.name.split('.').map(flat);
+    const i = parts.findIndex((p) => p.startsWith('estado'));
+    return { key: parts.join(''), state: i < 0 || MONEY.test(parts.slice(0, i).join('')) ? '' : parts.slice(i).join(''), value: x.value };
+  });
+  const guides = all.filter((x) => x.value.length <= 40 && !PERSONAL.test(x.key) && wanted.has(guideKey(x.value))).map((x) => guideKey(x.value));
+  // «Estado» first; another state field only when «Estado» doesn't say where the package is.
+  const states = all.filter((x) => STATE_KEY.test(x.state) && x.value).sort((x, y) => x.key.length - y.key.length).map((x) => x.value.replace(/\s+/g, ' ').slice(0, 120));
+  const says = states.find((t) => isClosedText(t) || !['guide', null].includes(shipStageOf(t)));
+  return { guides: Array.from(new Set(guides)), text: says || states[0] || '' };
+}
+
+// The rows of an answer: a list, a list inside a list, or a list written as text.
+export function rowsOf(d: any): any[] {
+  let r = d?.Resultado ?? d?.resultado ?? d?.data ?? d?.items;
+  if (typeof r === 'string')
+    try {
+      r = JSON.parse(r);
+    } catch {
+      return [];
+    }
+  if (r && !Array.isArray(r)) r = Object.values(r).find(Array.isArray) || [r];
+  return (Array.isArray(r) ? r.flat() : []).filter((x) => x && typeof x === 'object');
+}
+
+// Only the shape of a value ("11 números"), for the diagnosis. Never the value.
+const shape = (v: string) => (/^\d+$/.test(v) ? `${v.length} números` : v ? 'texto' : 'vacío');
 
 const ymd = (t: number) => new Date(t - 5 * 3600_000).toISOString().slice(0, 10); // Colombia
 
-// guide → LogiGho's words. A guide with two different states is left out.
-async function readList(k: LogiGhoKeys, since: number, wanted: Set<string>, until: number) {
+// guide → LogiGho's words. A guide with two different states is left out (null).
+async function readList(k: LogiGhoKeys, since: number, wanted: Map<string, string>, until: number) {
   const token = await tokenFor(k, until);
+  const keys = new Set(Array.from(wanted.keys()));
   const texts = new Map<string, string | null>();
-  const fields = new Set<string>();
+  const fields = new Map<string, string>();
   let rows = 0;
-  let guides = 0;
-  let states = 0;
+  let matched = 0;
   let partial = false;
-  const page = async (a: string, b: string, n: number) => {
-    const d = await get(k, token, `/v1/pedidos?page=${n}&pageSize=${PAGE}&fechaDesde=${a}&fechaHasta=${b}`, until);
+  let said = '';
+  const ask = async (query: string) => {
+    const d = await get(k, token, `/v1/pedidos?${query}`, until);
     if (d.Error) throw new LogiGhoApiError('LogiGho devolvió un error al listar los pedidos. Intenta de nuevo.');
-    for (const row of Array.isArray(d.Resultado) ? d.Resultado : []) {
-      const r = readRow(row);
+    const list = rowsOf(d);
+    if (!list.length) said = said || `campos de la respuesta: ${Object.keys(d).slice(0, 12).join(', ')}; TotalRegistros: ${Number(d.TotalRegistros) || 0}`;
+    for (const row of list) {
+      const r = readRow(row, keys);
       rows++;
-      if (r.guides.length) guides++;
-      if (r.text) states++;
-      if (fields.size < 60) Object.keys(row || {}).forEach((x) => fields.add(x.slice(0, 40)));
-      for (const g of r.guides) if (r.text && wanted.has(g)) texts.set(g, texts.has(g) && texts.get(g) !== r.text ? null : r.text);
+      if (fields.size < 80) values(row).forEach((x) => (!fields.has(x.name) || fields.get(x.name) === 'vacío') && fields.set(x.name.slice(0, 60), shape(x.value)));
+      if (r.guides.length) matched++;
+      for (const g of r.guides) if (r.text) texts.set(g, texts.has(g) && texts.get(g) !== r.text ? null : r.text);
     }
     const pages = Number(d.NumeroPaginas) || 1;
     if (pages > 20) partial = true;
     return Math.min(20, pages);
   };
-  const days = async (from: number, to: number) => {
-    const pages = await page(ymd(from), ymd(to), 1);
-    for (let n = 2; n <= pages; n++) await page(ymd(from), ymd(to), n);
+  const all = async (query: string) => {
+    const pages = await ask(`page=1&pageSize=${PAGE}${query}`);
+    for (let n = 2; n <= pages; n++) await ask(`page=${n}&pageSize=${PAGE}${query}`);
+  };
+  const days = (from: number, to: number) => all(`&fechaDesde=${ymd(from)}&fechaHasta=${ymd(to)}`);
+  let firstError: unknown = null;
+  // Three at a time.
+  const each = async <T,>(todo: T[], fn: (x: T) => Promise<void>) => {
+    await Promise.all(
+      [0, 1, 2].map(async () => {
+        while (todo.length) {
+          try {
+            await fn(todo.shift() as T);
+          } catch (e) {
+            firstError = firstError || e;
+            partial = true;
+            if (!slow(e)) todo.length = 0; // no access, or no time left
+          }
+        }
+      }),
+    );
   };
   const windows: [number, number][] = [];
   for (let t = Date.now(); t >= since; t -= WINDOW_DAYS * DAY) windows.push([Math.max(since, t - (WINDOW_DAYS - 1) * DAY), t]);
-  let firstError: unknown = null;
-  // Three at a time. Too many orders in a week: day by day.
-  await Promise.all(
-    [0, 1, 2].map(async () => {
-      for (let w = windows.shift(); w; w = windows.shift()) {
-        try {
-          await days(w[0], w[1]).catch(async (e) => {
-            if (!slow(e)) throw e;
-            for (let t = w![1]; t >= w![0]; t -= DAY) await days(t, t);
-          });
-        } catch (e) {
-          firstError = firstError || e;
-          partial = true;
-          if (!slow(e)) windows.length = 0; // no access, or no time left
+  await each(windows, async ([from, to]) => {
+    await days(from, to).catch(async (e) => {
+      if (!slow(e)) throw e;
+      for (let t = to; t >= from; t -= DAY) await days(t, t); // too many orders in a week: day by day
+    });
+  });
+  if (firstError && !rows) throw firstError;
+  // The ones that weren't in the list are asked for one by one, as written in Konnexa and without the zeros in front.
+  // If the first ones don't appear either, the rest won't.
+  const missing = Array.from(wanted.entries()).filter(([g]) => !texts.has(g));
+  let tried = 0;
+  let hits = 0;
+  if (!partial)
+    await each(missing.slice(0, 150), async ([g, written]) => {
+      if (tried >= 12 && !hits) return;
+      tried++;
+      for (const n of Array.from(new Set([written.replace(/\s+/g, ''), g]))) {
+        await ask(`page=1&pageSize=20&numeroGuia=${encodeURIComponent(n)}`);
+        if (texts.has(g)) {
+          hits++;
+          return;
         }
       }
-    }),
-  );
-  if (firstError && !rows) throw firstError;
-  return { texts, partial, fields: rows && (!guides || !states) ? Array.from(fields) : undefined };
+    });
+  // Nothing recognised: what LogiGho answered, by names and shapes only.
+  const nothing = wanted.size > 0 && !texts.size;
+  const diagnosis = nothing
+    ? rows
+      ? [`${rows} filas, ${matched} con guía conocida`, ...Array.from(fields.entries()).map(([n, v]) => `${n} (${v})`)]
+      : ['0 filas', said]
+    : undefined;
+  return { texts, partial, fields: diagnosis };
 }
 
 // ---------- what each order becomes ----------
@@ -267,7 +331,7 @@ export async function syncWithLogiGho(k: LogiGhoKeys, mode: 'look' | 'apply' | '
   const waiting: NonNullable<SyncState['waiting']> = {};
   if (orders.length) {
     const since = Math.max(oldest, Math.min(...orders.map((r) => Date.parse(r.created_at))) - DAY);
-    const list = await readList(k, since, new Set(orders.map((r) => guideKey(r.data.trackingNumber))), until);
+    const list = await readList(k, since, new Map(orders.map((r) => [guideKey(r.data.trackingNumber), String(r.data.trackingNumber)] as [string, string])), until);
     out.partial = list.partial;
     out.fields = list.fields;
     const todo: { r: (typeof orders)[number]; text: string; to: OrderStatus }[] = [];

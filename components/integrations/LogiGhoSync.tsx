@@ -72,7 +72,7 @@ function Notes({ r }: { r: Pick<SyncResult, 'checked' | 'found' | 'unknown' | 'r
       {r.partial && <li className="text-amber-700">LogiGho no alcanzó a responder todo: vuelve a consultar para completar.</li>}
       {r.failed > 0 && <li className="text-red-600">{orders(r.failed)} no se pudieron cambiar. Intenta de nuevo.</li>}
       {r.fields ? (
-        <li className="text-amber-700 break-words">No reconocí la guía o el estado en la lista de LogiGho. Envía una captura de esto a soporte: {r.fields.join(', ')}</li>
+        <li className="text-amber-700 break-words">No reconocí tus guías en lo que respondió LogiGho, así que no se cambió nada. Envía una captura de esto a soporte (no trae datos de clientes): {r.fields.join(' · ')}</li>
       ) : (
         missing > 0 && <li>{orders(missing)} con guía no {missing === 1 ? 'apareció' : 'aparecieron'} en LogiGho.</li>
       )}
