@@ -6,7 +6,7 @@ import { requestOrgSync } from '@/lib/server/tenant';
 import { normalizePhone } from '@/lib/phone';
 import { formatMoney } from '@/lib/whatsapp-link';
 import { formatWhen, type Appointment } from '@/lib/agenda';
-import { statusLabel, webhookUrlError, type Flow, type FlowAction, type FlowCondition, type FlowLogItem, type FlowStats } from '@/lib/flows';
+import { fixMixedVars, statusLabel, webhookUrlError, type Flow, type FlowAction, type FlowCondition, type FlowLogItem, type FlowStats } from '@/lib/flows';
 import type { OrderItem } from '@/lib/types';
 import type { ShipStage } from '@/lib/shipping';
 import { orderOrigin } from '@/lib/order-filters';
@@ -369,7 +369,9 @@ async function doAction(a: FlowAction, ctx: Ctx, flow: Flow): Promise<{ ok: bool
         if (!result.ok) await free();
         return result.ok ? { ok: true } : { ok: false, error: result.error };
       }
-      const vars = a.vars.map((v) => fill(v, ctx));
+      // «{{1}}» stays as it is, to read the template's own words.
+      const words = await templateText({ name: a.template, lang: a.lang }, a.vars.map((_, k) => `{{${k + 1}}}`)).catch(() => null);
+      const vars = (words ? fixMixedVars(words, a.vars) : a.vars).map((v) => fill(v, ctx));
       const result = await sendTemplate(ctx.phone, { name: a.template, lang: a.lang }, vars);
       // The chat shows the template as the customer reads it (the bare name and values only if Meta can't be read).
       const shown = (await templateText({ name: a.template, lang: a.lang }, vars).catch(() => null)) || `[${a.template}] ${vars.join(' · ')}`;

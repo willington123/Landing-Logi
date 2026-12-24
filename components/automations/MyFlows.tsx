@@ -15,6 +15,8 @@ import {
   TRIGGERS,
   VARIABLES,
   WAIT_OPTIONS,
+  sureToken,
+  varsFor,
   statusLabel,
   type Flow,
   type FlowAction,
@@ -158,6 +160,20 @@ function warnings(f: Flow, d: Data): string[] {
   if (f.trigger.type === 'order_status' && f.trigger.status === 'shipped' && f.actions.some((a) => a.type === 'send_template' && a.vars.some((v) => v.includes('{guia}'))))
     out.push('Para que salga la guía, escríbela al marcar el pedido como enviado.');
   return out;
+}
+
+// The template's words ask for one thing ("la transportadora {{1}}") and the variable has another.
+function WrongVar({ body, n, value, onFix }: { body?: string; n: number; value: string; onFix: (t: string) => void }) {
+  const right = body ? sureToken(body, n) : null;
+  if (!right || value.trim() === right || !VARIABLES.some((x) => x.token === value.trim())) return null;
+  return (
+    <span className="mt-1.5 flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[12px] text-amber-900">
+      Por lo que dice la plantilla, aquí va {VARIABLES.find((x) => x.token === right)?.label.toLowerCase()}.
+      <button type="button" onClick={() => onFix(right)} className="font-semibold underline">
+        Poner {right}
+      </button>
+    </span>
+  );
 }
 
 function VarChips({ onPick }: { onPick: (t: string) => void }) {
@@ -394,7 +410,7 @@ function Editor({
                           value={a.template}
                           onChange={(e) => {
                             const t = templates.find((x) => x.name === e.target.value);
-                            setAction(i, { ...a, template: e.target.value, lang: t?.language || 'es', vars: Array.from({ length: t?.vars || 0 }, (_, k) => a.vars[k] || '') });
+                            setAction(i, { ...a, template: e.target.value, lang: t?.language || 'es', vars: varsFor(t?.body || '', t?.vars || 0, a.vars) });
                           }}
                           className={input}
                         >
@@ -413,6 +429,7 @@ function Editor({
                           <span className={label}>{`Variable {{${k + 1}}}`}</span>
                           <input value={v} onChange={(e) => setAction(i, { ...a, vars: a.vars.map((x, j) => (j === k ? e.target.value : x)) })} className={`mt-1 ${input}`} />
                           <VarChips onPick={(t) => setAction(i, { ...a, vars: a.vars.map((x, j) => (j === k ? `${x}${t}` : x)) })} />
+                          <WrongVar body={tpl?.body} n={k + 1} value={v} onFix={(t) => setAction(i, { ...a, vars: a.vars.map((x, j) => (j === k ? t : x)) })} />
                         </label>
                       ))}
                       <label className="block">
