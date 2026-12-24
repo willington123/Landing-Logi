@@ -7,7 +7,7 @@ import { BOUGHT, MAX_ROWS, ORDER_GROUPS, cleanCell, type BroadcastRow } from '@/
 
 const DAY = 86_400_000;
 const PENDING = ['pending_call', 'retry_scheduled', 'calling'];
-const OPEN = [...PENDING, 'needs_review', 'unanswered', 'confirmed_by_voice', 'shipped'];
+const OPEN = [...PENDING, 'needs_review', 'unanswered', 'confirmed_by_voice', 'shipped', 'admitted'];
 const group = (s: string) => (PENDING.includes(s) ? 'pending_call' : s);
 export const ORDER_COLUMNS = ['Producto', 'Total', 'Ciudad', 'Dirección', 'Pedido', 'Guía', 'Transportadora'];
 

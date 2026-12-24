@@ -175,7 +175,7 @@ export interface MetaSpendRow {
   spend: number;
 }
 
-const CONFIRMED = new Set(['confirmed_by_voice', 'shipped', 'delivered', 'returned']);
+const CONFIRMED = new Set(['confirmed_by_voice', 'shipped', 'admitted', 'delivered', 'returned']);
 const PENDING = new Set(['pending_call', 'calling', 'needs_review', 'unanswered', 'retry_scheduled']);
 export const NO_PRODUCT = '_general';
 
@@ -332,7 +332,7 @@ export function computeProfit(input: { since: string; until: string; orders: Pro
         l.deliveredCost += cost;
       }
       if (o.status === 'returned') l.returned++;
-      if (o.status === 'confirmed_by_voice' || o.status === 'shipped') l.inTransit++;
+      if (o.status === 'confirmed_by_voice' || o.status === 'shipped' || o.status === 'admitted') l.inTransit++;
     });
   }
 

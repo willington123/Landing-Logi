@@ -83,7 +83,7 @@ export default function LogiGhoConnection() {
             {info?.hasSecret && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
           </p>
           <p className="text-[13px] text-slate-500">
-            LogiGho le avisa a Konnexa cada cambio de la guía: creada, en tránsito, novedad, entregada… Konnexa guarda la guía y su link, mueve el pedido y le escribe al cliente con tus flujos de{' '}
+            LogiGho le avisa a Konnexa cada cambio de la guía: creada, admitida, en tránsito, novedad, entregada… Konnexa guarda la guía y su link, mueve el pedido y le escribe al cliente con tus flujos de{' '}
             <Link href="/automations" className="text-sky-700 hover:underline">
               Automatizaciones
             </Link>

@@ -289,7 +289,7 @@ function Card({ item, onChanged }: { item: NoveltyItem; onChanged: () => Promise
           )}
         </>
       ) : (
-        ['shipped', 'confirmed_by_voice'].includes(o.status) && (
+        ['shipped', 'admitted', 'confirmed_by_voice'].includes(o.status) && (
           <button type="button" disabled={busy} onClick={() => act({ action: 'reopen' })} className={button}>
             {busy && <Loader2 className="w-4 h-4 animate-spin" />} Volver a abrir
           </button>

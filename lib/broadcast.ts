@@ -77,7 +77,7 @@ export const tally = (rows: BroadcastRow[]) => ({
 });
 
 // The groups of customers offered for a send, by the state of their order (pending_call = every pending state).
-export const BOUGHT = ['confirmed_by_voice', 'shipped', 'delivered'];
+export const BOUGHT = ['confirmed_by_voice', 'shipped', 'admitted', 'delivered'];
 export const ORDER_GROUPS: { id: string; label: string; statuses: string[] }[] = [
   { id: 'open', label: 'No confirmados', statuses: ['pending_call', 'needs_review', 'unanswered'] },
   { id: 'bought', label: 'Compraron', statuses: BOUGHT },

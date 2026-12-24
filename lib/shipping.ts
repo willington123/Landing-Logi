@@ -12,6 +12,9 @@ export const SHIP_STAGES: { id: ShipStage; label: string; hint: string }[] = [
   { id: 'returned', label: 'Devuelto', hint: 'Vuelve a la bodega.' },
 ];
 export const shipStageLabel = (s: string) => SHIP_STAGES.find((x) => x.id === s)?.label || s;
+// The guide is made and the carrier's notices don't say it took the package: it's waiting in the warehouse.
+export const waitsInWarehouse = (o: { status: OrderStatus; shipStatus?: { stage: ShipStage | null }; hoko?: { guideState?: number | null } | null }) =>
+  o.status === 'shipped' && (o.shipStatus?.stage === 'guide' || (!o.shipStatus && o.hoko?.guideState === 5));
 export const isShipStage = (s: unknown): s is ShipStage => SHIP_STAGES.some((x) => x.id === s);
 
 const plain = (s: string) =>
@@ -30,9 +33,10 @@ export function shipStageOf(estado: string, novelty?: string | null): ShipStage 
   if (/ (no entregad|sin entregar|novedad)/.test(t)) return 'novelty';
   if (/ entregad/.test(t)) return 'delivered';
   if (novelty && novelty.trim()) return 'novelty';
-  if (/ (pendiente de recog|por recoger|en preparacion|alistamiento)/.test(t)) return 'guide';
+  // Still with the store: the carrier hasn't taken it yet.
+  if (/ (pendiente (de |por )?(recog|recolec|admi)|(por|sin|no) (recog|recolec|admiti)|(recogida|recoleccion) (programad|solicitad|pendiente)|solicitud de reco|en preparacion|alistamiento)/.test(t)) return 'guide';
   if (/ (reparto|en distribucion|en ruta|para entrega|sale a entrega|zona de entrega)/.test(t)) return 'delivery';
-  if (/ (transito|en camino|despachad|enviad|recogid|recolectad|admitid|en bodega|centro de acopio|viajando|origen|destino)/.test(t)) return 'transit';
+  if (/ (transito|en camino|despachad|enviad|recogid|recolectad|admitid|admision|en bodega|centro de acopio|viajando|origen|destino)/.test(t)) return 'transit';
   if (/ (guia|generad|creada)/.test(t)) return 'guide';
   return null;
 }
@@ -40,9 +44,9 @@ export function shipStageOf(estado: string, novelty?: string | null): ShipStage 
 // What the order's status becomes (it only moves forward).
 export const STAGE_STATUS: Record<ShipStage, OrderStatus> = {
   guide: 'shipped',
-  transit: 'shipped',
-  delivery: 'shipped',
-  novelty: 'shipped',
+  transit: 'admitted',
+  delivery: 'admitted',
+  novelty: 'admitted',
   delivered: 'delivered',
   returned: 'returned',
 };

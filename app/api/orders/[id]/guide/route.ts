@@ -122,7 +122,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (b.send && !message) return fail('Escribe el mensaje para el cliente.');
 
     await patchOrderData(o.id, { carrier: carrier || null, trackingNumber, guidePhoto: photo, guidePhotoPending: false, guideAt: new Date().toISOString(), ...(b.markShipped ? { shippedAt: new Date().toISOString() } : {}) });
-    if (b.markShipped && o.status !== 'shipped' && o.status !== 'delivered') await updateOrderStatus(o.id, 'shipped', await whoAmI());
+    if (b.markShipped && !['shipped', 'admitted', 'delivered'].includes(o.status)) await updateOrderStatus(o.id, 'shipped', await whoAmI());
 
     if (!b.send) return ok({ sent: false });
     const phone = chatOf(o);

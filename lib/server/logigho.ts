@@ -11,7 +11,7 @@ import { storedIntegrations, updateIntegrations } from '@/lib/server/integration
 import { samePhone } from '@/lib/server/wa-store';
 import { normalizePhone } from '@/lib/phone';
 import { applyShippingUpdate, findByExterno, linkOf } from '@/lib/server/pregona-hook';
-import type { ShipStage } from '@/lib/shipping';
+import { shipStageOf, type ShipStage } from '@/lib/shipping';
 import { VOID_STATUS_FILTER, type OrderItem, type OrderStatus } from '@/lib/types';
 
 export interface LogiGhoStored {
@@ -55,6 +55,16 @@ const EVENT_STAGE: Record<string, ShipStage | null> = {
   'pedido.estado_actualizado': null, // the carrier's own words decide (e.g. "en reparto")
 };
 
+// When the type doesn't say it: the carrier's words, then LogiGho's category. INICIAL = the carrier hasn't moved it, so
+// something like "En bodega" there is the store's, unless the words say it was admitted or picked up.
+const CATEGORY_STAGE: Record<string, ShipStage> = { INICIAL: 'guide', EN_TRANSITO: 'transit', NOVEDAD: 'novelty', ENTREGADO: 'delivered', DEVOLUCION: 'returned' };
+function stageByCategory(categoria: string, texto: string, novedad: string): ShipStage | null {
+  const said = shipStageOf(texto, novedad);
+  const cat = categoria.toUpperCase();
+  if (cat === 'INICIAL' && said === 'transit' && !/admitid|admisi[oó]n|recogid|recolectad/i.test(texto)) return 'guide';
+  return said || CATEGORY_STAGE[cat] || null;
+}
+
 const clean = (v: unknown, max: number) =>
   String(v ?? '')
     .replace(/[\u0000-\u001f]+/g, ' ')
@@ -65,7 +75,7 @@ const clean = (v: unknown, max: number) =>
 // ---------- finding the order ----------
 
 const read = (rows: { data: unknown; status: string }[] | null) => (rows || []).map((r) => ({ ...(r.data as OrderItem), status: r.status as OrderStatus }));
-const ACTIVE: OrderStatus[] = ['confirmed_by_voice', 'shipped', 'delivered', 'returned'];
+const ACTIVE: OrderStatus[] = ['confirmed_by_voice', 'shipped', 'admitted', 'delivered', 'returned'];
 
 export async function findOrderForGuide(guia: string, refs: string[], phone: string): Promise<{ order: OrderItem; by: string } | null> {
   const d = await db();
@@ -118,7 +128,7 @@ export function parseNotice(body: any) {
   const urlGuia = linkOf(clean(p.urlEtiqueta || p.url_guia || '', 500));
   const refs = [p.referencia, p.numeroPedido, p.pedido, p.orden, p.idExterno, p.id_externo].map((v) => clean(v, 60)).filter(Boolean);
   const phone = clean(data.destinatario?.telefono, 30);
-  const stage = tipo in EVENT_STAGE ? EVENT_STAGE[tipo] : null;
+  const stage = (tipo in EVENT_STAGE ? EVENT_STAGE[tipo] : null) || (tipo === 'pedido.anulado' ? null : stageByCategory(categoria, estadoTexto, novedad));
   const estado = estadoTexto || (tipo === 'pedido.creado' ? 'Guía generada' : '');
   return { tipo, guia, estado, novedad, transportadora, urlGuia, refs, phone, stage };
 }

@@ -18,7 +18,7 @@ async function whoAmI(): Promise<string | null> {
   return (user?.name || user?.email?.split('@')[0] || null)?.slice(0, 60) || null;
 }
 
-const STATUSES: OrderStatus[] = ['pending_call', 'calling', 'confirmed_by_voice', 'needs_review', 'unanswered', 'retry_scheduled', 'cancelled', 'shipped', 'delivered', 'returned', 'duplicate', 'no_coverage'];
+const STATUSES: OrderStatus[] = ['pending_call', 'calling', 'confirmed_by_voice', 'needs_review', 'unanswered', 'retry_scheduled', 'cancelled', 'shipped', 'admitted', 'delivered', 'returned', 'duplicate', 'no_coverage'];
 
 // One order (the search opens it before the list has loaded).
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {

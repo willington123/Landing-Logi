@@ -4,7 +4,7 @@ import { db, patchOrderData } from '@/lib/server/db';
 import { PregonaError, buildSale, cancelSale, postSale, pregonaConfig, pregonaMissing, pregonaPlan } from '@/lib/server/pregona';
 import { isVoidStatus, type OrderItem } from '@/lib/types';
 
-const CONFIRMED = new Set(['confirmed_by_voice', 'shipped', 'delivered']);
+const CONFIRMED = new Set(['confirmed_by_voice', 'shipped', 'admitted', 'delivered']);
 type PregonaState = NonNullable<OrderItem['pregona']>;
 
 async function readOrder(id: string): Promise<OrderItem | null> {

@@ -90,13 +90,14 @@ const GROUPS: Record<string, string[]> = {
   pendientes: ['pending_call', 'calling', 'retry_scheduled', 'needs_review', 'unanswered'],
   por_despachar: ['confirmed_by_voice'],
   enviados: ['shipped'],
+  admitidos: ['admitted'],
   entregados: ['delivered'],
   devueltos: ['returned'],
   cancelados: ['cancelled'],
   duplicados: ['duplicate'],
   fuera_de_cobertura: ['no_coverage'],
 };
-const CONFIRMED = new Set(['confirmed_by_voice', 'shipped', 'delivered', 'returned']);
+const CONFIRMED = new Set(['confirmed_by_voice', 'shipped', 'admitted', 'delivered', 'returned']);
 const groupOf = (s: string) => Object.keys(GROUPS).find((g) => GROUPS[g].includes(s)) || 'pendientes';
 const amount = (o: OrderItem) => Math.round(Number(o.totalAmount) || 0);
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 10 : null);
@@ -138,7 +139,7 @@ function summary(list: OrderItem[]) {
   }
   // Where the shipped ones are, as the carrier tells it.
   const envio = new Map<string, number>();
-  for (const o of list.filter((x) => x.status === 'shipped')) {
+  for (const o of list.filter((x) => x.status === 'shipped' || x.status === 'admitted')) {
     const st = o.shipStatus?.stage ? shipStageLabel(o.shipStatus.stage) : o.trackingNumber ? 'Con guía' : 'Sin datos de la transportadora';
     envio.set(st, (envio.get(st) || 0) + 1);
   }
@@ -174,6 +175,7 @@ function row(o: OrderItem, full = false) {
     notas: o.notes || null,
     confirmado_en: o.confirmedAt || null,
     enviado_en: o.shippedAt || null,
+    admitido_en: o.admittedAt || null,
     link_guia: o.trackingUrl || null,
     novedad: openNovelty(o)?.text || null,
     campana: o.utmCampaign || null,
@@ -206,13 +208,13 @@ const periodProps = {
   desde: { type: 'string', description: 'Fecha inicial AAAA-MM-DD (incluida).' },
   hasta: { type: 'string', description: 'Fecha final AAAA-MM-DD (incluida). Por defecto, hoy.' },
 };
-const GROUP_HELP = 'pendientes (sin confirmar), por_despachar (confirmados en preparación, sin guía), enviados, entregados, devueltos, cancelados, duplicados, fuera_de_cobertura';
+const GROUP_HELP = 'pendientes (sin confirmar), por_despachar (confirmados en preparación, sin guía), enviados (con guía, la transportadora aún no los recibe), admitidos (la transportadora ya los tiene), entregados, devueltos, cancelados, duplicados, fuera_de_cobertura';
 
 export const TOOLS = [
   {
     name: 'resumen_pedidos',
     title: 'Resumen de pedidos por estado',
-    description: `Cuántos pedidos hay en un periodo y en qué estado: ventas confirmadas (confirmados + enviados + entregados + devueltos) y su valor, cancelados, tasa de confirmación (confirmados sobre los ya decididos: confirmados + cancelados, duplicados y fuera de cobertura; los pendientes no cuentan) y de entrega, y el conteo por grupo (${GROUP_HELP}) y por estado. Los montos van en pesos colombianos. Por defecto: hoy.`,
+    description: `Cuántos pedidos hay en un periodo y en qué estado: ventas confirmadas (confirmados + enviados + admitidos + entregados + devueltos) y su valor, cancelados, tasa de confirmación (confirmados sobre los ya decididos: confirmados + cancelados, duplicados y fuera de cobertura; los pendientes no cuentan) y de entrega, y el conteo por grupo (${GROUP_HELP}) y por estado. Los montos van en pesos colombianos. Por defecto: hoy.`,
     inputSchema: { type: 'object', properties: periodProps, additionalProperties: false },
     annotations: { readOnlyHint: true },
   },

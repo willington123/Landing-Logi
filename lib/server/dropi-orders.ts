@@ -3,7 +3,7 @@ import { db } from '@/lib/server/db';
 import { DropiError, createDropiOrder, dropiConfig, type DropiOrderState } from '@/lib/server/dropi';
 import { isVoidStatus, type OrderItem } from '@/lib/types';
 
-const SENDABLE = new Set(['confirmed_by_voice', 'shipped', 'delivered']);
+const SENDABLE = new Set(['confirmed_by_voice', 'shipped', 'admitted', 'delivered']);
 
 async function readOrder(id: string): Promise<OrderItem | null> {
   const { data } = await (await db()).from('orders').select('data, status').eq('id', id).maybeSingle();

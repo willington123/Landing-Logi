@@ -35,7 +35,7 @@ export async function GET() {
       d.from('wa_conversations').select('id', { count: 'exact', head: true }).gte('last_inbound_at', today),
       d.from('orders').select('status').gte('created_at', today).limit(5000),
     ]);
-    const CONFIRMED = new Set(['confirmed_by_voice', 'shipped', 'delivered', 'returned']);
+    const CONFIRMED = new Set(['confirmed_by_voice', 'shipped', 'admitted', 'delivered', 'returned']);
 
     // Chats the AI is answering now, and chats waiting for a person.
     const { data: recent } = await d

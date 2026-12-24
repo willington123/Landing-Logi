@@ -344,6 +344,7 @@ export async function updateOrderStatus(id: string, status: OrderItem['status'],
     ...(row.data as OrderItem),
     status,
     ...(status === 'confirmed_by_voice' ? { confirmedAt: now } : {}),
+    ...(status === 'admitted' ? { admittedAt: now } : {}),
     ...stockLog((row.data as OrderItem).stock, from, status, now),
     ...(closes ? { confirmedBy: by ? { ...by, at: now } : undefined } : {}),
   };

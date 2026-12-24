@@ -33,6 +33,7 @@ const STATE: Record<OrderStatus, string> = {
   unanswered: 'PENDIENTE',
   confirmed_by_voice: 'CONFIRMADO',
   shipped: 'ENVIADO',
+  admitted: 'ENVIADO',
   delivered: 'ENTREGADO',
   returned: 'DEVUELTO',
   cancelled: 'CANCELADO',
@@ -128,7 +129,7 @@ export function linkOf(v: string): string {
   }
 }
 
-const RANK: Partial<Record<OrderStatus, number>> = { shipped: 1, delivered: 2, returned: 2 };
+const RANK: Partial<Record<OrderStatus, number>> = { shipped: 1, admitted: 2, delivered: 3, returned: 3 };
 
 // Body: { id_externo, guia, transportadora, estado, novedad?, url_guia?, fecha? } (a few other spellings are accepted too).
 // Returns what was done, for the log in Integraciones.
@@ -180,7 +181,12 @@ export async function applyShippingUpdate(order: OrderItem, f: ShippingFields, f
   // Move the order forward only (never back from delivered to shipped). Its own flows run here ("Aviso de envío").
   const target = stage ? STAGE_STATUS[stage] : null;
   let moved = '';
-  if (target && !isVoidStatus(order.status) && target !== order.status && (RANK[target] || 0) > (RANK[order.status] || 0)) {
+  // Its status now: another notice may have moved it since it was read.
+  const { data: row } = target ? await (await db()).from('orders').select('status').eq('id', order.id).maybeSingle() : { data: null };
+  const current = (row?.status as OrderStatus) || order.status;
+  if (target && !isVoidStatus(current) && target !== current && (RANK[target] || 0) > (RANK[current] || 0)) {
+    // The carrier took it before any notice of its guide: it goes through "Enviado", so the "Aviso de envío" flow still runs.
+    if (target === 'admitted' && !RANK[current]) await updateOrderStatus(order.id, 'shipped');
     await updateOrderStatus(order.id, target);
     moved = ` → pedido ${statusLabel(target)}`;
   }

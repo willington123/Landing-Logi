@@ -10,6 +10,7 @@ export const ORDER_STATUS_NAME: Record<OrderStatus, string> = {
   unanswered: 'No contesta',
   confirmed_by_voice: 'Confirmado',
   shipped: 'Enviado',
+  admitted: 'Admitido',
   delivered: 'Entregado',
   returned: 'Devuelto',
   cancelled: 'Cancelado',

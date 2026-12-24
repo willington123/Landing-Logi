@@ -9,7 +9,7 @@ import { orderOrgHeaders } from '@/lib/inbox-stores';
 import { orderStatusName } from '@/lib/order-status';
 import type { OrderItem, OrderStatus } from '@/lib/types';
 
-export const SETTABLE: { id: OrderStatus; label: string }[] = (['pending_call', 'confirmed_by_voice', 'shipped', 'delivered', 'returned', 'cancelled', 'duplicate', 'no_coverage'] as OrderStatus[]).map((id) => ({ id, label: orderStatusName(id) }));
+export const SETTABLE: { id: OrderStatus; label: string }[] = (['pending_call', 'confirmed_by_voice', 'shipped', 'admitted', 'delivered', 'returned', 'cancelled', 'duplicate', 'no_coverage'] as OrderStatus[]).map((id) => ({ id, label: orderStatusName(id) }));
 const label = orderStatusName;
 const PENDING: OrderStatus[] = ['pending_call', 'retry_scheduled', 'calling', 'needs_review', 'unanswered'];
 
@@ -23,6 +23,7 @@ async function setStatus(o: OrderItem, status: OrderStatus) {
 function nextSteps(s: OrderStatus): { id: OrderStatus; text: string; icon: React.ReactNode; cls: string }[] {
   const confirm = { id: 'confirmed_by_voice' as const, text: 'Confirmar', icon: <CheckCircle2 className="w-3.5 h-3.5" />, cls: 'bg-emerald-600 hover:bg-emerald-700 text-white' };
   const ship = { id: 'shipped' as const, text: 'Enviado', icon: <Truck className="w-3.5 h-3.5" />, cls: 'bg-sky-600 hover:bg-sky-700 text-white' };
+  const admit = { id: 'admitted' as const, text: 'Admitido', icon: <PackageCheck className="w-3.5 h-3.5" />, cls: 'bg-cyan-50 hover:bg-cyan-100 text-cyan-800 ring-1 ring-inset ring-cyan-200' };
   const deliver = { id: 'delivered' as const, text: 'Entregado', icon: <PackageCheck className="w-3.5 h-3.5" />, cls: 'bg-green-600 hover:bg-green-700 text-white' };
   const ret = { id: 'returned' as const, text: 'Devuelto', icon: <RotateCcw className="w-3.5 h-3.5" />, cls: 'bg-orange-50 hover:bg-orange-100 text-orange-800 ring-1 ring-inset ring-orange-200' };
   const cancel = { id: 'cancelled' as const, text: 'Cancelar', icon: <XCircle className="w-3.5 h-3.5" />, cls: 'bg-white border border-slate-200 text-slate-700 hover:bg-red-50 hover:text-red-700' };
@@ -30,7 +31,8 @@ function nextSteps(s: OrderStatus): { id: OrderStatus; text: string; icon: React
   const nocov = { id: 'no_coverage' as const, text: 'Fuera de cobertura', icon: <MapPinOff className="w-3.5 h-3.5" />, cls: 'bg-white border border-slate-200 text-fuchsia-700 hover:bg-fuchsia-50' };
   if (PENDING.includes(s)) return [confirm, cancel, dup, nocov];
   if (s === 'confirmed_by_voice') return [ship, cancel, dup, nocov];
-  if (s === 'shipped') return [deliver, ret];
+  if (s === 'shipped') return [admit, deliver, ret];
+  if (s === 'admitted') return [deliver, ret];
   return [];
 }
 

@@ -134,7 +134,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       const f = fieldsOf(b.fields || {}, o);
       const text = oneLine(f.summary) || oneLine(f.novelty);
       if (!text) return fail('Escribe cuál es la novedad.');
-      if (!['shipped', 'confirmed_by_voice'].includes(o.status)) return fail('Solo se anotan novedades en pedidos confirmados o enviados.');
+      if (!['shipped', 'admitted', 'confirmed_by_voice'].includes(o.status)) return fail('Solo se anotan novedades en pedidos confirmados o enviados.');
       patch = { novelty: { reason: 'carrier', fields: { ...f }, text, at: now, since: noveltySince(o, now), by, sent: false, error: null }, ...(f.carrier && !o.carrier ? { carrier: f.carrier } : {}) };
     } else if (b.action === 'resolve') {
       if (!openNovelty(o)) return fail('Este pedido ya no tiene una novedad por resolver. Actualiza la página.', 409);

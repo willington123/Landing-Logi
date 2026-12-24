@@ -1,5 +1,6 @@
 // WhatsApp AI assistant built on Claude: answers customers with the store's information,
 // looks up their orders and hands the chat to a person when needed.
+import { waitsInWarehouse } from '@/lib/shipping';
 import { createHash } from 'crypto';
 import { reportSale } from '@/lib/server/conversions';
 import Anthropic from '@anthropic-ai/sdk';
@@ -109,7 +110,7 @@ async function changesFinished(ids: string[], all: Record<string, BotChatState>)
     .filter((c) => {
       const o = byId.get(c.order_id);
       const at = Date.parse(o?.data?.correctedAt || '');
-      const left = o && (['shipped', 'delivered', 'returned', 'cancelled', 'duplicate'].includes(o.status) || o.data?.trackingNumber);
+      const left = o && (['shipped', 'admitted', 'delivered', 'returned', 'cancelled', 'duplicate'].includes(o.status) || o.data?.trackingNumber);
       return left && isChangeNote(all[c.id], o.data?.orderNumber || '') && at >= Date.parse(all[c.id].pausedAt!);
     })
     .map((c) => ({ id: c.id, open: waitsForReply(c) }));
@@ -162,6 +163,7 @@ const STATUS_TEXT: Record<OrderStatus, string> = {
   unanswered: 'recibido, pendiente de confirmar (no pudimos comunicarnos)',
   confirmed_by_voice: 'confirmado, preparando el despacho',
   shipped: 'despachado, en camino',
+  admitted: 'la transportadora ya lo recibió, va en camino',
   delivered: 'entregado',
   returned: 'devuelto (la transportadora no pudo entregarlo)',
   cancelled: 'cancelado',
@@ -479,7 +481,7 @@ async function ordersFor(phone: string) {
       fecha: new Date(o.createdAt).toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Bogota' }),
       producto: `${o.productName} - ${o.comboName}`,
       total: money(o.totalAmount),
-      estado: STATUS_TEXT[o.status] || o.status,
+      estado: waitsInWarehouse(o) ? 'con guía generada, por entregar a la transportadora' : STATUS_TEXT[o.status] || o.status,
       ciudad: o.city,
       ...(o.carrier ? { transportadora: o.carrier } : {}),
       ...(o.trackingNumber ? { guia: o.trackingNumber } : {}),
@@ -491,7 +493,7 @@ async function openOrdersText(phone: string): Promise<string> {
   const since = new Date(Date.now() - 14 * 24 * 3600 * 1000).toISOString();
   const { data, error } = await (await db()).from('orders').select('data, status').gte('created_at', since).order('created_at', { ascending: false }).limit(500);
   if (error) throw new Error(error.message);
-  const closed: string[] = ['shipped', 'delivered', 'returned', 'cancelled', 'duplicate', 'no_coverage'];
+  const closed: string[] = ['shipped', 'admitted', 'delivered', 'returned', 'cancelled', 'duplicate', 'no_coverage'];
   const open = (data || [])
     .map((r) => ({ ...(r.data as OrderItem), status: r.status as OrderStatus }))
     .filter((o) => !closed.includes(o.status) && samePhone(o, phone))
@@ -530,7 +532,7 @@ async function openOrderFor(phone: string, landingId: string, same: string[] = [
   const since = new Date(Date.now() - 14 * 24 * 3600 * 1000).toISOString();
   const { data, error } = await (await db()).from('orders').select('data, status').gte('created_at', since).order('created_at', { ascending: false }).limit(500);
   if (error) throw new Error(error.message);
-  const closed: string[] = ['shipped', 'delivered', 'returned', 'cancelled', 'duplicate', 'no_coverage'];
+  const closed: string[] = ['shipped', 'admitted', 'delivered', 'returned', 'cancelled', 'duplicate', 'no_coverage'];
   const row = (data || []).find((r) => {
     const o = r.data as OrderItem;
     return (o.landingPageId === landingId || same.includes(o.landingPageId)) && !closed.includes(r.status) && samePhone(o, phone);

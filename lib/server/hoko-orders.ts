@@ -5,7 +5,7 @@ import { GUIDE_STATES, HokoError, createHokoOrder, hokoConfig, hokoOrderDetail }
 import { noveltySince } from '@/lib/novelty';
 import { isVoidStatus, type OrderItem, type OrderStatus } from '@/lib/types';
 
-const SENDABLE = new Set(['confirmed_by_voice', 'shipped', 'delivered']);
+const SENDABLE = new Set(['confirmed_by_voice', 'shipped', 'admitted', 'delivered']);
 type HokoState = NonNullable<OrderItem['hoko']>;
 
 async function readOrder(id: string): Promise<OrderItem | null> {
@@ -79,7 +79,10 @@ export async function hokoGuideUpdate(body: any): Promise<string> {
   });
   // Move the order forward only (never back from delivered to shipped).
   const target = info?.status;
-  const rank: Partial<Record<OrderStatus, number>> = { shipped: 1, delivered: 2, returned: 2 };
-  if (target && target !== order.status && (rank[target] || 0) > (rank[order.status] || 0)) await updateOrderStatus(order.id, target);
+  const rank: Partial<Record<OrderStatus, number>> = { shipped: 1, admitted: 2, delivered: 3, returned: 3 };
+  if (target && target !== order.status && (rank[target] || 0) > (rank[order.status] || 0)) {
+    if (target === 'admitted' && !rank[order.status]) await updateOrderStatus(order.id, 'shipped'); // the "Aviso de envío" flow still runs
+    await updateOrderStatus(order.id, target);
+  }
   return `Pedido ${order.orderNumber}: guía ${info?.name || `estado ${state}`}${target && target !== order.status ? ` → ${target}` : ''}.`;
 }
