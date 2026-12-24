@@ -9,7 +9,7 @@ export interface OpenNovelty {
   since: string; // when it started
 }
 
-const ON_THE_WAY: OrderStatus[] = ['confirmed_by_voice', 'shipped'];
+const ON_THE_WAY: OrderStatus[] = ['confirmed_by_voice', 'shipped', 'admitted'];
 // Hoko guide states that mean the package moves again ("En bodega" doesn't: it's still stuck).
 const HOKO_MOVES = [2, 5, 7, 9, 10, 13, 14, 15];
 const time = (iso?: string | null) => (iso ? new Date(iso).getTime() || 0 : 0);

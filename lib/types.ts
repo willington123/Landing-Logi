@@ -8,7 +8,8 @@ export type OrderStatus =
   | 'unanswered'
   | 'retry_scheduled'
   | 'cancelled'
-  | 'shipped'
+  | 'shipped' // enviado: it has its guide; the package may still be in the store's warehouse
+  | 'admitted' // admitido: the carrier has the package (a carrier's notice, or by hand)
   | 'delivered'
   | 'returned' // devuelto: the carrier brought it back (contraentrega no cobrada)
   | 'duplicate' // duplicado: the same sale came in twice; this copy isn't dispatched
@@ -311,6 +312,7 @@ export interface OrderItem {
   carrier?: string | null; // transportadora, set when marked as shipped
   trackingNumber?: string | null; // número de guía
   trackingUrl?: string | null; // link de la guía (Pregona: url_guia)
+  admittedAt?: string; // when the carrier took the package
   shippedAt?: string; // address before the customer corrected it on the call
   whatsapp?: { ok: boolean; to?: string; messageId?: string; error?: string; at: string }; // confirmation template result
   waFallbackAt?: string | null; // when to send the template if the customer hasn't written (mode "customer writes first")

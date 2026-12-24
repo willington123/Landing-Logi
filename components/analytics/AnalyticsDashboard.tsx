@@ -27,6 +27,7 @@ const STATUS_COLOR: Record<OrderStatus, string> = {
   retry_scheduled: 'bg-purple-400',
   cancelled: 'bg-rose-400',
   shipped: 'bg-teal-500',
+  admitted: 'bg-cyan-600',
   delivered: 'bg-green-600',
   returned: 'bg-orange-500',
   duplicate: 'bg-slate-300',

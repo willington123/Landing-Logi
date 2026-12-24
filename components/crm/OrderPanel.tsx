@@ -276,7 +276,7 @@ export function OrderPanel({
               {spin('shipped', <Truck className="w-3.5 h-3.5" />)} Marcar enviado
             </button>
           )}
-          {status === 'shipped' && (
+          {(status === 'shipped' || status === 'admitted') && (
             <>
               <button onClick={() => setStatus('delivered')} disabled={busy !== null} className={`${btn} bg-green-600 hover:bg-green-700 text-white`}>
                 {spin('delivered', <PackageCheck className="w-3.5 h-3.5" />)} Entregado

@@ -224,6 +224,7 @@ const ORDER_STATUS: Record<string, { label: string; cls: string }> = {
   duplicate: { label: ORDER_STATUS_NAME.duplicate, cls: 'bg-slate-100 text-slate-500 ring-slate-500/15' },
   no_coverage: { label: ORDER_STATUS_NAME.no_coverage, cls: 'bg-fuchsia-50 text-fuchsia-700 ring-fuchsia-600/15' },
   shipped: { label: ORDER_STATUS_NAME.shipped, cls: 'bg-sky-50 text-sky-700 ring-sky-600/15' },
+  admitted: { label: ORDER_STATUS_NAME.admitted, cls: 'bg-cyan-50 text-cyan-800 ring-cyan-600/20' },
   delivered: { label: ORDER_STATUS_NAME.delivered, cls: 'bg-green-50 text-green-700 ring-green-600/15' },
   returned: { label: ORDER_STATUS_NAME.returned, cls: 'bg-orange-50 text-orange-700 ring-orange-600/15' },
 };

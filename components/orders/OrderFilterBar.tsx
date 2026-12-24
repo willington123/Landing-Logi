@@ -2,7 +2,7 @@
 
 // Pedidos: filter bar, summary cards and status tabs.
 import React, { useMemo, useState } from 'react';
-import { CalendarDays, ChevronDown, FilterX, Package, ShieldAlert, Truck, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, FilterX, Package, ShieldAlert, Truck, Warehouse, X } from 'lucide-react';
 import type { OrderItem } from '@/lib/types';
 import {
   DATE_LABEL,
@@ -113,6 +113,7 @@ export function OrderFilterBar({
   if (filters.wa) active.push({ label: WA_LABEL[filters.wa], off: { wa: '' } });
   if (filters.utm) active.push({ label: filters.utm, off: { utm: '' } });
   if (filters.noGuide) active.push({ label: 'Sin guía', off: { noGuide: false } });
+  if (filters.inWarehouse) active.push({ label: 'En bodega', off: { inWarehouse: false } });
   if (filters.noDropi) active.push({ label: 'Falta en Dropi', off: { noDropi: false } });
   if (filters.risk) active.push({ label: 'Con riesgo', off: { risk: false } });
 
@@ -215,6 +216,15 @@ export function OrderFilterBar({
           className={`h-9 px-3 rounded-lg border max-md:justify-center text-[13px] inline-flex items-center gap-1.5 transition ${filters.noGuide ? `${selectOn}` : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}
         >
           <Truck className="w-4 h-4" /> Sin guía
+        </button>
+        <button
+          type="button"
+          onClick={() => set({ inWarehouse: !filters.inWarehouse })}
+          aria-pressed={filters.inWarehouse}
+          title="Ya tienen guía, pero la transportadora todavía no los ha recibido"
+          className={`h-9 px-3 rounded-lg border max-md:justify-center text-[13px] inline-flex items-center gap-1.5 transition ${filters.inWarehouse ? `${selectOn}` : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+        >
+          <Warehouse className="w-4 h-4" /> En bodega
         </button>
         <button
           type="button"

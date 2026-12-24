@@ -59,7 +59,7 @@ export interface FlowLogItem {
   steps: { action: string; ok: boolean; error?: string; note?: string }[];
 }
 
-export const ORDER_STATUS_OPTIONS: { id: OrderStatus; label: string }[] = (['pending_call', 'confirmed_by_voice', 'needs_review', 'unanswered', 'shipped', 'delivered', 'returned', 'cancelled', 'duplicate', 'no_coverage'] as OrderStatus[]).map((id) => ({ id, label: orderStatusName(id) }));
+export const ORDER_STATUS_OPTIONS: { id: OrderStatus; label: string }[] = (['pending_call', 'confirmed_by_voice', 'needs_review', 'unanswered', 'shipped', 'admitted', 'delivered', 'returned', 'cancelled', 'duplicate', 'no_coverage'] as OrderStatus[]).map((id) => ({ id, label: orderStatusName(id) }));
 export const APPT_STATUS_OPTIONS: { id: AppointmentStatus; label: string }[] = [
   { id: 'confirmed', label: 'Confirmada' },
   { id: 'cancelled', label: 'Cancelada' },

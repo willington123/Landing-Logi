@@ -107,9 +107,9 @@ export function deliveryReport(orders: OrderItem[], landings: { id: string; prod
   const depts = new Map<string, string>(); // city key → its department as written
 
   orders.forEach((o, i) => {
-    if (o.status !== 'delivered' && o.status !== 'returned' && o.status !== 'shipped') return;
+    if (o.status !== 'delivered' && o.status !== 'returned' && o.status !== 'shipped' && o.status !== 'admitted') return;
     if (since !== null && Date.parse(o.createdAt) < since) return;
-    const kind = o.status === 'shipped' ? 'moving' : o.status;
+    const kind = o.status === 'shipped' || o.status === 'admitted' ? 'moving' : o.status;
     const count = (t: Tally) => {
       t[kind]++;
       if (kind === 'returned') t.lost += o.totalAmount || 0;

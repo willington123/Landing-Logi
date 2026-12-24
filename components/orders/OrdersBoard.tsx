@@ -9,6 +9,7 @@ import React, { useMemo, useState } from 'react';
 import { orderOrgHeaders, storeColor } from '@/lib/inbox-stores';
 import { AlertTriangle, Loader2, MapPin, Truck, X } from 'lucide-react';
 import { logiStore } from '@/lib/store';
+import { waitsInWarehouse } from '@/lib/shipping';
 import { CARRIERS } from '@/lib/crm';
 import type { OrderItem, OrderStatus } from '@/lib/types';
 
@@ -26,6 +27,7 @@ export const BOARD_COLUMNS: BoardColumn[] = [
   { id: 'unanswered', label: 'No contesta', statuses: ['unanswered'], target: 'unanswered', tone: 'bg-orange-500' },
   { id: 'confirmed', label: 'Confirmados', statuses: ['confirmed_by_voice'], target: 'confirmed_by_voice', tone: 'bg-emerald-500' },
   { id: 'shipped', label: 'Enviados', statuses: ['shipped'], target: 'shipped', tone: 'bg-sky-500' },
+  { id: 'admitted', label: 'Admitidos', statuses: ['admitted'], target: 'admitted', tone: 'bg-cyan-600' },
   { id: 'delivered', label: 'Entregados', statuses: ['delivered'], target: 'delivered', tone: 'bg-green-600' },
   { id: 'returned', label: 'Devueltos', statuses: ['returned'], target: 'returned', tone: 'bg-orange-500' },
   { id: 'cancelled', label: 'Cancelados', statuses: ['cancelled'], target: 'cancelled', tone: 'bg-red-500' },
@@ -40,12 +42,13 @@ const DAY = 86400000;
 // How long the order has been in its stage, and whether that is too long.
 export function stageAge(o: OrderItem, now = Date.now()): { days: number; since: string | null; alert: string | null } {
   const since =
-    o.status === 'shipped' ? o.shippedAt || o.confirmedAt || o.createdAt : o.status === 'confirmed_by_voice' ? o.confirmedAt || o.createdAt : o.createdAt;
+    o.status === 'admitted' ? o.admittedAt || o.shippedAt || o.guideAt || o.createdAt : o.status === 'shipped' ? o.shippedAt || o.guideAt || o.confirmedAt || o.createdAt : o.status === 'confirmed_by_voice' ? o.confirmedAt || o.createdAt : o.createdAt;
   const days = since ? Math.floor((now - new Date(since).getTime()) / DAY) : 0;
   let alert: string | null = null;
   if (['pending_call', 'retry_scheduled', 'needs_review', 'unanswered'].includes(o.status) && days >= 1) alert = `${days} d sin confirmar`;
   if (o.status === 'confirmed_by_voice' && days >= 2) alert = `${days} d sin despachar`;
-  if (o.status === 'shipped' && days >= 6) alert = `${days} d en camino`;
+  if (waitsInWarehouse(o)) alert = days >= 1 ? `${days} d en bodega` : null;
+  else if ((o.status === 'shipped' || o.status === 'admitted') && days >= 6) alert = `${days} d en camino`;
   return { days, since: since || null, alert };
 }
 
@@ -209,7 +212,7 @@ export default function OrdersBoard({
                           {o.city || '—'}
                         </span>
                       </div>
-                      {o.status === 'shipped' && (o.carrier || o.trackingNumber) && (
+                      {(o.status === 'shipped' || o.status === 'admitted') && (o.carrier || o.trackingNumber) && (
                         <p className="text-[11px] text-sky-700 mt-1 truncate inline-flex items-center gap-1">
                           <Truck className="w-3 h-3 shrink-0" />
                           {[o.carrier, o.trackingNumber].filter(Boolean).join(' · ')}

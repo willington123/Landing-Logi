@@ -36,7 +36,7 @@ export interface CapiClient {
   url?: string;
 }
 
-const CONFIRMED = new Set(['confirmed_by_voice', 'shipped', 'delivered', 'returned']);
+const CONFIRMED = new Set(['confirmed_by_voice', 'shipped', 'admitted', 'delivered', 'returned']);
 
 async function writeSetting(id: string, data: unknown) {
   const { error } = await (await db()).from('settings').upsert({ id, data });

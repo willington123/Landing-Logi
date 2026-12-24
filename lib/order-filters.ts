@@ -1,8 +1,9 @@
 // Pedidos: filters, status tabs and the summary above the table.
+import { waitsInWarehouse } from '@/lib/shipping';
 import { isVoidStatus, type OrderItem, type OrderStatus } from '@/lib/types';
 
 export type DateRange = 'all' | 'today' | 'yesterday' | '7d' | '30d' | 'month' | 'lastMonth' | 'custom';
-export type StatusTab = 'all' | 'pending' | 'review' | 'unanswered' | 'confirmed' | 'shipped' | 'delivered' | 'returned' | 'cancelled' | 'duplicate' | 'no_coverage';
+export type StatusTab = 'all' | 'pending' | 'review' | 'unanswered' | 'confirmed' | 'shipped' | 'admitted' | 'delivered' | 'returned' | 'cancelled' | 'duplicate' | 'no_coverage';
 export type WaFilter = '' | 'sent' | 'failed' | 'waiting' | 'confirmed_wa' | 'none';
 export type Origin = 'shopify' | 'shopify_cart' | 'landing' | 'whatsapp_bot' | 'manual';
 export type OriginFilter = '' | Origin;
@@ -27,12 +28,13 @@ export interface OrderFilters {
   wa: WaFilter;
   utm: string; // utmCampaign, "(sin campaña)" for none
   noGuide: boolean;
+  inWarehouse: boolean; // guide made, the carrier hasn't taken it yet
   noDropi: boolean; // confirmed orders not yet in Dropi
   origin: OriginFilter;
   risk: boolean; // may come back (lib/risk.ts); the page applies it, it needs the whole history
 }
 
-export const EMPTY_FILTERS: OrderFilters = { date: 'all', from: '', to: '', status: 'all', landing: '', place: '', wa: '', utm: '', noGuide: false, noDropi: false, origin: '', risk: false };
+export const EMPTY_FILTERS: OrderFilters = { date: 'all', from: '', to: '', status: 'all', landing: '', place: '', wa: '', utm: '', noGuide: false, inWarehouse: false, noDropi: false, origin: '', risk: false };
 
 export const DATE_LABEL: Record<DateRange, string> = {
   all: 'Todas las fechas',
@@ -52,6 +54,7 @@ export const STATUS_TABS: { id: StatusTab; label: string; statuses: OrderStatus[
   { id: 'unanswered', label: 'No contesta', statuses: ['unanswered'] },
   { id: 'confirmed', label: 'Confirmados', statuses: ['confirmed_by_voice'] },
   { id: 'shipped', label: 'Enviados', statuses: ['shipped'] },
+  { id: 'admitted', label: 'Admitidos', statuses: ['admitted'] },
   { id: 'delivered', label: 'Entregados', statuses: ['delivered'] },
   { id: 'returned', label: 'Devueltos', statuses: ['returned'] },
   { id: 'cancelled', label: 'Cancelados', statuses: ['cancelled'] },
@@ -132,7 +135,8 @@ export function matchesBase(o: OrderItem, f: OrderFilters, search: string, bound
   if (!matchesWa(o, f.wa)) return false;
   if (f.origin && orderOrigin(o) !== f.origin) return false;
   if (f.utm && (o.utmCampaign || NO_CAMPAIGN) !== f.utm) return false;
-  if (f.noGuide && (o.trackingNumber || !['confirmed_by_voice', 'shipped'].includes(o.status))) return false;
+  if (f.noGuide && (o.trackingNumber || !['confirmed_by_voice', 'shipped', 'admitted'].includes(o.status))) return false;
+  if (f.inWarehouse && !waitsInWarehouse(o)) return false;
   if (f.noDropi && (o.inDropi || o.dropi?.orderId || o.status !== 'confirmed_by_voice')) return false;
   const q = norm(search.trim());
   if (q) {
@@ -144,7 +148,7 @@ export function matchesBase(o: OrderItem, f: OrderFilters, search: string, bound
 
 export const inTab = (o: OrderItem, tab: StatusTab) => tab === 'all' || (STATUS_TABS.find((t) => t.id === tab)?.statuses || []).includes(o.status);
 
-const CONFIRMED: OrderStatus[] = ['confirmed_by_voice', 'shipped', 'delivered', 'returned'];
+const CONFIRMED: OrderStatus[] = ['confirmed_by_voice', 'shipped', 'admitted', 'delivered', 'returned'];
 export const isConfirmedStatus = (s: OrderStatus) => CONFIRMED.includes(s);
 
 // The one confirmation rate of Konnexa (Pedidos, Analíticas, Inicio, Rentabilidad, MCP): over orders already decided
@@ -175,7 +179,7 @@ export function summarize(list: OrderItem[]) {
 }
 
 export function activeFilterCount(f: OrderFilters) {
-  return (f.date !== 'all' ? 1 : 0) + (f.landing ? 1 : 0) + (f.place ? 1 : 0) + (f.wa ? 1 : 0) + (f.utm ? 1 : 0) + (f.noGuide ? 1 : 0) + (f.noDropi ? 1 : 0) + (f.origin ? 1 : 0) + (f.risk ? 1 : 0);
+  return (f.date !== 'all' ? 1 : 0) + (f.landing ? 1 : 0) + (f.place ? 1 : 0) + (f.wa ? 1 : 0) + (f.utm ? 1 : 0) + (f.noGuide ? 1 : 0) + (f.inWarehouse ? 1 : 0) + (f.noDropi ? 1 : 0) + (f.origin ? 1 : 0) + (f.risk ? 1 : 0);
 }
 
 export function cleanSavedFilters(raw: unknown): OrderFilters {
@@ -190,6 +194,7 @@ export function cleanSavedFilters(raw: unknown): OrderFilters {
   if (r.wa && r.wa in WA_LABEL) f.wa = r.wa;
   if (typeof r.utm === 'string') f.utm = r.utm;
   f.noGuide = Boolean(r.noGuide);
+  f.inWarehouse = Boolean(r.inWarehouse);
   f.noDropi = Boolean(r.noDropi);
   f.risk = Boolean(r.risk);
   if (r.origin && r.origin in ORIGIN_LABEL) f.origin = r.origin;

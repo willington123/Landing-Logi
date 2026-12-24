@@ -376,6 +376,13 @@ export default function OrdersPage() {
             <span>{orderStatusName(status)}</span>
           </span>
         );
+      case 'admitted':
+        return (
+          <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap bg-cyan-50 text-cyan-800 ring-1 ring-inset ring-cyan-600/15">
+            <Truck className="w-3.5 h-3.5 text-cyan-600" />
+            <span>{orderStatusName(status)}</span>
+          </span>
+        );
       case 'delivered':
         return (
           <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap bg-green-50 text-green-700 ring-1 ring-inset ring-green-600/15">

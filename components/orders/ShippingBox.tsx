@@ -2,6 +2,7 @@
 
 // In the order detail: "Ya está en Dropi" (marked by hand) and the tracking number. After typing the number, the
 // store sees the WhatsApp message for the customer, can edit it, and only sends it after confirming.
+import { waitsInWarehouse } from '@/lib/shipping';
 import { openNovelty } from '@/lib/novelty';
 import React, { useEffect, useRef, useState } from 'react';
 import { compressImage, fileToDataUrl } from '@/lib/image-utils';
@@ -112,7 +113,7 @@ export default function ShippingBox({ order, onChanged }: { order: OrderItem; on
       const d = await call<Preview>(`/api/orders/${order.id}/guide?carrier=${encodeURIComponent(carrier)}&tracking=${encodeURIComponent(tracking.trim())}`, { headers: orderOrgHeaders(order) });
       setPreview(d);
       setMessage(d.message);
-      setMarkShipped(!['shipped', 'delivered', 'returned', 'cancelled', 'duplicate', 'no_coverage'].includes(order.status));
+      setMarkShipped(!['shipped', 'admitted', 'delivered', 'returned', 'cancelled', 'duplicate', 'no_coverage'].includes(order.status));
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -296,7 +297,7 @@ export default function ShippingBox({ order, onChanged }: { order: OrderItem; on
                 </p>
               </div>
             )}
-            {!['shipped', 'delivered', 'returned', 'cancelled', 'duplicate', 'no_coverage'].includes(order.status) && (
+            {!['shipped', 'admitted', 'delivered', 'returned', 'cancelled', 'duplicate', 'no_coverage'].includes(order.status) && (
               <label className="flex items-center gap-2 text-[12.5px] text-slate-700">
                 <input type="checkbox" checked={markShipped} onChange={(e) => setMarkShipped(e.target.checked)} className="w-4 h-4 accent-brand-blue" />
                 Marcar el pedido como <b>Enviado</b>
@@ -353,13 +354,18 @@ function Warn({ children }: { children: React.ReactNode }) {
 export function ShipBadges({ order }: { order: OrderItem }) {
   const dropi = Boolean(order.inDropi || order.dropi?.orderId);
   const novelty = openNovelty(order);
-  if (!dropi && !order.trackingNumber && !novelty) return null;
+  if (!dropi && !order.trackingNumber && !novelty && !waitsInWarehouse(order)) return null;
   return (
     <>
       {dropi && <span title="Ya está en Dropi" className="text-[10px] font-semibold font-sans px-1.5 py-0.5 rounded bg-orange-50 text-orange-700">Dropi</span>}
       {order.trackingNumber && (
         <span title={`Guía ${order.trackingNumber}${order.carrier ? ` · ${order.carrier}` : ''}`} className="text-[10px] font-semibold font-sans px-1.5 py-0.5 rounded bg-sky-50 text-sky-700">
           Guía
+        </span>
+      )}
+      {waitsInWarehouse(order) && (
+        <span title="Ya tiene guía, pero la transportadora todavía no lo ha recibido" className="text-[10px] font-semibold font-sans px-1.5 py-0.5 rounded bg-amber-100 text-amber-900">
+          En bodega
         </span>
       )}
       {novelty && (

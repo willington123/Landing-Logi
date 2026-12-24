@@ -21,6 +21,7 @@ export interface SchedulerInfo {
   lastCronAt?: string; // last run started by the scheduled task itself
   lastDeniedAt?: string; // last call to /api/cron/run with a wrong CRON_SECRET
   lastWa?: { at: string; sent: number; failed: number; error?: string }; // last run that sent (or tried) fallback templates
+  admittedSweptAt?: string; // lib/server/admitted-sweep.ts ran (once per store)
   lastError?: { at: string; error: string };
 }
 
@@ -40,12 +41,13 @@ export async function getSchedulerInfo(): Promise<SchedulerInfo> {
   return (data?.data as SchedulerInfo) || {};
 }
 
-async function noteRun(source: RunSource) {
+async function noteRun(source: RunSource): Promise<SchedulerInfo> {
   const now = new Date().toISOString();
   const current = await getSchedulerInfo().catch(() => ({}) as SchedulerInfo);
   await (await db())
     .from('settings')
     .upsert({ id: 'scheduler', data: { ...current, lastRunAt: now, lastSource: source, ...(source === 'cron' ? { lastCronAt: now } : {}) } });
+  return current;
 }
 
 async function patchInfo(patch: Partial<SchedulerInfo>) {
@@ -92,7 +94,12 @@ export async function runScheduled(origin?: string, source: RunSource = 'cron') 
 
 async function runScheduledForOrg(origin: string | undefined, source: RunSource, deadline = Date.now() + 40000) {
   if (!cloudEnabled()) return { calls: null, whatsapp: null, followUps: null, reminders: null, comeBack: null };
-  await noteRun(source).catch(() => {});
+  const info = await noteRun(source).catch(() => null);
+  if (info && !info.admittedSweptAt)
+    await (await import('@/lib/server/admitted-sweep'))
+      .sweepAdmitted()
+      .then(() => patchInfo({ admittedSweptAt: new Date().toISOString() }))
+      .catch((e) => console.error('Admitidos:', e));
   const [calls, whatsapp, followUps, reminders, comeBack] = await Promise.all([
     processCallQueue(origin).catch((e) => ({ error: String(e?.message || e) })),
     processWaFallback().catch((e) => ({ sent: 0, failed: 0, error: String(e?.message || e) })),

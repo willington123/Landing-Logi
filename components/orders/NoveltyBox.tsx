@@ -93,7 +93,7 @@ export default function NoveltyBox({ order, onChanged, startOpen = false, onClos
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, f, order.id]);
 
-  if (!order.trackingNumber && order.status !== 'shipped') return null;
+  if (!order.trackingNumber && order.status !== 'shipped' && order.status !== 'admitted') return null;
   const last = order.novelty;
   const pending = openNovelty(order);
   const solved = !pending && order.noveltyResolved && order.noveltyResolved.at >= (last?.at || '') ? order.noveltyResolved : null;
