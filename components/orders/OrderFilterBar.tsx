@@ -2,10 +2,12 @@
 
 // Pedidos: filter bar, summary cards and status tabs.
 import React, { useMemo, useState } from 'react';
-import { CalendarDays, ChevronDown, FilterX, Package, ShieldAlert, Truck, Warehouse, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, FilterX, Package, ShieldAlert, Truck, X } from 'lucide-react';
+import { SHIP_PLACES, shipPlace } from '@/lib/ship-place';
 import type { OrderItem } from '@/lib/types';
 import {
   DATE_LABEL,
+  inTab,
   NO_CAMPAIGN,
   ORIGIN_LABEL,
   STATUS_TABS,
@@ -98,6 +100,17 @@ export function OrderFilterBar({
     return out;
   }, [base]);
 
+  // Where the packages of this tab are.
+  const shipCounts = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const o of base) {
+      const p = hideStatus || inTab(o, filters.status) ? shipPlace(o) : null;
+      if (p) out[p.id] = (out[p.id] || 0) + 1;
+    }
+    return out;
+  }, [base, filters.status, hideStatus]);
+  const shipChips = SHIP_PLACES.filter((p) => shipCounts[p.id] || filters.ship === p.id);
+
   const s = useMemo(() => summarize(base), [base]);
   const nFilters = activeFilterCount(filters);
   const anyWa = all.some((o) => o.whatsapp || o.waFallbackAt || o.confirmedVia === 'whatsapp');
@@ -113,7 +126,7 @@ export function OrderFilterBar({
   if (filters.wa) active.push({ label: WA_LABEL[filters.wa], off: { wa: '' } });
   if (filters.utm) active.push({ label: filters.utm, off: { utm: '' } });
   if (filters.noGuide) active.push({ label: 'Sin guía', off: { noGuide: false } });
-  if (filters.inWarehouse) active.push({ label: 'En bodega', off: { inWarehouse: false } });
+  if (filters.ship) active.push({ label: SHIP_PLACES.find((p) => p.id === filters.ship)?.label || '', off: { ship: '' } });
   if (filters.noDropi) active.push({ label: 'Falta en Dropi', off: { noDropi: false } });
   if (filters.risk) active.push({ label: 'Con riesgo', off: { risk: false } });
 
@@ -219,15 +232,6 @@ export function OrderFilterBar({
         </button>
         <button
           type="button"
-          onClick={() => set({ inWarehouse: !filters.inWarehouse })}
-          aria-pressed={filters.inWarehouse}
-          title="Ya tienen guía, pero la transportadora todavía no los ha recibido"
-          className={`h-9 px-3 rounded-lg border max-md:justify-center text-[13px] inline-flex items-center gap-1.5 transition ${filters.inWarehouse ? `${selectOn}` : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}
-        >
-          <Warehouse className="w-4 h-4" /> En bodega
-        </button>
-        <button
-          type="button"
           onClick={() => set({ noDropi: !filters.noDropi })}
           aria-pressed={filters.noDropi}
           title="Confirmados que todavía no están marcados como subidos a Dropi"
@@ -284,7 +288,7 @@ export function OrderFilterBar({
             <button
               key={t.id}
               type="button"
-              onClick={() => set({ status: t.id as StatusTab })}
+              onClick={() => set({ status: t.id as StatusTab, ship: '' })}
               className={`h-9 md:h-8 px-3 shrink-0 rounded-full text-[13px] font-medium whitespace-nowrap inline-flex items-center gap-1.5 transition ${on ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}`}
             >
               {t.label}
@@ -293,6 +297,29 @@ export function OrderFilterBar({
           );
         })}
       </div>
+
+      {/* Where the packages on the way are */}
+      {(shipChips.some((p) => p.id !== 'none') || filters.ship) && (
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 -mx-4 px-4 md:mx-0 md:px-0 md:flex-wrap md:overflow-visible" role="group" aria-label="Dónde va el paquete">
+          <span className="text-[12px] text-slate-500 shrink-0 mr-0.5">Dónde va:</span>
+          {shipChips.map((p) => {
+            const on = filters.ship === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                title={p.hint}
+                aria-pressed={on}
+                onClick={() => set({ ship: on ? '' : p.id })}
+                className={`h-9 md:h-7 px-2.5 shrink-0 rounded-lg text-[12px] font-medium whitespace-nowrap inline-flex items-center gap-1.5 transition ${on ? 'bg-slate-900 text-white' : `${p.cls} hover:ring-1 hover:ring-inset hover:ring-slate-300`}`}
+              >
+                {p.label}
+                <span className="text-[11px] font-semibold opacity-70">{shipCounts[p.id] || 0}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
