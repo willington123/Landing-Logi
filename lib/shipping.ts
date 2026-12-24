@@ -43,7 +43,8 @@ export function shipStageOf(estado: string, novelty?: string | null): ShipStage 
 
 // "Archivada", "Digitalizada" (Interrapidísimo): the carrier closed the guide's papers. It comes after "Entregada", but
 // also after a return, and says nothing by itself.
-export const isClosedText = (estado?: string | null) => / (archivad|digitalizad)[ao] /.test(plainWords(estado || ''));
+// ("Entregada digitalizada", Envía, does say it: that's delivered.)
+export const isClosedText = (estado?: string | null) => / (archivad|digitalizad)[ao] /.test(plainWords(estado || '')) && !['delivered', 'returned'].includes(shipStageOf(estado || '') || '');
 
 // How a closed guide ended, by the last thing known before: returned → returned; a novelty → unknown (null, the team
 // decides); on its way → delivered. With nothing known before → null.
@@ -59,6 +60,14 @@ export function closedStage(before: { text: string; stage: ShipStage | null; nov
 // Closed by the carrier and Konnexa can't tell whether it was delivered or came back.
 export const closedUnknown = (o: { status: OrderStatus; shipStatus?: { stage: ShipStage | null; text: string } }) =>
   (o.status === 'shipped' || o.status === 'admitted') && !o.shipStatus?.stage && isClosedText(o.shipStatus?.text);
+
+// The same guide written in two ways: Envía prints "034060227525" and LogiGho may send "34060227525"; people type spaces.
+const guideKey = (g?: string | null) => String(g || '').replace(/[^a-z0-9]/gi, '').replace(/^0+/, '').toUpperCase();
+export const sameGuide = (a?: string | null, b?: string | null) => Boolean(guideKey(a)) && guideKey(a) === guideKey(b);
+export function guideForms(g: string): string[] {
+  const k = guideKey(g);
+  return Array.from(new Set([g, ...(k.length >= 6 ? [k, `0${k}`, `00${k}`, `000${k}`] : [])]));
+}
 
 // What the order's status becomes (it only moves forward).
 export const STAGE_STATUS: Record<ShipStage, OrderStatus> = {
