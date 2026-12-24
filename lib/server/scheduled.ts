@@ -21,7 +21,7 @@ export interface SchedulerInfo {
   lastCronAt?: string; // last run started by the scheduled task itself
   lastDeniedAt?: string; // last call to /api/cron/run with a wrong CRON_SECRET
   lastWa?: { at: string; sent: number; failed: number; error?: string }; // last run that sent (or tried) fallback templates
-  admittedSwept2At?: string; // lib/server/admitted-sweep.ts ran (once per store)
+  shipSweptAt?: string; // lib/server/shipping-sweep.ts ran (once per store)
   lastError?: { at: string; error: string };
 }
 
@@ -95,11 +95,11 @@ export async function runScheduled(origin?: string, source: RunSource = 'cron') 
 async function runScheduledForOrg(origin: string | undefined, source: RunSource, deadline = Date.now() + 40000) {
   if (!cloudEnabled()) return { calls: null, whatsapp: null, followUps: null, reminders: null, comeBack: null };
   const info = await noteRun(source).catch(() => null);
-  if (info && !info.admittedSwept2At)
-    await (await import('@/lib/server/admitted-sweep'))
-      .sweepAdmitted()
-      .then(() => patchInfo({ admittedSwept2At: new Date().toISOString() }))
-      .catch((e) => console.error('Admitidos:', e));
+  if (info && !info.shipSweptAt)
+    await (await import('@/lib/server/shipping-sweep'))
+      .sweepShipped()
+      .then(() => patchInfo({ shipSweptAt: new Date().toISOString() }))
+      .catch((e) => console.error('Estados de envío:', e));
   const [calls, whatsapp, followUps, reminders, comeBack] = await Promise.all([
     processCallQueue(origin).catch((e) => ({ error: String(e?.message || e) })),
     processWaFallback().catch((e) => ({ sent: 0, failed: 0, error: String(e?.message || e) })),

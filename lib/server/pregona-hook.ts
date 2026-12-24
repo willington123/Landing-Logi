@@ -6,7 +6,7 @@
 import { noveltySince } from '@/lib/novelty';
 import { randomBytes, timingSafeEqual } from 'crypto';
 import { db, patchOrderData, updateOrderStatus } from '@/lib/server/db';
-import { STAGE_STATUS, shipStageLabel, shipStageOf, type ShipStage } from '@/lib/shipping';
+import { closedStage, isClosedText, STAGE_STATUS, shipStageLabel, shipStageOf, type ShipStage } from '@/lib/shipping';
 import { statusLabel } from '@/lib/flows';
 import { isVoidStatus, type OrderItem, type OrderStatus } from '@/lib/types';
 
@@ -154,6 +154,7 @@ export interface ShippingFields {
   guia: string;
   transportadora: string;
   urlGuia: string;
+  unsure?: boolean; // a closed guide whose previous state was a novelty: don't guess how it ended
   stage?: ShipStage | null; // when the sender already says what kind of change it is (LogiGho's event type)
 }
 
@@ -161,7 +162,8 @@ export interface ShippingFields {
 // forward and start the "El envío cambia" flows. Repeats change nothing.
 export async function applyShippingUpdate(order: OrderItem, f: ShippingFields, from: { source: string; by: string }): Promise<{ ok: boolean; status: number; result: string }> {
   const { estado, novedad, guia, transportadora, urlGuia } = f;
-  const stage: ShipStage | null = f.stage || shipStageOf(estado, novedad) || (guia && !order.trackingNumber ? 'guide' : null);
+  const before = order.shipStatus ? [order.shipStatus, ...(order.shipStatus.history || [])] : [];
+  const stage: ShipStage | null = f.stage || (isClosedText(estado) && !f.unsure ? closedStage(before) : null) || shipStageOf(estado, novedad) || (guia && !order.trackingNumber ? 'guide' : null);
   const now = new Date().toISOString();
   const text = estado || (stage ? shipStageLabel(stage) : 'Actualización');
   const prev = order.shipStatus;
@@ -195,7 +197,7 @@ export async function applyShippingUpdate(order: OrderItem, f: ShippingFields, f
     const fresh = { ...order, status: target && moved ? target : order.status, shipStatus: { stage, text, novelty: novedad || null, at: now, source: from.source }, trackingNumber: guia || order.trackingNumber, trackingUrl: urlGuia || order.trackingUrl, carrier: transportadora || order.carrier } as OrderItem;
     await (await import('@/lib/server/flows')).emitFlowEvent({ type: 'shipping_update', order: fresh, stage, key: stage === 'novelty' ? (novedad || text).slice(0, 80) : '' });
   }
-  return { ok: true, status: 200, result: `Pedido ${order.orderNumber}: ${text}${guia ? ` · guía ${guia}` : ''}${newUrl ? ' · link de la guía' : ''}${novedad ? ` · novedad: ${novedad}` : ''}${moved}.` };
+  return { ok: true, status: 200, result: `Pedido ${order.orderNumber}: ${text}${guia ? ` · guía ${guia}` : ''}${newUrl ? ' · link de la guía' : ''}${novedad ? ` · novedad: ${novedad}` : ''}${moved}${!stage && isClosedText(estado) && (order.status === 'shipped' || order.status === 'admitted') ? ' · revisa si se entregó o se devolvió' : ''}.` };
 }
 
 // ---------- who is calling ----------

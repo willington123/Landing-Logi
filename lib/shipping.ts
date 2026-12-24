@@ -41,6 +41,25 @@ export function shipStageOf(estado: string, novelty?: string | null): ShipStage 
   return null;
 }
 
+// "Archivada", "Digitalizada" (Interrapidísimo): the carrier closed the guide's papers. It comes after "Entregada", but
+// also after a return, and says nothing by itself.
+export const isClosedText = (estado?: string | null) => / (archivad|digitalizad)[ao] /.test(plain(estado || ''));
+
+// How a closed guide ended, by the last thing known before: returned → returned; a novelty → unknown (null, the team
+// decides); on its way → delivered. With nothing known before → null.
+export function closedStage(before: { text: string; stage: ShipStage | null; novelty?: string | null }[]): ShipStage | null {
+  for (const h of before) {
+    if (isClosedText(h.text)) continue;
+    const s = h.stage || shipStageOf(h.text, h.novelty);
+    if (s) return s === 'returned' ? 'returned' : s === 'novelty' ? null : 'delivered';
+  }
+  return null;
+}
+
+// Closed by the carrier and Konnexa can't tell whether it was delivered or came back.
+export const closedUnknown = (o: { status: OrderStatus; shipStatus?: { stage: ShipStage | null; text: string } }) =>
+  (o.status === 'shipped' || o.status === 'admitted') && !o.shipStatus?.stage && isClosedText(o.shipStatus?.text);
+
 // What the order's status becomes (it only moves forward).
 export const STAGE_STATUS: Record<ShipStage, OrderStatus> = {
   guide: 'shipped',

@@ -11,7 +11,7 @@ import { storedIntegrations, updateIntegrations } from '@/lib/server/integration
 import { samePhone } from '@/lib/server/wa-store';
 import { normalizePhone } from '@/lib/phone';
 import { applyShippingUpdate, findByExterno, linkOf } from '@/lib/server/pregona-hook';
-import { shipStageOf, type ShipStage } from '@/lib/shipping';
+import { isClosedText, shipStageOf, type ShipStage } from '@/lib/shipping';
 import { VOID_STATUS_FILTER, type OrderItem, type OrderStatus } from '@/lib/types';
 
 export interface LogiGhoStored {
@@ -129,13 +129,19 @@ export function parseNotice(body: any) {
   const urlGuia = linkOf(clean(p.urlEtiqueta || p.url_guia || '', 500));
   const refs = [p.referencia, p.numeroPedido, p.pedido, p.orden, p.idExterno, p.id_externo].map((v) => clean(v, 60)).filter(Boolean);
   const phone = clean(data.destinatario?.telefono, 30);
-  const stage = (tipo in EVENT_STAGE ? EVENT_STAGE[tipo] : null) || (tipo === 'pedido.anulado' ? null : stageByCategory(categoria, estadoTexto, novedad));
+  // "Archivada": how it ended is in the category, in the dates or in the state before.
+  const closed = isClosedText(estadoTexto);
+  const last = clean(p.estadoAnterior?.categoria, 40).toUpperCase();
+  const lastStage = CATEGORY_STAGE[last] || shipStageOf(clean(p.estadoAnterior?.texto, 120));
+  const ended = [EVENT_STAGE[tipo], CATEGORY_STAGE[categoria.toUpperCase()], p.fechas?.devolucion ? 'returned' : null, p.fechas?.entrega ? 'delivered' : null, lastStage].find((s) => s === 'delivered' || s === 'returned') as ShipStage | undefined;
+  const unsure = closed && !ended && lastStage === 'novelty';
+  const stage = closed ? ended || null : (tipo in EVENT_STAGE ? EVENT_STAGE[tipo] : null) || (tipo === 'pedido.anulado' ? null : stageByCategory(categoria, estadoTexto, novedad));
   const estado = estadoTexto || (tipo === 'pedido.creado' ? 'Guía generada' : '');
-  return { tipo, guia, estado, novedad, transportadora, urlGuia, refs, phone, stage };
+  return { tipo, guia, estado, novedad, transportadora, urlGuia, refs, phone, stage, unsure };
 }
 
 export async function logiGhoUpdate(body: any): Promise<{ ok: boolean; status: number; result: string }> {
-  const { tipo, guia, estado, novedad, transportadora, urlGuia, refs, phone, stage } = parseNotice(body);
+  const { tipo, guia, estado, novedad, transportadora, urlGuia, refs, phone, stage, unsure } = parseNotice(body);
   if (!guia) return { ok: false, status: 400, result: `Aviso ${tipo || 'sin tipo'}: no trae número de guía.` };
   const found = await findOrderForGuide(guia, refs, phone);
   if (!found)
@@ -145,7 +151,7 @@ export async function logiGhoUpdate(body: any): Promise<{ ok: boolean; status: n
       result: `Guía ${guia}: no encontré el pedido en Konnexa${phone ? '' : ' (activa «Incluir datos del destinatario» en LogiGho para buscarlo por el celular)'}.`,
     };
   if (tipo === 'pedido.anulado') return { ok: true, status: 200, result: `Pedido ${found.order.orderNumber}: LogiGho anuló la guía ${guia} (no se cambió nada en Konnexa).` };
-  const r = await applyShippingUpdate(found.order, { estado, novedad, guia, transportadora, urlGuia, stage }, { source: 'logigho', by: 'LogiGho' });
+  const r = await applyShippingUpdate(found.order, { estado, novedad, guia, transportadora, urlGuia, stage, unsure }, { source: 'logigho', by: 'LogiGho' });
   return { ...r, result: `${r.result}${found.by !== 'guía' ? ` (encontrado por ${found.by})` : ''}` };
 }
 
