@@ -38,7 +38,7 @@ export async function POST(req: NextRequest, { params }: { params: { orgId: stri
     }
     const r = await logiGhoUpdate(body).catch((e) => ({ ok: false, status: 500, result: `Error: ${String(e?.message || e).slice(0, 150)}` }));
     await noteLogiGho(r.result);
-    if (r.status !== 500) await rememberNotice(id);
+    if (r.ok) await rememberNotice(id);
     // Answer 2xx unless it's worth retrying: an order we can't find won't appear by retrying.
     return json({ ok: r.ok, resultado: r.result }, r.status === 500 ? 500 : 200);
   });

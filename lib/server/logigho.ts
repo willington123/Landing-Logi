@@ -11,13 +11,13 @@ import { storedIntegrations, updateIntegrations } from '@/lib/server/integration
 import { samePhone } from '@/lib/server/wa-store';
 import { normalizePhone } from '@/lib/phone';
 import { applyShippingUpdate, findByExterno, linkOf } from '@/lib/server/pregona-hook';
-import { isClosedText, shipStageOf, type ShipStage } from '@/lib/shipping';
+import { guideForms, isClosedText, sameGuide, shipStageOf, type ShipStage } from '@/lib/shipping';
 import { VOID_STATUS_FILTER, type OrderItem, type OrderStatus } from '@/lib/types';
 
 export interface LogiGhoStored {
   secret?: string; // encrypted "whsec_…"
   log?: { at: string; result: string }[];
-  seen?: string[]; // last webhook-id values (LogiGho may send a notice twice)
+  done?: string[]; // last webhook-id values applied (LogiGho may send a notice twice). Not the ones without an order: «Reenviar» in LogiGho tries them again
   connectedAt: string;
 }
 
@@ -81,7 +81,7 @@ const ACTIVE: OrderStatus[] = ['confirmed_by_voice', 'shipped', 'admitted', 'del
 export async function findOrderForGuide(guia: string, refs: string[], phone: string): Promise<{ order: OrderItem; by: string } | null> {
   const d = await db();
   if (guia) {
-    const { data } = await d.from('orders').select('data, status').eq('data->>trackingNumber', guia).limit(1);
+    const { data } = await d.from('orders').select('data, status').in('data->>trackingNumber', guideForms(guia)).limit(1);
     const hit = read(data)[0];
     if (hit) return { order: hit, by: 'guía' };
   }
@@ -105,7 +105,7 @@ export async function findOrderForGuide(guia: string, refs: string[], phone: str
       .not('status', 'in', VOID_STATUS_FILTER)
       .order('created_at', { ascending: false })
       .limit(1500);
-    const mine = read(data).filter((o) => samePhone(o, ph) && (!o.trackingNumber || o.trackingNumber === guia));
+    const mine = read(data).filter((o) => samePhone(o, ph) && (!o.trackingNumber || sameGuide(o.trackingNumber, guia)));
     // The newest confirmed one without a guide yet, else the newest of the customer's.
     const best = mine.find((o) => ACTIVE.includes(o.status) && !o.trackingNumber) || mine.find((o) => ACTIVE.includes(o.status)) || mine[0];
     if (best) return { order: best, by: 'celular del cliente' };
@@ -169,9 +169,9 @@ export async function noteLogiGho(result: string, quietMinutes = 0) {
 
 export async function logiGhoSecret(orgId: string): Promise<{ connected: boolean; secret: string | null; seen: string[] }> {
   const s = (await storedIntegrations(orgId)).logigho;
-  return { connected: Boolean(s), secret: s?.secret ? decrypt(s.secret) || null : null, seen: s?.seen || [] };
+  return { connected: Boolean(s), secret: s?.secret ? decrypt(s.secret) || null : null, seen: s?.done || [] };
 }
 
 export async function rememberNotice(id: string) {
-  await updateIntegrations((st) => (st.logigho ? { ...st, logigho: { ...st.logigho, seen: [id, ...(st.logigho.seen || []).filter((x) => x !== id)].slice(0, 100) } } : st)).catch(() => {});
+  await updateIntegrations((st) => (st.logigho ? { ...st, logigho: { ...st.logigho, done: [id, ...(st.logigho.done || []).filter((x) => x !== id)].slice(0, 100) } } : st)).catch(() => {});
 }

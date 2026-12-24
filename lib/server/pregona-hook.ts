@@ -6,7 +6,7 @@
 import { noveltySince } from '@/lib/novelty';
 import { randomBytes, timingSafeEqual } from 'crypto';
 import { db, patchOrderData, updateOrderStatus } from '@/lib/server/db';
-import { closedStage, isClosedText, STAGE_STATUS, shipStageLabel, shipStageOf, type ShipStage } from '@/lib/shipping';
+import { closedStage, isClosedText, sameGuide, STAGE_STATUS, shipStageLabel, shipStageOf, type ShipStage } from '@/lib/shipping';
 import { statusLabel } from '@/lib/flows';
 import { isVoidStatus, type OrderItem, type OrderStatus } from '@/lib/types';
 
@@ -169,10 +169,10 @@ export async function applyShippingUpdate(order: OrderItem, f: ShippingFields, f
   const prev = order.shipStatus;
   // The same update twice (the sender retries): nothing to do.
   const newUrl = Boolean(urlGuia && urlGuia !== order.trackingUrl);
-  if (prev && prev.text === text && (prev.novelty || '') === novedad && (!guia || guia === order.trackingNumber) && !newUrl)
+  if (prev && prev.text === text && (prev.novelty || '') === novedad && (!guia || sameGuide(guia, order.trackingNumber)) && !newUrl)
     return { ok: true, status: 200, result: `Pedido ${order.orderNumber}: sin cambios (${text}).` };
   const entry = { at: now, text, stage, novelty: novedad || null };
-  const newGuide = guia && guia !== order.trackingNumber;
+  const newGuide = guia && !sameGuide(guia, order.trackingNumber); // written another way (zeros, spaces): the order keeps its own
   await patchOrderData(order.id, {
     shipStatus: { stage, text, novelty: novedad || null, at: now, source: from.source, history: [entry, ...(prev?.history || [])].slice(0, 20) },
     ...(newGuide ? { trackingNumber: guia, guideAt: now } : {}),
@@ -194,7 +194,7 @@ export async function applyShippingUpdate(order: OrderItem, f: ShippingFields, f
   }
   // "El envío cambia" flows (guide generated, in transit, novelty…): the customer hears about it.
   if (stage) {
-    const fresh = { ...order, status: target && moved ? target : order.status, shipStatus: { stage, text, novelty: novedad || null, at: now, source: from.source }, trackingNumber: guia || order.trackingNumber, trackingUrl: urlGuia || order.trackingUrl, carrier: transportadora || order.carrier } as OrderItem;
+    const fresh = { ...order, status: target && moved ? target : order.status, shipStatus: { stage, text, novelty: novedad || null, at: now, source: from.source }, trackingNumber: newGuide ? guia : order.trackingNumber, trackingUrl: urlGuia || order.trackingUrl, carrier: transportadora || order.carrier } as OrderItem;
     await (await import('@/lib/server/flows')).emitFlowEvent({ type: 'shipping_update', order: fresh, stage, key: stage === 'novelty' ? (novedad || text).slice(0, 80) : '' });
   }
   return { ok: true, status: 200, result: `Pedido ${order.orderNumber}: ${text}${guia ? ` · guía ${guia}` : ''}${newUrl ? ' · link de la guía' : ''}${novedad ? ` · novedad: ${novedad}` : ''}${moved}${!stage && isClosedText(estado) && (order.status === 'shipped' || order.status === 'admitted') ? ' · revisa si se entregó o se devolvió' : ''}.` };
