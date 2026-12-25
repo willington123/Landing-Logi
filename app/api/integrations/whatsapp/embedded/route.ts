@@ -24,6 +24,25 @@ const onPhone = (token: string, id: string) =>
     .then((d) => d?.is_on_biz_app === true)
     .catch(() => false);
 
+const timedOut = (e: any) => e?.name === 'TimeoutError' || e?.name === 'AbortError';
+
+// Turns the number on in the Cloud API. The first time Meta can take well over 10 s, and it may finish even when the
+// answer never arrives: on an error, what counts is whether the number ended up connected.
+async function registerNumber(token: string, id: string) {
+  try {
+    await graphPost(`${id}/register`, token, { messaging_product: 'whatsapp', pin: String(randomInt(100000, 999999)) }, 30000);
+  } catch (e: any) {
+    if (/already registered|registrad/i.test(e.message)) return;
+    console.error('Registro del número', e?.message);
+    for (let i = 0; i < (timedOut(e) ? 3 : 1); i++) {
+      if (i) await new Promise((r) => setTimeout(r, 2000));
+      const d = await graphGet(`${id}?fields=status,platform_type`, token).catch(() => null);
+      if (d?.status === 'CONNECTED' && d?.platform_type === 'CLOUD_API') return;
+    }
+    throw e;
+  }
+}
+
 // The WhatsApp accounts the person shared (debug_token's granular scopes) and, in them, the one number to use.
 async function numberFromGrant(token: string, appId: string, appSecret: string, wabaId: string, coexist: boolean): Promise<{ phoneNumberId: string; wabaId: string } | { error: string }> {
   let wabas = wabaId ? [wabaId] : [];
@@ -65,7 +84,7 @@ export async function POST(req: NextRequest) {
 
     const tokenRes = await fetch(
       `https://graph.facebook.com/${GRAPH_VERSION}/oauth/access_token?client_id=${encodeURIComponent(appId)}&client_secret=${encodeURIComponent(appSecret)}&code=${encodeURIComponent(code)}`,
-      { signal: AbortSignal.timeout(10000), cache: 'no-store' },
+      { signal: AbortSignal.timeout(15000), cache: 'no-store' },
     );
     const tokenData = await tokenRes.json().catch(() => ({}));
     if (!tokenRes.ok || !tokenData.access_token) return fail(`Meta no entregó el acceso: ${tokenData?.error?.message || `HTTP ${tokenRes.status}`}`, 502);
@@ -80,12 +99,13 @@ export async function POST(req: NextRequest) {
     if (!wabaId) return fail('Facebook no devolvió la cuenta de WhatsApp. Vuelve a intentarlo y termina todos los pasos.');
     await assertNumberFree(phoneNumberId);
 
-    await graphPost(`${wabaId}/subscribed_apps`, token, {});
-    const coexist = finishedOnPhone || (await onPhone(token, phoneNumberId));
-    // Registering an already registered number fails harmlessly.
-    if (!coexist) await graphPost(`${phoneNumberId}/register`, token, { messaging_product: 'whatsapp', pin: String(randomInt(100000, 999999)) }).catch((e) => {
-      if (!/already registered|registrad/i.test(e.message)) throw e;
+    // Subscribing twice is harmless: a slow answer is asked again.
+    await graphPost(`${wabaId}/subscribed_apps`, token, {}).catch((e) => {
+      if (!timedOut(e)) throw e;
+      return graphPost(`${wabaId}/subscribed_apps`, token, {});
     });
+    const coexist = finishedOnPhone || (await onPhone(token, phoneNumberId));
+    if (!coexist) await registerNumber(token, phoneNumberId);
     const info = await phoneNumberInfo({ token, phoneNumberId });
     await updateIntegrations((s) => ({
       ...s,
@@ -108,6 +128,7 @@ export async function POST(req: NextRequest) {
   } catch (e: any) {
     if (e instanceof Forbidden) return fail(e.message, 403);
     if (e?.status === 401) return failFrom(e);
+    if (timedOut(e)) return fail('Meta tardó demasiado en responder. Espera un minuto y toca otra vez «Conectar con Facebook» con el mismo número.', 504);
     return fail(`No se pudo terminar la conexión: ${e?.message || e}`, 502);
   }
 }

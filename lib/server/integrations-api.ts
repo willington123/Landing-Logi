@@ -26,12 +26,12 @@ export async function graphGet(path: string, token: string) {
   return data;
 }
 
-export async function graphPost(path: string, token: string, body: Record<string, unknown>) {
+export async function graphPost(path: string, token: string, body: Record<string, unknown>, timeoutMs = 10000) {
   const res = await fetch(`${GRAPH}/${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(10000),
+    signal: AbortSignal.timeout(timeoutMs),
     cache: 'no-store',
   });
   const data = await res.json().catch(() => ({}));
