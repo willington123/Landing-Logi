@@ -1,4 +1,5 @@
 // WhatsApp business flows: order confirmation and customer replies.
+import { isUnreadable } from '@/lib/wa-unreadable';
 import { appointmentButton } from '@/lib/server/agenda-reminders';
 import { db, patchOrderData, updateOrderStatus } from '@/lib/server/db';
 import { normalizePhone } from '@/lib/server/meta-capi';
@@ -120,6 +121,12 @@ async function yesConfirms(phone: string): Promise<boolean> {
 export async function handleInbound(m: InboundMessage) {
   const { isNew } = await recordInbound(m);
   if (!isNew) return; // duplicate delivery
+  // Nobody can answer what WhatsApp didn't show: a person is told, and the assistant and flows wait for the content.
+  if (isUnreadable(m.type)) {
+    await (await import('@/lib/server/crm-store')).autoAssign(m.from, 'new').catch((e) => console.error('Asignación automática', e));
+    await (await import('@/lib/server/push')).pushToStore({ kind: 'message', chatId: m.from, title: `💬 ${m.profileName || 'Un cliente'} te escribió`, body: m.text });
+    return;
+  }
   // Voice note: to text first, so the assistant, automatic replies and flows understand it.
   const vn = await import('@/lib/server/voice-notes');
   if (vn.isVoiceNote(m)) {

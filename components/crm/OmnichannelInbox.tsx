@@ -57,6 +57,7 @@ import { CustomerPanel, type PanelTab } from '@/components/crm/CustomerPanel';
 import { SOUND_EVENT, UNREAD_REFRESH_EVENT, playMessageSound, setSoundOn, soundOn } from '@/lib/notify';
 import { chatOrgHeaders, setChatOrg, storeColor, withChatOrg } from '@/lib/inbox-stores';
 import { ago, RETAKE_AFTER_MS } from '@/lib/home';
+import { readableBody } from '@/lib/wa-unreadable';
 import { todayCo } from '@/components/ads/DateRangePicker';
 import { OriginBadge } from '@/components/orders/OriginBadge';
 import CallButton from '@/components/calls/CallButton';
@@ -450,7 +451,7 @@ function chatStatus(c: Conversation, now: number, botOn: boolean, assigneeName: 
 
 function reasonText(c: Conversation) {
   if (needsHelp(c)) return c.bot?.reason === 'limit' ? 'La IA llegó a su límite de respuestas del día con este cliente.' : c.bot?.note || 'La IA pidió una persona.';
-  return preview(c.last_message);
+  return preview(readableBody(c.last_message || ''));
 }
 
 // "Qué hacer" for the open chat.
@@ -477,7 +478,7 @@ function Guide({ c, now, botOn, botName, busy, onBot, onDone, onSolved }: { c: C
   } else if (isUnanswered(c) && (!botOn || c.bot?.paused)) {
     tone = 'bg-red-50 border-red-200 text-red-900';
     title = 'El cliente espera respuesta';
-    steps = [`Escribió hace ${ago(c.last_inbound_at, now)} y nadie le ha contestado.`, 'Si solo fue un «ok» o «gracias» y no hay nada que contestar, toca «No necesita respuesta».'];
+    steps = [`Escribió hace ${ago(c.last_inbound_at, now)} y nadie le ha contestado.`.replace('hace ahora', 'ahora'), 'Si solo fue un «ok» o «gracias» y no hay nada que contestar, toca «No necesita respuesta».'];
     waiting = true;
   } else if (isAttending(c)) {
     tone = 'bg-emerald-50 border-emerald-200 text-emerald-900';
@@ -1489,7 +1490,7 @@ export default function OmnichannelInbox() {
                   <div className="flex items-start gap-2">
                     {st ? <st.Icon className={`w-4 h-4 mt-0.5 shrink-0 ${st.cls}`} /> : <ChannelMark id={c.id} className="w-4 h-4 mt-0.5 shrink-0" />}
                     <span className="flex-1 min-w-0 text-[15px] font-semibold text-slate-900 truncate">{c.name || phoneLabel(c.id)}</span>
-                    <span className={`text-[12px] shrink-0 mt-0.5 ${c.unread_count > 0 ? 'text-[#1DA851] font-semibold' : 'text-slate-400'}`}>{lastActivity(c) ? `hace ${ago(order === 'priority' && help ? c.bot?.at || lastActivity(c) : lastActivity(c), now)}` : ''}</span>
+                    <span className={`text-[12px] shrink-0 mt-0.5 ${c.unread_count > 0 ? 'text-[#1DA851] font-semibold' : 'text-slate-400'}`}>{lastActivity(c) ? `hace ${ago(order === 'priority' && help ? c.bot?.at || lastActivity(c) : lastActivity(c), now)}`.replace('hace ahora', 'ahora') : ''}</span>
                   </div>
                   {st && <p className={`mt-1 text-[11px] font-bold uppercase tracking-wide ${st.cls}`}>{st.label}</p>}
                   <div className="mt-0.5 flex items-end gap-2">

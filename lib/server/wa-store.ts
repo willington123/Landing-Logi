@@ -1,4 +1,5 @@
 // Server-only storage for WhatsApp conversations and messages (Supabase).
+import { UNREADABLE_TEXT, UNREADABLE_TYPES, isUnreadable, readableBody } from '@/lib/wa-unreadable';
 import { randomUUID } from 'crypto';
 import { allRows, db, patchOrderData } from '@/lib/server/db';
 import type { BotChatState } from '@/lib/bot';
@@ -144,6 +145,20 @@ export async function alreadySent(phone: string, m: { template?: string; text?: 
   return Boolean(data?.length);
 }
 
+// The content of a message that Meta first announced as unavailable, sent later with the same id. True only once.
+async function fillUnreadable(m: InboundMessage): Promise<boolean> {
+  if (isUnreadable(m.type)) return false;
+  const { data, error } = await (await db())
+    .from('wa_messages')
+    .update({ type: m.type, body: m.text, payload: m.raw })
+    .eq('wa_message_id', m.waMessageId)
+    .eq('direction', 'in')
+    .in('type', UNREADABLE_TYPES)
+    .select('id');
+  if (error) throw new Error(error.message);
+  return Boolean(data?.length);
+}
+
 // Saves an incoming message. Returns false if Meta already delivered it (webhook retry).
 export async function recordInbound(m: InboundMessage): Promise<{ isNew: boolean; conversation: WaConversation }> {
   const existing = await getConversation(m.from);
@@ -168,11 +183,18 @@ export async function recordInbound(m: InboundMessage): Promise<{ isNew: boolean
     )
     .select('id');
   if (error) throw new Error(error.message);
-  if (!data?.length) return { isNew: false, conversation: (existing || (await getConversation(m.from)))! };
+  const late = !data?.length && (await fillUnreadable(m));
+  if (!data?.length && !late) return { isNew: false, conversation: (existing || (await getConversation(m.from)))! };
 
   if (m.ad) await setConversationAd(m.from, m.ad).catch((e) => console.error('No se guardó el anuncio del chat', e));
   else if (mentionsTiktok(m.text) && !(await getConversationAds().catch(() => ({}) as Record<string, unknown>))[m.from]) await markTiktokChat(m.from).catch((e) => console.error('No se marcó el chat de TikTok', e));
   const current = (await getConversation(m.from))!;
+  if (late) {
+    // Already counted as unread when it was announced; only the line in the list changes, if it's still the last one.
+    const shows = readableBody(current.last_message || '') === preview(UNREADABLE_TEXT);
+    const conversation = await upsertConversation(m.from, { name: current.name || m.profileName || null, ...(shows ? { last_message: preview(m.text) } : {}) });
+    return { isNew: true, conversation };
+  }
   const conversation = await upsertConversation(m.from, {
     name: current.name || m.profileName || null,
     last_message: preview(m.text),
@@ -413,7 +435,7 @@ export async function listMessages(conversationId: string, limit = 300): Promise
     .limit(limit);
   if (error) throw new Error(error.message);
   return (data || [])
-    .map(({ payload, ...m }: any) => ({ ...m, media: mediaFromPayload(payload), by: m.direction === 'out' && payload?.by?.name ? String(payload.by.name) : null, transcript: m.direction === 'in' && payload?.transcript ? String(payload.transcript) : null, location: m.direction === 'in' ? locationFromPayload(payload) : null }) as WaMessage)
+    .map(({ payload, ...m }: any) => ({ ...m, body: readableBody(m.body || ''), media: mediaFromPayload(payload), by: m.direction === 'out' && payload?.by?.name ? String(payload.by.name) : null, transcript: m.direction === 'in' && payload?.transcript ? String(payload.transcript) : null, location: m.direction === 'in' ? locationFromPayload(payload) : null }) as WaMessage)
     .reverse();
 }
 
