@@ -9,6 +9,8 @@ export interface AgendaService {
   durationMin: number; // 45
   price: number; // 35000 (0 = a consultar)
   description?: string;
+  category?: string; // groups the services in the booking page ("Uñas", "Cabello")
+  photo?: string;
   active: boolean;
   returnAfterDays?: number; // "vuelve pronto": write to the customer this many days after an attended appointment (0 = never)
 }
@@ -21,6 +23,8 @@ export interface TimeRange {
 export interface AgendaStaff {
   id: string;
   name: string;
+  role?: string; // "Barbero", "Odontóloga"
+  photo?: string;
   serviceIds: string[]; // empty = all services
   schedule: Record<string, TimeRange[]>; // "0" (domingo) … "6" (sábado)
   daysOff: string[]; // "2026-12-24"
@@ -48,6 +52,11 @@ export interface AgendaSettings {
   bookingColor: string; // #RRGGBB
   bookingCover: string; // photo URL for the header ("" = color gradient)
   bookingShowPrices: boolean;
+  bookingLogo: string;
+  bookingPhotos: string[]; // the place, the work…
+  bookingInstagram: string; // without @
+  selfManage: boolean; // the customer can move or cancel with the appointment's private link
+  cancelNoticeMin: number; // …until this long before it starts
   comeBackEnabled: boolean; // "vuelve pronto" messages (marketing template)
   comeBackTemplate: string;
 }
@@ -107,6 +116,11 @@ export const DEFAULT_AGENDA: AgendaSettings = {
   bookingColor: '#0A6CF0',
   bookingCover: '',
   bookingShowPrices: true,
+  bookingLogo: '',
+  bookingPhotos: [],
+  bookingInstagram: '',
+  selfManage: true,
+  cancelNoticeMin: 180,
   comeBackEnabled: false,
   comeBackTemplate: 'volver_cita',
 };
@@ -121,6 +135,8 @@ const int = (v: unknown, min: number, max: number, d: number) => {
   const x = Math.round(Number(v));
   return Number.isFinite(x) ? Math.min(max, Math.max(min, x)) : d;
 };
+const IMAGE = /^https:\/\/[^\s"'<>()\\]{8,600}$/;
+const image = (v: unknown) => (IMAGE.test(String(v || '')) ? String(v) : '');
 const id = (v: unknown, prefix: string) => (/^[\w-]{1,40}$/.test(String(v || '')) ? String(v) : `${prefix}-${Math.random().toString(36).slice(2, 9)}`);
 export const toMin = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 const fromMin = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
@@ -142,6 +158,8 @@ export function cleanAgenda(input: any): AgendaSettings | string {
     durationMin: int(s?.durationMin, 5, 600, 30),
     price: Math.max(0, Math.round(Number(s?.price) || 0)),
     description: str(s?.description, 300) || undefined,
+    category: str(s?.category, 40) || undefined,
+    photo: image(s?.photo) || undefined,
     active: s?.active !== false,
     returnAfterDays: int(s?.returnAfterDays, 0, 365, 0) || undefined,
   }));
@@ -156,6 +174,8 @@ export function cleanAgenda(input: any): AgendaSettings | string {
     return {
       id: id(p?.id, 'stf'),
       name: str(p?.name, 60),
+      role: str(p?.role, 60) || undefined,
+      photo: image(p?.photo) || undefined,
       serviceIds: (Array.isArray(p?.serviceIds) ? p.serviceIds : []).map(String).filter((x: string) => serviceIds.has(x)),
       schedule,
       daysOff: (Array.isArray(p?.daysOff) ? p.daysOff : []).map(String).filter((x: string) => DATE.test(x)).slice(0, 200),
@@ -189,11 +209,22 @@ export function cleanAgenda(input: any): AgendaSettings | string {
     bookingTitle: str(input?.bookingTitle, 80),
     bookingIntro: str(input?.bookingIntro, 200),
     bookingColor: /^#[0-9a-f]{6}$/i.test(String(input?.bookingColor || '')) ? String(input.bookingColor) : DEFAULT_AGENDA.bookingColor,
-    bookingCover: /^https:\/\/[^\s"'<>]{8,600}$/.test(String(input?.bookingCover || '')) ? String(input.bookingCover) : '',
+    bookingCover: image(input?.bookingCover),
+    bookingLogo: image(input?.bookingLogo),
+    bookingPhotos: (Array.isArray(input?.bookingPhotos) ? input.bookingPhotos : []).map(image).filter(Boolean).slice(0, 8),
+    bookingInstagram: instagramUser(input?.bookingInstagram),
+    selfManage: input?.selfManage !== false,
+    cancelNoticeMin: int(input?.cancelNoticeMin, 0, 7 * 1440, DEFAULT_AGENDA.cancelNoticeMin),
     bookingShowPrices: input?.bookingShowPrices !== false,
     comeBackEnabled: Boolean(input?.comeBackEnabled),
     comeBackTemplate: str(input?.comeBackTemplate, 120).replace(/[^a-z0-9_]/g, '') || DEFAULT_AGENDA.comeBackTemplate,
   };
+}
+
+// "@barberia", "instagram.com/barberia/" → "barberia"
+export function instagramUser(v: unknown): string {
+  const m = /^(?:https?:\/\/)?(?:www\.)?(?:instagram\.com\/)?@?([A-Za-z0-9._]{1,30})(?:[/?].*)?$/.exec(String(v ?? '').trim());
+  return m ? m[1] : '';
 }
 
 // "Barbería El Parche" → "barberia-el-parche"
@@ -209,9 +240,16 @@ export function slugify(v: string): string {
 
 // ---------- time zones ----------
 
+const offsetFormats = new Map<string, Intl.DateTimeFormat>(); // building one is slow, and a month of slots needs thousands
+
 // Minutes the zone is ahead of UTC at that instant (Bogotá = -300).
 function tzOffsetMin(date: Date, timeZone: string): number {
-  const p = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(date);
+  let f = offsetFormats.get(timeZone);
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    offsetFormats.set(timeZone, f);
+  }
+  const p = f.formatToParts(date);
   const g = (t: string) => Number(p.find((x) => x.type === t)?.value);
   const asUtc = Date.UTC(g('year'), g('month') - 1, g('day'), g('hour') === 24 ? 0 : g('hour'), g('minute'), g('second'));
   return Math.round((asUtc - date.getTime()) / 60000);
@@ -246,6 +284,77 @@ export function formatWhen(iso: string, timeZone: string): string {
   const day = new Intl.DateTimeFormat('es-CO', { timeZone, weekday: 'long', day: 'numeric', month: 'long' }).format(d);
   const time = new Intl.DateTimeFormat('es-CO', { timeZone, hour: 'numeric', minute: '2-digit', hour12: true }).format(d);
   return `${day}, ${time}`;
+}
+
+// "15:30" → "3:30 p. m."
+export function time12(hhmm: string): string {
+  const h = Number(hhmm.slice(0, 2));
+  return `${h % 12 || 12}:${hhmm.slice(3, 5)} ${h < 12 ? 'a. m.' : 'p. m.'}`;
+}
+
+// ---------- what the booking page shows (no customer data) ----------
+
+export interface BookingInfo {
+  business: {
+    name: string;
+    intro: string;
+    address: string;
+    policies: string;
+    whatsapp: string | null;
+    instagram: string;
+    color: string;
+    cover: string;
+    logo: string;
+    photos: string[];
+    showPrices: boolean;
+    timezone: string;
+    maxDaysAhead: number;
+    hours: Record<string, TimeRange[]>; // when someone attends, by weekday
+    closedDates: string[]; // days nobody attends
+    selfManage: boolean;
+    cancelNoticeMin: number;
+  };
+  services: { id: string; name: string; durationMin: number; price: number; description: string; category: string; photo: string }[];
+  staff: { id: string; name: string; role: string; photo: string; serviceIds: string[] }[];
+}
+
+export function bookingInfo(a: AgendaSettings, storeName: string, whatsapp: string | null): BookingInfo {
+  const staff = a.staff.filter((p) => p.active);
+  const today = localParts(new Date(), a.timezone).date;
+  const hours: Record<string, TimeRange[]> = {};
+  for (let d = 0; d < 7; d++) {
+    const all = staff.flatMap((p) => p.schedule[String(d)] || []).sort((x, y) => toMin(x.start) - toMin(y.start));
+    const merged: TimeRange[] = [];
+    for (const r of all) {
+      const last = merged[merged.length - 1];
+      if (last && toMin(r.start) <= toMin(last.end)) last.end = toMin(r.end) > toMin(last.end) ? r.end : last.end;
+      else merged.push({ ...r });
+    }
+    if (merged.length) hours[String(d)] = merged;
+  }
+  return {
+    business: {
+      name: a.bookingTitle || storeName || 'Reserva tu cita',
+      intro: a.bookingIntro,
+      address: a.address,
+      policies: a.policies,
+      whatsapp,
+      instagram: a.bookingInstagram,
+      color: a.bookingColor,
+      cover: a.bookingCover,
+      logo: a.bookingLogo,
+      photos: a.bookingPhotos,
+      showPrices: a.bookingShowPrices,
+      timezone: a.timezone,
+      maxDaysAhead: a.maxDaysAhead,
+      hours,
+      closedDates: staff.length ? staff[0].daysOff.filter((d) => d >= today && staff.every((p) => p.daysOff.includes(d))) : [],
+      selfManage: a.selfManage,
+      cancelNoticeMin: a.cancelNoticeMin,
+    },
+    services: a.services.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name, durationMin: s.durationMin, price: s.price, description: s.description || '', category: s.category || '', photo: s.photo || '' })),
+    staff: staff.map((p) => ({ id: p.id, name: p.name, role: p.role || '', photo: p.photo || '', serviceIds: p.serviceIds })),
+  };
 }
 
 // ---------- free slots ----------

@@ -71,7 +71,8 @@ export default function AgendaPage() {
       .then((d) => {
         setAgenda(d.agenda);
         setDraft(d.agenda);
-        setDate(localParts(new Date(), d.agenda.timezone).date);
+        const wanted = new URLSearchParams(window.location.search).get('d') || ''; // from a notice on the phone
+        setDate(/^\d{4}-\d{2}-\d{2}$/.test(wanted) ? wanted : localParts(new Date(), d.agenda.timezone).date);
         if (d.agenda.businessType === 'appointments' && (!d.agenda.services.length || !d.agenda.staff.length)) setTab(d.agenda.services.length ? 'staff' : 'services');
       })
       .catch((e) => setError(e.message));
@@ -594,7 +595,7 @@ function AppointmentModal({ agenda, appt, onClose, onChanged }: { agenda: Agenda
         <p>+{appt.phone}</p>
         {appt.notes && <p className="text-slate-500">Notas: {appt.notes}</p>}
         <p className="text-[11px] text-slate-400">
-          {appt.source === 'whatsapp_bot' ? 'Agendada por el asistente de WhatsApp' : appt.source === 'panel' ? 'Agendada desde el panel' : ''}
+          {appt.source === 'whatsapp_bot' ? 'Agendada por el asistente de WhatsApp' : appt.source === 'panel' ? 'Agendada desde el panel' : appt.source === 'page' ? 'Agendada desde tu página de reservas' : ''}
           {appt.reminders?.r24 ? ' · Recordatorio de 24 h enviado' : ''}
           {appt.reminders?.r2 ? ' · Recordatorio de 2 h enviado' : ''}
         </p>

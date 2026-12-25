@@ -6,11 +6,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Skeleton } from '@/components/layout/Loading';
 import Link from 'next/link';
 import QRCode from 'qrcode';
-import { CalendarDays, Check, Copy, Download, ExternalLink, ImagePlus, Loader2, MessageCircle, Trash2 } from 'lucide-react';
-import { slugify, type AgendaSettings } from '@/lib/agenda';
+import { CalendarDays, Check, Copy, Download, ExternalLink, ImagePlus, Loader2, MessageCircle, X } from 'lucide-react';
+import { bookingInfo, slugify, type AgendaSettings } from '@/lib/agenda';
 import BookingPage from '@/components/agenda/BookingPage';
 import { card, input, primary } from '@/components/agenda/AgendaSetup';
-import { compressImage, fileToDataUrl } from '@/lib/image-utils';
+import PhotoInput, { uploadPhoto } from '@/components/agenda/PhotoInput';
+
+const previewUrl = (serviceId: string, date: string, staffId: string) => `/api/agenda/availability?serviceId=${encodeURIComponent(serviceId)}${date ? `&date=${date}` : ''}${staffId ? `&staffId=${encodeURIComponent(staffId)}` : ''}`;
 
 const COLORS = ['#0A6CF0', '#111827', '#0F766E', '#7C3AED', '#DB2777', '#EA580C', '#B45309', '#15803D'];
 
@@ -29,7 +31,8 @@ export default function BookingEditor() {
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState('');
+  const [direct, setDirect] = useState(''); // direct link: "servicio=…" or "profesional=…"
   const [qr, setQr] = useState('');
   const [showPreview, setShowPreview] = useState(false); // phone: full-screen preview
 
@@ -59,25 +62,7 @@ export default function BookingEditor() {
       .catch(() => setQr(''));
   }, [liveLink]);
 
-  const preview = useMemo(() => {
-    if (!draft) return null;
-    return {
-      business: {
-        name: draft.bookingTitle || storeName || 'Tu negocio',
-        intro: draft.bookingIntro,
-        color: draft.bookingColor,
-        cover: draft.bookingCover || null,
-        showPrices: draft.bookingShowPrices,
-        address: draft.address,
-        policies: draft.policies,
-        whatsapp: null,
-        timezone: draft.timezone,
-        maxDaysAhead: draft.maxDaysAhead,
-      },
-      services: draft.services.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name, durationMin: s.durationMin, price: s.price, description: s.description || '' })),
-      staff: draft.staff.filter((p) => p.active).map((p) => ({ id: p.id, name: p.name, serviceIds: p.serviceIds })),
-    };
-  }, [draft, storeName]);
+  const preview = useMemo(() => (draft ? bookingInfo(draft, storeName || 'Tu negocio', null) : null), [draft, storeName]);
 
   if (error) return <p className="text-sm text-red-600">{error}</p>;
   if (!agenda || !draft || !preview) return <Skeleton shape="form" />;
@@ -112,14 +97,14 @@ export default function BookingEditor() {
     }
   };
 
-  const uploadCover = async (file?: File) => {
-    if (!file) return;
+  const addPhotos = async (files: File[]) => {
+    const room = files.slice(0, 8 - draft.bookingPhotos.length);
+    if (!room.length) return;
     setUploading(true);
     setMsg(null);
     try {
-      const image = await compressImage(await fileToDataUrl(file), 1600, 0.82);
-      const d = await call('/api/agenda/cover', 'POST', { image });
-      set({ bookingCover: d.url });
+      const urls = await Promise.all(room.map((x) => uploadPhoto(x, 1400)));
+      set({ bookingPhotos: Array.from(new Set([...draft.bookingPhotos, ...urls])).slice(0, 8) });
     } catch (e: any) {
       setMsg({ ok: false, text: e.message });
     } finally {
@@ -127,7 +112,11 @@ export default function BookingEditor() {
     }
   };
 
-  const shareText = `Agenda tu cita con ${preview.business.name} aquí 👉 ${liveLink}`;
+  const markCopied = (what: string) => {
+    setCopied(what);
+    setTimeout(() => setCopied(''), 1800);
+  };
+  const shareText = `Agenda tu cita con ${preview.business.name} aquí: ${liveLink}`;
 
   return (
     <div className="grid lg:grid-cols-[1fr_400px] gap-6 items-start">
@@ -169,12 +158,11 @@ export default function BookingEditor() {
                 <button
                   onClick={() => {
                     navigator.clipboard.writeText(liveLink);
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 1800);
+                    markCopied('page');
                   }}
                   className={primary}
                 >
-                  {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />} {copied ? 'Copiado' : 'Copiar enlace'}
+                  {copied === 'page' ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />} {copied === 'page' ? 'Copiado' : 'Copiar enlace'}
                 </button>
                 <a href={`https://wa.me/?text=${encodeURIComponent(shareText)}`} target="_blank" rel="noreferrer" className="h-9 px-3 rounded-lg border border-slate-200 text-[13px] font-semibold text-slate-700 inline-flex items-center gap-1.5 hover:bg-slate-50">
                   <MessageCircle className="w-4 h-4 text-emerald-600" /> Compartir por WhatsApp
@@ -195,8 +183,42 @@ export default function BookingEditor() {
               {qr && <img src={qr} alt="Código QR de la página de reservas" className="w-24 h-24 rounded-lg border border-slate-200" />}
               <div className="text-xs text-slate-600 space-y-1 min-w-0">
                 <p className="font-mono text-slate-800 break-all">{liveLink}</p>
-                <button onClick={() => save({ bookingEnabled: false })} className="text-slate-400 hover:text-red-600">
+                <button onClick={() => save({ bookingEnabled: false })} className="text-slate-500 hover:text-red-600">
                   Despublicar
+                </button>
+              </div>
+            </div>
+          )}
+          {published && (
+            <div className="pt-3 border-t border-slate-100 space-y-1">
+              <span className="text-xs font-medium text-slate-600">Enlace directo a un servicio o a un profesional (para un anuncio o una historia)</span>
+              <div className="flex gap-2">
+                <select className={input} value={direct} onChange={(e) => setDirect(e.target.value)} aria-label="Enlace directo a">
+                  <option value="">Elige uno</option>
+                  <optgroup label="Servicios">
+                    {agenda.services.filter((s) => s.active).map((s) => (
+                      <option key={s.id} value={`servicio=${encodeURIComponent(s.id)}`}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Profesionales">
+                    {agenda.staff.filter((p) => p.active).map((p) => (
+                      <option key={p.id} value={`profesional=${encodeURIComponent(p.id)}`}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+                <button
+                  disabled={!direct}
+                  onClick={() => {
+                    navigator.clipboard.writeText(`${liveLink}?${direct}`);
+                    markCopied('direct');
+                  }}
+                  className="h-9 px-3 rounded-lg border border-slate-200 text-[13px] font-semibold text-slate-700 inline-flex items-center gap-1.5 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
+                >
+                  {copied === 'direct' ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />} {copied === 'direct' ? 'Copiado' : 'Copiar'}
                 </button>
               </div>
             </div>
@@ -229,30 +251,56 @@ export default function BookingEditor() {
               <input type="color" value={draft.bookingColor} onChange={(e) => set({ bookingColor: e.target.value })} className="w-8 h-8 rounded-full border border-slate-200 cursor-pointer" aria-label="Otro color" />
             </div>
           </div>
-          <div>
-            <span className="text-xs font-medium text-slate-600">Foto de portada (tu local, tu trabajo o tu logo)</span>
-            <div className="flex items-center gap-3 mt-1">
-              {draft.bookingCover ? (
-                <img src={draft.bookingCover} alt="" className="w-28 h-16 rounded-lg object-cover border border-slate-200" />
-              ) : (
-                <div className="w-28 h-16 rounded-lg border border-dashed border-slate-300 bg-slate-50" />
-              )}
-              <label className="h-9 px-3 rounded-lg border border-slate-200 text-[13px] font-semibold text-slate-700 inline-flex items-center gap-1.5 hover:bg-slate-50 cursor-pointer">
-                {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImagePlus className="w-4 h-4" />} {draft.bookingCover ? 'Cambiar' : 'Subir foto'}
-                <input type="file" accept="image/*" className="hidden" onChange={(e) => uploadCover(e.target.files?.[0])} />
-              </label>
-              {draft.bookingCover && (
-                <button onClick={() => set({ bookingCover: '' })} className="text-xs text-slate-400 hover:text-red-600 inline-flex items-center gap-1">
-                  <Trash2 className="w-3.5 h-3.5" /> Quitar
-                </button>
+          <div className="flex flex-wrap gap-6">
+            <div className="space-y-1.5">
+              <span className="block text-xs font-medium text-slate-600">Logo</span>
+              <PhotoInput label="Logo" shape="w-20 h-20 rounded-2xl" value={draft.bookingLogo} onChange={(bookingLogo) => set({ bookingLogo })} />
+            </div>
+            <div className="space-y-1.5">
+              <span className="block text-xs font-medium text-slate-600">Foto de portada</span>
+              <PhotoInput label="Foto de portada" shape="w-44 h-20 rounded-2xl" maxSide={1600} value={draft.bookingCover} onChange={(bookingCover) => set({ bookingCover })} />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <span className="block text-xs font-medium text-slate-600">Fotos de tu local y tu trabajo ({draft.bookingPhotos.length} de 8)</span>
+            <div className="flex flex-wrap gap-2">
+              {draft.bookingPhotos.map((p, i) => (
+                <span key={p} className="relative">
+                  <img src={p} alt={`Foto ${i + 1}`} className="w-20 h-20 rounded-2xl object-cover border border-slate-200" />
+                  <button type="button" onClick={() => set({ bookingPhotos: draft.bookingPhotos.filter((x) => x !== p) })} className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-slate-900 text-white flex items-center justify-center" aria-label={`Quitar foto ${i + 1}`}>
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </span>
+              ))}
+              {draft.bookingPhotos.length < 8 && (
+                <label className="w-20 h-20 rounded-2xl border border-dashed border-slate-300 bg-slate-50 text-slate-500 flex items-center justify-center cursor-pointer hover:border-slate-400 focus-within:ring-2 focus-within:ring-brand-navy/30" title="Agregar fotos">
+                  {uploading ? <Loader2 className="w-5 h-5 animate-spin" /> : <ImagePlus className="w-5 h-5" />}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    disabled={uploading}
+                    className="sr-only"
+                    aria-label="Agregar fotos"
+                    onChange={(e) => {
+                      const files = Array.from(e.target.files || []);
+                      e.target.value = '';
+                      addPhotos(files);
+                    }}
+                  />
+                </label>
               )}
             </div>
           </div>
+          <label className="block">
+            <span className="text-xs font-medium text-slate-600">Instagram</span>
+            <input className={input} placeholder="@tunegocio" value={draft.bookingInstagram} onChange={(e) => set({ bookingInstagram: e.target.value })} />
+          </label>
           <label className="flex items-center gap-2 text-[13px] text-slate-700">
             <input type="checkbox" className="accent-[#0A6CF0]" checked={draft.bookingShowPrices} onChange={(e) => set({ bookingShowPrices: e.target.checked })} /> Mostrar los precios
           </label>
           <p className="text-[11px] text-slate-500">
-            Los servicios, profesionales, horarios, dirección y políticas salen de tu <Link href="/agenda" className="font-semibold text-[#0A6CF0]">Agenda</Link>.
+            Los servicios, profesionales (con sus fotos), horarios, dirección y políticas salen de tu <Link href="/agenda" className="font-semibold text-[#0A6CF0]">Agenda</Link>.
           </p>
           <div className="flex items-center gap-3">
             <button disabled={saving || !dirty} onClick={() => save()} className={primary}>
@@ -274,8 +322,9 @@ export default function BookingEditor() {
           </button>
           <BookingPage
             slug={draft.bookingSlug || 'vista-previa'}
-            preview={preview}
-            previewSlotsUrl={(serviceId, date, staffId) => `/api/agenda/availability?serviceId=${encodeURIComponent(serviceId)}&date=${date}${staffId ? `&staffId=${staffId}` : ''}`}
+            info={preview}
+            preview
+            slotsUrl={previewUrl}
           />
         </div>
       )}
@@ -284,11 +333,12 @@ export default function BookingEditor() {
       <div className="hidden lg:block lg:sticky lg:top-6">
         <p className="text-[11px] font-semibold text-slate-500 mb-2 text-center">Vista previa</p>
         <div className="mx-auto w-[360px] h-[720px] rounded-[2.5rem] border-[10px] border-slate-900 bg-slate-900 shadow-xl overflow-hidden">
-          <div className="w-full h-full overflow-y-auto rounded-[1.8rem] bg-slate-50">
+          <div className="relative w-full h-full overflow-y-auto rounded-[1.8rem] bg-slate-50">
             <BookingPage
               slug={draft.bookingSlug || 'vista-previa'}
-              preview={preview}
-              previewSlotsUrl={(serviceId, date, staffId) => `/api/agenda/availability?serviceId=${encodeURIComponent(serviceId)}&date=${date}${staffId ? `&staffId=${staffId}` : ''}`}
+              info={preview}
+              preview
+              slotsUrl={previewUrl}
             />
           </div>
         </div>

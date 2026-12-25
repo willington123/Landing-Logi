@@ -1,7 +1,7 @@
 // Encrypts the API keys each store saves (WhatsApp token, Vapi key…) before they go to the database.
 // AES-256-GCM with a key derived from INTEGRATIONS_SECRET (or AUTH_SECRET). Changing that secret makes
 // the saved keys unreadable: the stores would have to connect again.
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto';
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'crypto';
 
 const PREFIX = 'enc:v1:';
 
@@ -30,6 +30,9 @@ export function decrypt(value: string | null | undefined): string | null {
     return null; // wrong key or tampered value
   }
 }
+
+// Short signature for links that open one private thing (an appointment): only this server can make it.
+export const signText = (scope: string, text: string) => createHmac('sha256', key()).update(`${scope}:${text}`).digest('base64url').slice(0, 22);
 
 // "EAAG…xyz9" — enough to recognize a key without showing it.
 export const mask = (v: string | null | undefined) => (v ? (v.length > 10 ? `${v.slice(0, 4)}…${v.slice(-4)}` : '••••') : null);

@@ -2,7 +2,7 @@
 // customer taps them. Inside WhatsApp's 24 h window the reminder is a free message with buttons; outside it, the
 // store's approved reminder template.
 import { db, getSettings } from '@/lib/server/db';
-import { getAgenda, getAppointment, isAppointmentsBusiness, listAppointments, patchAppointmentData, setAppointmentStatus } from '@/lib/server/agenda';
+import { appointmentLink, canSelfManage, getAgenda, getAppointment, isAppointmentsBusiness, listAppointments, patchAppointmentData, setAppointmentStatus, tellTeam } from '@/lib/server/agenda';
 import { insideServiceWindow, sendAppointmentTemplate, sendButtons, sendTemplate, sendText, whatsappEnabled, type InboundMessage, type SendResult } from '@/lib/server/whatsapp';
 import { recordOutbound } from '@/lib/server/wa-store';
 import { addNote } from '@/lib/server/crm-store';
@@ -31,11 +31,12 @@ async function remind(a: AgendaSettings, x: Appointment, kind: 'r24' | 'r2'): Pr
   const inWindow = insideServiceWindow(await lastInbound(x.phone));
   let result: SendResult;
   let body: string;
+  const link = canSelfManage(a, x) ? appointmentLink(a, x.id) : '';
   if (inWindow && x.status === 'confirmed' && kind === 'r2') {
     body = `Hola ${name} 👋 Te esperamos ${t.when.split(', ').pop()} para tu cita de ${t.service} ${t.where}.`;
     result = await sendText(x.phone, body);
   } else if (inWindow) {
-    body = `Hola ${name} 👋 Te recordamos tu cita de ${t.service} el ${t.when} ${t.where}. ¿Confirmas que asistes?`;
+    body = `Hola ${name} 👋 Te recordamos tu cita de ${t.service} el ${t.when} ${t.where}. ¿Confirmas que asistes?${link ? `\n\nSi necesitas cambiarla: ${link}` : ''}`;
     result = await sendButtons(x.phone, body, [
       { id: `appt_confirm:${x.id}`, title: 'Confirmar cita' },
       { id: `appt_cancel:${x.id}`, title: 'Cancelar cita' },
@@ -94,6 +95,7 @@ export async function appointmentButton(m: InboundMessage & { appt: NonNullable<
     await addNote(m.from, `✅ El cliente confirmó su cita de ${t.service} (${t.when}).`).catch(() => {});
   } else {
     await setAppointmentStatus(x.id, 'cancelled');
+    await tellTeam('❌ Cita cancelada', x, a);
     await say(`Listo, ${firstName(x.customerName)}. Cancelamos tu cita de ${t.service} del ${t.when}. Si quieres, te ayudamos a buscar otro horario: escríbenos por aquí.`);
     await addNote(m.from, `❌ El cliente canceló su cita de ${t.service} (${t.when}).`).catch(() => {});
   }

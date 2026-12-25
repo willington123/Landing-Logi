@@ -1,292 +1,492 @@
 'use client';
 
-// Public booking page (konnexa.lat/citas/<slug>): service → professional → day → time → name and WhatsApp.
-import React, { useEffect, useMemo, useState } from 'react';
-import { CalendarCheck2, Check, Clock, Loader2, MapPin, MessageCircle } from 'lucide-react';
-import { addDays, formatWhen, localParts } from '@/lib/agenda';
+// Public booking page (konnexa.lat/citas/<slug>): the business and its services → who, day and time → name and WhatsApp.
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, CalendarCheck2, Check, ChevronRight, Clock, Instagram, Loader2, MapPin, MessageCircle, Users, X } from 'lucide-react';
+import { DAY_NAMES, formatWhen, localParts, time12, type BookingInfo } from '@/lib/agenda';
+import SlotChooser, { dayText, type Pick } from '@/components/agenda/SlotChooser';
+import { Avatar, CalendarButtons, duration, mapsLink, money, theme } from '@/components/agenda/booking-ui';
 
-interface Info {
-  business: {
-    name: string;
-    address: string;
-    policies: string;
-    whatsapp: string | null;
-    timezone: string;
-    maxDaysAhead: number;
-    intro?: string;
-    color?: string;
-    cover?: string | null;
-    showPrices?: boolean;
-  };
-  services: { id: string; name: string; durationMin: number; price: number; description: string }[];
-  staff: { id: string; name: string; serviceIds: string[] }[];
+const field = 'w-full h-12 text-[16px] bg-white border border-slate-300 rounded-xl px-4 outline-none focus:border-[var(--bk)] focus:ring-2 focus:ring-[var(--bk-soft)]';
+const box = 'rounded-2xl border border-slate-200 bg-white';
+const cta = 'h-12 w-full rounded-xl bg-[var(--bk)] text-[var(--bk-ink)] text-[15px] font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-40';
+const chip = 'h-10 px-3.5 rounded-full border border-slate-200 bg-white text-[13px] font-medium text-slate-800 inline-flex items-center gap-1.5 hover:bg-slate-50';
+
+type Screen = 'home' | 'when' | 'data';
+interface Saved {
+  name: string;
+  phone: string;
+  next?: { start: string; service: string; manage: string }; // the last appointment booked from this phone
+}
+const memory = {
+  read(slug: string): Saved | null {
+    try {
+      return JSON.parse(localStorage.getItem(`kx-cita-${slug}`) || 'null');
+    } catch {
+      return null;
+    }
+  },
+  write(slug: string, v: Saved) {
+    try {
+      localStorage.setItem(`kx-cita-${slug}`, JSON.stringify(v));
+    } catch {}
+  },
+};
+
+// Open now, or when it opens next.
+function openState(b: BookingInfo['business'], now = new Date()): { open: boolean; text: string } | null {
+  const lp = localParts(now, b.timezone);
+  const today = b.closedDates.includes(lp.date) ? [] : b.hours[String(lp.weekday)] || [];
+  const current = today.find((r) => r.start <= lp.hhmm && lp.hhmm < r.end);
+  if (current) return { open: true, text: `Abierto hasta las ${time12(current.end)}` };
+  const later = today.find((r) => r.start > lp.hhmm);
+  if (later) return { open: false, text: `Abre hoy a las ${time12(later.start)}` };
+  for (let i = 1; i < 8; i++) {
+    const p = localParts(new Date(now.getTime() + i * 86400000), b.timezone);
+    const r = b.closedDates.includes(p.date) ? undefined : (b.hours[String(p.weekday)] || [])[0];
+    if (r) return { open: false, text: `Abre ${i === 1 ? 'mañana' : `el ${DAY_NAMES[p.weekday].toLowerCase()}`} a las ${time12(r.start)}` };
+  }
+  return null;
 }
 
-const money = (v: number) => (v > 0 ? `$${Math.round(v).toLocaleString('es-CO')}` : 'Precio a consultar');
-const input = 'w-full h-12 text-[15px] bg-white border border-slate-300 rounded-xl px-4 outline-none focus:border-[var(--bk)] focus:ring-2 focus:ring-slate-900/5';
-
-function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
-  return (
-    <section className="space-y-3">
-      <h2 className="text-[15px] font-semibold text-slate-900 flex items-center gap-2">
-        <span className="w-6 h-6 rounded-full bg-[var(--bk)] text-white text-xs font-bold flex items-center justify-center">{n}</span>
-        {title}
-      </h2>
-      {children}
-    </section>
-  );
-}
-
-// `preview`: the editor shows the page live, with its own data and the panel's free-times endpoint; booking is off.
-export default function BookingPage({ slug, preview, previewSlotsUrl }: { slug: string; preview?: Info; previewSlotsUrl?: (serviceId: string, date: string, staffId: string) => string }) {
-  const [info, setInfo] = useState<Info | null>(null);
-  const [error, setError] = useState<string | null>(null);
+// `preview`: the editor shows the page inside a phone frame, with the panel's free times; booking is off.
+export default function BookingPage({ slug, info, preview = false, slotsUrl }: { slug: string; info: BookingInfo; preview?: boolean; slotsUrl?: (serviceId: string, date: string, staffId: string) => string }) {
+  const b = info.business;
+  const root = useRef<HTMLElement>(null);
+  const [screen, setScreen] = useState<Screen>('home');
+  const [category, setCategory] = useState('');
   const [serviceId, setServiceId] = useState('');
   const [staffId, setStaffId] = useState('');
-  const [date, setDate] = useState('');
-  const [time, setTime] = useState('');
-  const [slotStaff, setSlotStaff] = useState('');
-  const [slots, setSlots] = useState<{ time: string; staffId: string }[] | null>(null);
+  const [pick, setPick] = useState<Pick | null>(null);
   const [form, setForm] = useState({ name: '', phone: '', notes: '', website: '' });
   const [busy, setBusy] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ start: string; staffId: string } | null>(null);
-  const [refresh, setRefresh] = useState(0);
-  const [autoDay, setAutoDay] = useState(true); // until the customer picks a day, jump to the first one with free times
+  const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
+  const [done, setDone] = useState<{ start: string; end: string; staffId: string; manage: string | null } | null>(null);
+  const [state, setState] = useState<{ open: boolean; text: string } | null>(null);
+  const [saved, setSaved] = useState<Saved | null>(null);
+  const [photo, setPhoto] = useState('');
 
-  useEffect(() => {
-    if (preview) return setInfo(preview);
-    fetch(`/api/public/booking/${slug}`)
-      .then((r) => r.json())
-      .then((d) => (d.success ? setInfo(d) : setError(d.error)))
-      .catch(() => setError('No pudimos cargar la página. Revisa tu conexión.'));
-  }, [slug, preview]);
-
-  const days = useMemo(() => {
-    if (!info) return [];
-    const today = localParts(new Date(), info.business.timezone).date;
-    return Array.from({ length: Math.min(info.business.maxDaysAhead, 30) + 1 }, (_, i) => addDays(today, i));
-  }, [info]);
-
-  useEffect(() => {
-    if (!serviceId || !date) return;
-    setSlots(null);
-    setTime('');
-    fetch(previewSlotsUrl ? previewSlotsUrl(serviceId, date, staffId) : `/api/public/booking/${slug}/slots?serviceId=${encodeURIComponent(serviceId)}&date=${date}${staffId ? `&staffId=${staffId}` : ''}`)
-      .then((r) => r.json())
-      .then((d) => {
-        const list = d.success ? d.slots : [];
-        const i = days.indexOf(date);
-        if (!list.length && autoDay && i >= 0 && i < Math.min(days.length - 1, 14)) setDate(days[i + 1]);
-        else setSlots(list);
-      })
-      .catch(() => setSlots([]));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slug, serviceId, staffId, date, refresh]);
-
-  if (error) return <main className="min-h-screen flex items-center justify-center p-6 text-center text-slate-600">{error}</main>;
-  if (!info) return <main className="min-h-screen flex items-center justify-center"><Loader2 className="w-6 h-6 animate-spin text-slate-400" /></main>;
-
-  const service = info.services.find((s) => s.id === serviceId);
-  const color = info.business.color || '#0A6CF0';
-  const showPrices = info.business.showPrices !== false;
-  const vars = { ['--bk' as any]: color } as React.CSSProperties;
-  const people = info.staff.filter((p) => !p.serviceIds.length || p.serviceIds.includes(serviceId));
-  const dayLabel = (d: string) => {
-    const dt = new Date(`${d}T12:00:00Z`);
-    return {
-      wd: new Intl.DateTimeFormat('es-CO', { timeZone: 'UTC', weekday: 'short' }).format(dt).replace('.', ''),
-      n: dt.getUTCDate(),
-      m: new Intl.DateTimeFormat('es-CO', { timeZone: 'UTC', month: 'short' }).format(dt).replace('.', ''),
-    };
+  const toTop = () => {
+    if (preview) root.current?.parentElement?.scrollTo({ top: 0 });
+    else window.scrollTo({ top: 0 });
   };
+  // The phone's back button goes to the previous step, not out of the page.
+  const go = (s: Screen) => {
+    if (!preview) window.history.pushState({ step: s }, '');
+    setScreen(s);
+    setError('');
+    setTimeout(toTop, 0);
+  };
+  const back = () => (preview ? (setScreen(screen === 'data' ? 'when' : 'home'), setTimeout(toTop, 0)) : window.history.back());
+
+  useEffect(() => {
+    setState(openState(b));
+    if (preview) return;
+    const m = memory.read(slug);
+    if (m) {
+      setSaved(m);
+      setForm((f) => ({ ...f, name: m.name || '', phone: m.phone || '' }));
+    }
+    const onPop = (e: PopStateEvent) => setScreen((e.state?.step as Screen) || 'home');
+    window.addEventListener('popstate', onPop);
+    // Direct links: ?servicio=<id> and ?profesional=<id>.
+    const q = new URLSearchParams(window.location.search);
+    const person = info.staff.find((p) => p.id === q.get('profesional'));
+    const wanted = info.services.find((s) => s.id === q.get('servicio'));
+    if (person) setStaffId(person.id);
+    if (wanted) {
+      setServiceId(wanted.id);
+      go('when');
+    }
+    return () => window.removeEventListener('popstate', onPop);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const does = (p: BookingInfo['staff'][number], id: string) => !p.serviceIds.length || p.serviceIds.includes(id);
+  const service = info.services.find((s) => s.id === serviceId);
+  const person = info.staff.find((p) => p.id === staffId);
+  const people = info.staff.filter((p) => does(p, serviceId));
+  const categories = useMemo(() => Array.from(new Set(info.services.map((s) => s.category).filter(Boolean))), [info.services]);
+  const services = info.services.filter((s) => (!category || s.category === category) && (!person || does(person, s.id)));
+  const groups = categories.length && !category ? [...categories, ''].map((c) => ({ name: c || 'Otros', list: services.filter((s) => s.category === c) })).filter((g) => g.list.length) : [{ name: '', list: services }];
+  const who = info.staff.find((p) => p.id === (pick?.staffId || staffId));
+  const wide = !preview; // the preview is a phone: it ignores the size of the screen around it
+  const vars = theme(b.color);
+
+  const url = (date: string) =>
+    slotsUrl ? slotsUrl(serviceId, date, staffId) : `/api/public/booking/${slug}/slots?serviceId=${encodeURIComponent(serviceId)}${date ? `&date=${date}` : ''}${staffId ? `&staffId=${encodeURIComponent(staffId)}` : ''}`;
 
   const book = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (preview) return setFormError('Vista previa: aquí tu cliente agenda su cita.');
+    if (preview) return setError('Vista previa: aquí tu cliente agenda su cita.');
+    if (!pick || !service) return;
     setBusy(true);
-    setFormError(null);
+    setError('');
     try {
       const res = await fetch(`/api/public/booking/${slug}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ serviceId, staffId: staffId || slotStaff, date, time, ...form }),
+        body: JSON.stringify({ serviceId, staffId: pick.staffId, date: pick.date, time: pick.time, ...form }),
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok || !d.success) throw new Error(d.error || 'No pudimos agendar. Inténtalo de nuevo.');
-      setDone(d.appointment);
+      memory.write(slug, { name: form.name, phone: form.phone, next: d.manage ? { start: d.appointment.start, service: service.name, manage: d.manage } : undefined });
+      setDone({ ...d.appointment, manage: d.manage });
+      setTimeout(toTop, 0);
     } catch (err: any) {
-      setFormError(err.message);
-      // The time may have just been taken: refresh the list.
-      if (/libre|ocupar/.test(err.message)) setRefresh((n) => n + 1);
+      setError(err.message);
+      // That time was just taken: choose again, with fresh times.
+      if (/libre|ocupar/.test(err.message)) {
+        setPick(null);
+        setReload((n) => n + 1);
+        setScreen('when');
+      }
     } finally {
       setBusy(false);
     }
   };
 
-  if (done) {
-    const who = info.staff.find((p) => p.id === done.staffId)?.name;
+  if (done && service) {
+    const staff = info.staff.find((p) => p.id === done.staffId);
+    const manage = done.manage ? `${window.location.origin}/citas/${slug}/cita?c=${done.manage}` : '';
+    const when = formatWhen(done.start, b.timezone);
     return (
-      <main className="min-h-screen bg-slate-50 flex items-center justify-center p-5" style={vars}>
-        <div className="bg-white rounded-3xl shadow-sm border border-slate-200 p-7 max-w-md w-full text-center space-y-3">
-          <div className="w-14 h-14 mx-auto rounded-full bg-emerald-100 flex items-center justify-center">
-            <Check className="w-7 h-7 text-emerald-600" />
+      <main ref={root} className="min-h-screen bg-slate-50 px-5 py-10" style={vars}>
+        <div className="max-w-md mx-auto space-y-4">
+          <div className="text-center space-y-2">
+            <div className="w-16 h-16 mx-auto rounded-full bg-emerald-600 text-white flex items-center justify-center">
+              <Check className="w-8 h-8" />
+            </div>
+            <h1 className="text-2xl font-bold text-slate-900">Tu cita quedó agendada</h1>
+            <p className="text-[15px] text-slate-600">{b.name} te espera.</p>
           </div>
-          <h1 className="text-xl font-bold text-slate-900">¡Tu cita quedó agendada!</h1>
-          <p className="text-slate-700">
-            <strong>{service?.name}</strong>
-            <br />
-            {formatWhen(done.start, info.business.timezone)}
-            {who ? ` · con ${who}` : ''}
-          </p>
-          {info.business.address && <p className="text-sm text-slate-500">{info.business.address}</p>}
-          <p className="text-sm text-slate-600">Te enviaremos un WhatsApp para confirmar tu asistencia y te recordaremos la cita antes.</p>
-          {info.business.whatsapp && (
-            <a
-              href={`https://wa.me/${info.business.whatsapp}?text=${encodeURIComponent(`Hola, agendé una cita de ${service?.name} para el ${formatWhen(done.start, info.business.timezone)}.`)}`}
-              className="h-12 rounded-xl bg-[#10C569] text-white font-semibold inline-flex items-center justify-center gap-2 w-full"
-            >
-              <MessageCircle className="w-5 h-5" /> Escribir por WhatsApp
+          <div className={`${box} p-5 space-y-1.5 text-[15px] text-slate-700`}>
+            <p className="font-semibold text-slate-900">{service.name}</p>
+            <p className="first-letter:uppercase">{when}</p>
+            {staff && <p>Con {staff.name}</p>}
+            {b.showPrices && <p>{money(service.price)}</p>}
+            {b.address && (
+              <a href={mapsLink(b.address)} target="_blank" rel="noreferrer" className="flex items-start gap-1.5 underline underline-offset-2 pt-1">
+                <MapPin className="w-4 h-4 mt-1 shrink-0" /> {b.address}
+              </a>
+            )}
+          </div>
+          {done.manage && (
+            <>
+              <CalendarButtons title={`${service.name} · ${b.name}`} start={done.start} end={done.end} address={b.address} link={manage} icsUrl={`/api/public/booking/${slug}/cita?c=${done.manage}&ics=1`} />
+              <a href={manage} className={cta}>
+                Ver, cambiar o cancelar mi cita
+              </a>
+            </>
+          )}
+          {b.whatsapp && (
+            <a href={`https://wa.me/${b.whatsapp}?text=${encodeURIComponent(`Hola, agendé una cita de ${service.name} para el ${when}.`)}`} className="h-12 rounded-xl border border-slate-200 bg-white text-slate-800 font-semibold inline-flex items-center justify-center gap-2 w-full">
+              <MessageCircle className="w-5 h-5 text-emerald-600" /> Escribir por WhatsApp
             </a>
           )}
-          {info.business.policies && <p className="text-xs text-slate-400">{info.business.policies}</p>}
+          {b.policies && <p className="text-[13px] text-slate-500 text-center whitespace-pre-line">{b.policies}</p>}
         </div>
       </main>
     );
   }
 
-  return (
-    <main className={`${preview ? '' : 'min-h-screen'} bg-slate-50`} style={vars}>
-      <header
-        className="text-white bg-cover bg-center"
-        style={{
-          backgroundImage: info.business.cover
-            ? `linear-gradient(rgba(15,23,42,.35), rgba(15,23,42,.65)), url("${info.business.cover}")`
-            : `linear-gradient(135deg, ${color}, ${color}cc 60%, #0f172a)`,
-        }}
-      >
-        <div className="max-w-xl mx-auto px-5 pt-10 pb-8">
-          <CalendarCheck2 className="w-8 h-8 mb-3 opacity-90" />
-          <h1 className="text-2xl font-bold">{info.business.name}</h1>
-          {info.business.intro && <p className="text-white/90 mt-1">{info.business.intro}</p>}
-          {info.business.address && (
-            <p className="text-white/80 text-sm mt-2 flex items-center gap-1.5">
-              <MapPin className="w-4 h-4" /> {info.business.address}
-            </p>
+  const Summary = () => (
+    <div className="space-y-1 text-[14px] text-slate-700">
+      <p className="font-semibold text-slate-900 text-[15px]">{service?.name}</p>
+      <p>
+        {duration(service?.durationMin || 0)}
+        {b.showPrices && ` · ${money(service?.price || 0)}`}
+      </p>
+      {pick ? (
+        <p>
+          <span className="inline-block first-letter:uppercase">{dayText(pick.date)}</span>, {time12(pick.time)}
+        </p>
+      ) : (
+        <p className="text-slate-500">Elige el día y la hora</p>
+      )}
+      {(pick || staffId) && who && <p>Con {who.name}</p>}
+    </div>
+  );
+
+  // ---------- steps 2 and 3 ----------
+  if (screen !== 'home' && service) {
+    return (
+      <main ref={root} className={`${preview ? 'min-h-full' : 'min-h-screen'} bg-slate-50 flex flex-col`} style={vars}>
+        <header className="sticky top-0 z-20 bg-white border-b border-slate-200">
+          <div className={`${wide ? 'lg:max-w-5xl' : ''} max-w-xl mx-auto px-3 h-14 flex items-center gap-2`}>
+            <button type="button" onClick={back} className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-slate-100" aria-label="Volver">
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <p className="text-[15px] font-semibold text-slate-900 truncate">{screen === 'when' ? 'Elige el día y la hora' : 'Tus datos'}</p>
+              <p className="text-[12px] text-slate-500 truncate">
+                {b.name} · {service.name}
+              </p>
+            </div>
+          </div>
+        </header>
+        <div className={`flex-1 w-full max-w-xl mx-auto px-5 py-6 ${wide ? 'lg:max-w-5xl lg:grid lg:grid-cols-[1fr_320px] lg:gap-8 lg:items-start' : ''}`}>
+          <div className="space-y-6">
+            {screen === 'when' && (
+              <>
+                {error && <p className="rounded-xl bg-red-50 text-red-700 text-sm px-4 py-3">{error}</p>}
+                {people.length > 1 && (
+                  <div className="space-y-2">
+                    <h2 className="text-[15px] font-semibold text-slate-900">¿Con quién?</h2>
+                    <div className="flex gap-2 overflow-x-auto -mx-5 px-5 py-1">
+                      {[{ id: '', name: 'Cualquiera', role: 'Primer cupo', photo: '' }, ...people].map((p) => (
+                        <button
+                          key={p.id || 'any'}
+                          type="button"
+                          aria-pressed={staffId === p.id}
+                          onClick={() => (setStaffId(p.id), setPick(null))}
+                          className={`shrink-0 w-28 rounded-2xl border bg-white p-3 flex flex-col items-center text-center gap-1.5 ${staffId === p.id ? 'border-[var(--bk)] ring-1 ring-[var(--bk)]' : 'border-slate-200'}`}
+                        >
+                          {p.id ? (
+                            <Avatar name={p.name} photo={p.photo} />
+                          ) : (
+                            <span className="w-12 h-12 rounded-full bg-[var(--bk-soft)] flex items-center justify-center">
+                              <Users className="w-5 h-5 text-slate-700" />
+                            </span>
+                          )}
+                          <span className="w-full text-[13px] leading-tight font-medium text-slate-900 line-clamp-2 break-words">{p.name}</span>
+                          {p.role && <span className="w-full text-[12px] text-slate-500 truncate">{p.role}</span>}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <SlotChooser key={`${serviceId}|${staffId}`} url={url} timezone={b.timezone} maxDaysAhead={b.maxDaysAhead} value={pick} onPick={setPick} reload={reload} />
+              </>
+            )}
+            {screen === 'data' && (
+              <form id="datos" onSubmit={book} className="space-y-4">
+                <div className={`${box} p-4 ${wide ? 'lg:hidden' : ''}`}>
+                  <Summary />
+                </div>
+                <label className="block space-y-1.5">
+                  <span className="text-[14px] font-medium text-slate-800">Nombre y apellido</span>
+                  <input className={field} autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                </label>
+                <label className="block space-y-1.5">
+                  <span className="text-[14px] font-medium text-slate-800">Celular con WhatsApp</span>
+                  <input className={field} inputMode="tel" autoComplete="tel" placeholder="300 123 4567" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+                  <span className="block text-[13px] text-slate-500">Ahí te confirmamos y te recordamos la cita.</span>
+                </label>
+                <label className="block space-y-1.5">
+                  <span className="text-[14px] font-medium text-slate-800">¿Algo que debamos saber? (opcional)</span>
+                  <textarea className={`${field} h-20 py-3`} maxLength={500} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+                </label>
+                <input className="hidden" tabIndex={-1} autoComplete="off" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} aria-hidden="true" />
+                {b.policies && <p className="text-[13px] text-slate-500 whitespace-pre-line">{b.policies}</p>}
+                {error && <p className="rounded-xl bg-red-50 text-red-700 text-sm px-4 py-3">{error}</p>}
+              </form>
+            )}
+          </div>
+          {wide && (
+            <aside className={`hidden lg:block sticky top-20 ${box} p-5 space-y-4`}>
+              <Summary />
+              {screen === 'when' ? (
+                <button type="button" disabled={!pick} onClick={() => go('data')} className={cta}>
+                  Continuar
+                </button>
+              ) : (
+                <button form="datos" disabled={busy || !form.name.trim() || !form.phone.trim()} className={cta}>
+                  {busy && <Loader2 className="w-5 h-5 animate-spin" />} Agendar cita
+                </button>
+              )}
+            </aside>
           )}
         </div>
-      </header>
-
-      <div className="max-w-xl mx-auto px-5 py-6 space-y-7">
-        <Step n={1} title="Elige el servicio">
-          <div className="space-y-2">
-            {info.services.map((s) => (
-              <button
-                key={s.id}
-                onClick={() => (setServiceId(s.id), setStaffId(''), setDate(autoDay ? days[0] || '' : date))}
-                className={`w-full text-left rounded-2xl border p-4 bg-white transition ${serviceId === s.id ? 'border-[var(--bk)] ring-2 ring-slate-900/5' : 'border-slate-200 hover:border-slate-300'}`}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="font-semibold text-slate-900">{s.name}</p>
-                    {s.description && <p className="text-sm text-slate-500 mt-0.5">{s.description}</p>}
-                    <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">
-                      <Clock className="w-3.5 h-3.5" /> {s.durationMin} min
-                    </p>
-                  </div>
-                  {showPrices && <p className="font-semibold text-slate-900 whitespace-nowrap">{money(s.price)}</p>}
-                </div>
+        <div className={`sticky bottom-0 z-20 bg-white border-t border-slate-200 px-5 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] ${wide ? 'lg:hidden' : ''}`}>
+          <div className="max-w-xl mx-auto">
+            {screen === 'when' ? (
+              <button type="button" disabled={!pick} onClick={() => go('data')} className={cta}>
+                {pick ? `Continuar · ${time12(pick.time)}` : 'Elige una hora'}
               </button>
-            ))}
-            {!info.services.length && <p className="text-sm text-slate-500">Este negocio aún no tiene servicios para agendar.</p>}
-          </div>
-        </Step>
-
-        {service && people.length > 1 && (
-          <Step n={2} title="¿Con quién?">
-            <div className="flex flex-wrap gap-2">
-              {[{ id: '', name: 'Cualquiera' }, ...people].map((p) => (
-                <button
-                  key={p.id || 'any'}
-                  onClick={() => setStaffId(p.id)}
-                  className={`h-10 px-4 rounded-full border text-sm font-medium ${staffId === p.id ? 'bg-[var(--bk)] border-[var(--bk)] text-white' : 'bg-white border-slate-200 text-slate-700'}`}
-                >
-                  {p.name}
-                </button>
-              ))}
-            </div>
-          </Step>
-        )}
-
-        {service && (
-          <Step n={people.length > 1 ? 3 : 2} title="Elige el día">
-            <div className="flex gap-2 overflow-x-auto pb-1 -mx-5 px-5">
-              {days.map((d) => {
-                const l = dayLabel(d);
-                return (
-                  <button
-                    key={d}
-                    onClick={() => (setAutoDay(false), setDate(d))}
-                    className={`shrink-0 w-16 rounded-2xl border py-2 text-center ${date === d ? 'bg-[var(--bk)] border-[var(--bk)] text-white' : 'bg-white border-slate-200 text-slate-700'}`}
-                  >
-                    <p className="text-[11px] uppercase opacity-80">{l.wd}</p>
-                    <p className="text-lg font-bold leading-tight">{l.n}</p>
-                    <p className="text-[11px] opacity-80">{l.m}</p>
-                  </button>
-                );
-              })}
-            </div>
-          </Step>
-        )}
-
-        {service && date && (
-          <Step n={people.length > 1 ? 4 : 3} title="Elige la hora">
-            {!slots ? (
-              <Loader2 className="w-5 h-5 animate-spin text-slate-400" />
-            ) : slots.length ? (
-              <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
-                {slots.map((s) => (
-                  <button
-                    key={s.time}
-                    onClick={() => (setTime(s.time), setSlotStaff(s.staffId))}
-                    className={`h-11 rounded-xl border text-sm font-semibold ${time === s.time ? 'bg-[var(--bk)] border-[var(--bk)] text-white' : 'bg-white border-slate-200 text-slate-800'}`}
-                  >
-                    {s.time}
-                  </button>
-                ))}
-              </div>
             ) : (
-              <p className="text-sm text-slate-500">No hay horas libres ese día. Prueba otro día.</p>
-            )}
-          </Step>
-        )}
-
-        {service && date && time && (
-          <Step n={people.length > 1 ? 5 : 4} title="Tus datos">
-            <form onSubmit={book} className="space-y-3">
-              <input className={input} placeholder="Nombre y apellido" autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-              <input className={input} placeholder="Celular (WhatsApp)" inputMode="tel" autoComplete="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-              <input className={input} placeholder="¿Algo que debamos saber? (opcional)" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
-              <input className="hidden" tabIndex={-1} autoComplete="off" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} aria-hidden="true" />
-              <div className="rounded-2xl bg-white border border-slate-200 p-4 text-sm text-slate-700">
-                <strong>{service.name}</strong>
-                {showPrices && <> · {money(service.price)}</>}
-                <br />
-                {new Intl.DateTimeFormat('es-CO', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(`${date}T12:00:00Z`))}, {time}
-                {(staffId || slotStaff) && ` · con ${info.staff.find((p) => p.id === (staffId || slotStaff))?.name || ''}`}
-              </div>
-              {formError && <p className="text-sm text-red-600">{formError}</p>}
-              <button disabled={busy || !form.name || !form.phone} className="h-12 w-full rounded-xl bg-[var(--bk)] text-white font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50">
+              <button form="datos" disabled={busy || !form.name.trim() || !form.phone.trim()} className={cta}>
                 {busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <CalendarCheck2 className="w-5 h-5" />} Agendar cita
               </button>
-              {info.business.policies && <p className="text-xs text-slate-500">{info.business.policies}</p>}
-            </form>
-          </Step>
+            )}
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  // ---------- home ----------
+  const next = saved?.next && new Date(saved.next.start).getTime() > Date.now() ? saved.next : null;
+  const today = state ? localParts(new Date(), b.timezone).weekday : -1;
+  return (
+    <main ref={root} className={`${preview ? 'min-h-full' : 'min-h-screen'} bg-slate-50`} style={vars}>
+      <div className={`h-40 bg-cover bg-center bg-[var(--bk)] ${wide ? 'sm:h-56 lg:h-72' : ''}`} style={b.cover ? { backgroundImage: `url("${b.cover}")` } : undefined} />
+      <div className={`max-w-xl mx-auto px-5 pb-10 ${wide ? 'lg:max-w-5xl' : ''}`}>
+        <header className="-mt-12 space-y-3">
+          <span className="block w-24 h-24 rounded-3xl border-4 border-slate-50 bg-white overflow-hidden">
+            {b.logo ? <img src={b.logo} alt="" className="w-full h-full object-cover" /> : <span className="w-full h-full flex items-center justify-center text-3xl font-bold bg-[var(--bk)] text-[var(--bk-ink)]">{b.name.trim().charAt(0).toUpperCase()}</span>}
+          </span>
+          <div className="space-y-1">
+            <h1 className="text-[26px] leading-tight font-bold text-slate-900">{b.name}</h1>
+            {state && (
+              <p className="text-[14px] text-slate-600 flex items-center gap-2">
+                <span className={`w-2 h-2 rounded-full ${state.open ? 'bg-emerald-500' : 'bg-slate-400'}`} /> {state.text}
+              </p>
+            )}
+            {b.intro && <p className="text-[15px] text-slate-700 max-w-prose">{b.intro}</p>}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {b.address && (
+              <a className={chip} href={mapsLink(b.address)} target="_blank" rel="noreferrer">
+                <MapPin className="w-4 h-4" /> Cómo llegar
+              </a>
+            )}
+            {b.whatsapp && (
+              <a className={chip} href={`https://wa.me/${b.whatsapp}`} target="_blank" rel="noreferrer">
+                <MessageCircle className="w-4 h-4" /> WhatsApp
+              </a>
+            )}
+            {b.instagram && (
+              <a className={chip} href={`https://www.instagram.com/${b.instagram}`} target="_blank" rel="noreferrer">
+                <Instagram className="w-4 h-4" /> Instagram
+              </a>
+            )}
+          </div>
+        </header>
+
+        {next && (
+          <a href={`/citas/${slug}/cita?c=${next.manage}`} className={`${box} mt-5 p-4 flex items-center gap-3 border-[var(--bk)]`}>
+            <CalendarCheck2 className="w-6 h-6 shrink-0 text-slate-800" />
+            <span className="min-w-0 flex-1 text-[14px]">
+              <span className="block font-semibold text-slate-900">Tu próxima cita: {next.service}</span>
+              <span className="block text-slate-600 first-letter:uppercase">{formatWhen(next.start, b.timezone)}</span>
+            </span>
+            <ChevronRight className="w-5 h-5 text-slate-500 shrink-0" />
+          </a>
         )}
-        <p className="text-center text-[11px] text-slate-400 pt-4">
-          Reservas con <a href="/" className="underline">Konnexa</a>
+
+        {b.photos.length > 0 && (
+          <div className="mt-6 flex gap-2 overflow-x-auto -mx-5 px-5 pb-1">
+            {b.photos.map((p, i) => (
+              <button key={p} type="button" onClick={() => setPhoto(p)} className="shrink-0" aria-label={`Ver foto ${i + 1}`}>
+                <img src={p} alt="" loading="lazy" className="w-32 h-32 rounded-2xl object-cover bg-slate-200" />
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className={`mt-7 space-y-8 ${wide ? 'lg:space-y-0 lg:grid lg:grid-cols-[1fr_320px] lg:gap-8 lg:items-start' : ''}`}>
+          <div className="space-y-6">
+            {info.staff.length > 1 && info.staff.some((p) => p.photo || p.role) && (
+              <section className="space-y-3">
+                <h2 className="text-lg font-semibold text-slate-900">Equipo</h2>
+                <div className="flex gap-4 overflow-x-auto -mx-5 px-5 py-1">
+                  {info.staff.map((p) => (
+                    <button key={p.id} type="button" aria-pressed={staffId === p.id} onClick={() => setStaffId(staffId === p.id ? '' : p.id)} className="shrink-0 w-20 flex flex-col items-center text-center gap-1">
+                      <span className={`rounded-full p-0.5 ring-2 ${staffId === p.id ? 'ring-[var(--bk)]' : 'ring-transparent'}`}>
+                        <Avatar name={p.name} photo={p.photo} size="w-16 h-16 text-xl" />
+                      </span>
+                      <span className="w-full text-[13px] leading-tight font-medium text-slate-900 line-clamp-2 break-words">{p.name}</span>
+                      {p.role && <span className="w-full text-[12px] text-slate-500 truncate">{p.role}</span>}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+            <section className="space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-lg font-semibold text-slate-900">Elige tu servicio</h2>
+                {person && (
+                  <button type="button" onClick={() => setStaffId('')} className={`${chip} h-9`}>
+                    Con {person.name} <X className="w-3.5 h-3.5" aria-label="Quitar" />
+                  </button>
+                )}
+              </div>
+              {categories.length > 1 && (
+                <div className="flex gap-2 overflow-x-auto -mx-5 px-5 pb-1">
+                  {['', ...categories].map((c) => (
+                    <button key={c || 'all'} type="button" aria-pressed={category === c} onClick={() => setCategory(c)} className={`shrink-0 h-10 px-4 rounded-full border text-[14px] font-medium ${category === c ? 'bg-[var(--bk)] border-[var(--bk)] text-[var(--bk-ink)]' : 'bg-white border-slate-200 text-slate-700'}`}>
+                      {c || 'Todos'}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {groups.map((g) => (
+                <div key={g.name || 'all'} className="space-y-2">
+                  {g.name && <h3 className="text-[14px] font-medium text-slate-600 pt-1">{g.name}</h3>}
+                  <div className={`${box} divide-y divide-slate-100 overflow-hidden`}>
+                    {g.list.map((s) => (
+                      <button key={s.id} type="button" onClick={() => (setServiceId(s.id), setPick(null), go('when'))} className="w-full text-left p-4 flex items-center gap-3 hover:bg-slate-50">
+                        {s.photo && <img src={s.photo} alt="" loading="lazy" className="w-16 h-16 rounded-xl object-cover shrink-0 bg-slate-100" />}
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[15px] font-semibold text-slate-900">{s.name}</span>
+                          {s.description && <span className="block text-[13px] text-slate-600 line-clamp-2">{s.description}</span>}
+                          <span className="mt-1 flex flex-wrap items-center gap-x-3 text-[13px] text-slate-600">
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="w-3.5 h-3.5" /> {duration(s.durationMin)}
+                            </span>
+                            {b.showPrices && <span className="font-semibold text-slate-900">{money(s.price)}</span>}
+                          </span>
+                        </span>
+                        <span className="shrink-0 h-9 px-3.5 rounded-full bg-[var(--bk)] text-[var(--bk-ink)] text-[13px] font-semibold inline-flex items-center">Reservar</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              {!services.length && <p className="text-sm text-slate-600">{person ? `${person.name} no tiene servicios en esta lista.` : 'Este negocio aún no tiene servicios para agendar.'}</p>}
+            </section>
+          </div>
+
+          <aside className="space-y-4">
+            {Object.keys(b.hours).length > 0 && (
+              <section className={`${box} p-5`}>
+                <h2 className="text-[15px] font-semibold text-slate-900 mb-2">Horario</h2>
+                <dl className="text-[14px]">
+                  {[1, 2, 3, 4, 5, 6, 0].map((d) => (
+                    <div key={d} className={`flex justify-between gap-3 py-1 ${d === today ? 'font-semibold text-slate-900' : 'text-slate-600'}`}>
+                      <dt>{DAY_NAMES[d]}</dt>
+                      <dd className="text-right tabular-nums">
+                        {b.hours[String(d)]
+                          ? b.hours[String(d)].map((r) => (
+                              <span key={r.start} className="block whitespace-nowrap">
+                                {time12(r.start)} a {time12(r.end)}
+                              </span>
+                            ))
+                          : 'Cerrado'}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            )}
+            {b.address && (
+              <section className={`${box} p-5 text-[14px] text-slate-700`}>
+                <h2 className="text-[15px] font-semibold text-slate-900 mb-1">Dirección</h2>
+                {b.address}
+              </section>
+            )}
+            {b.policies && (
+              <section className={`${box} p-5 text-[14px] text-slate-700 whitespace-pre-line`}>
+                <h2 className="text-[15px] font-semibold text-slate-900 mb-1">Antes de reservar</h2>
+                {b.policies}
+              </section>
+            )}
+          </aside>
+        </div>
+        <p className="text-center text-[12px] text-slate-500 pt-8">
+          Reservas con{' '}
+          <a href="/" className="underline">
+            Konnexa
+          </a>
         </p>
       </div>
+      {photo && (
+        <button type="button" onClick={() => setPhoto('')} className={`${preview ? 'absolute' : 'fixed'} inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-4`} aria-label="Cerrar foto">
+          <img src={photo} alt="" className="max-w-full max-h-full rounded-2xl" />
+        </button>
+      )}
     </main>
   );
 }

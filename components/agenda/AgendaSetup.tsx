@@ -2,7 +2,8 @@
 
 // Agenda setup: services, professionals (weekly hours and days off) and reminder settings.
 import React, { useState } from 'react';
-import { CheckCircle2, Loader2, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, CheckCircle2, Loader2, Plus, Trash2 } from 'lucide-react';
+import PhotoInput from '@/components/agenda/PhotoInput';
 import { DAY_NAMES, newStaffSchedule, type AgendaService, type AgendaSettings, type AgendaStaff } from '@/lib/agenda';
 import { TIMEZONES } from '@/lib/crm';
 
@@ -26,34 +27,56 @@ function SaveBar({ busy, msg, onSave, dirty }: { busy: boolean; msg: { ok: boole
 
 export function ServicesEditor({ agenda, onChange }: { agenda: AgendaSettings; onChange: (a: AgendaSettings) => void }) {
   const set = (i: number, patch: Partial<AgendaService>) => onChange({ ...agenda, services: agenda.services.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
+  const move = (i: number, by: number) => {
+    const services = [...agenda.services];
+    services.splice(i + by, 0, ...services.splice(i, 1));
+    onChange({ ...agenda, services });
+  };
+  const categories = Array.from(new Set(agenda.services.map((s) => s.category).filter(Boolean)));
   return (
     <div className="space-y-3">
-      <p className="text-xs text-slate-500">Lo que ofreces, con su duración y precio. El asistente solo ofrece estos servicios y estos precios.</p>
+      <p className="text-xs text-slate-500">Lo que ofreces, con su duración y precio. El asistente solo ofrece estos servicios y estos precios. Con precio 0 sale «Precio a consultar». La foto, la categoría y el orden se ven en tu página de reservas.</p>
+      <datalist id="categorias-servicios">
+        {categories.map((c) => (
+          <option key={c} value={c} />
+        ))}
+      </datalist>
       {agenda.services.map((s, i) => (
         <div key={s.id} className="rounded-xl border border-slate-200 p-3 grid sm:grid-cols-[1fr_100px_120px_120px_auto] gap-2 items-start">
-          <div className="space-y-1.5">
-            <input className={input} placeholder="Nombre (ej. Corte + barba)" value={s.name} onChange={(e) => set(i, { name: e.target.value })} />
-            <input className={input} placeholder="Descripción corta (opcional)" value={s.description || ''} onChange={(e) => set(i, { description: e.target.value })} />
+          <div className="flex gap-3">
+            <PhotoInput label="Foto del servicio" value={s.photo || ''} onChange={(photo) => set(i, { photo })} />
+            <div className="space-y-1.5 flex-1 min-w-0">
+              <input className={input} placeholder="Nombre (ej. Corte + barba)" value={s.name} onChange={(e) => set(i, { name: e.target.value })} />
+              <input className={input} placeholder="Descripción corta (opcional)" value={s.description || ''} onChange={(e) => set(i, { description: e.target.value })} />
+              <input className={input} placeholder="Categoría (opcional, ej. Uñas)" list="categorias-servicios" value={s.category || ''} onChange={(e) => set(i, { category: e.target.value })} />
+            </div>
           </div>
           <label className="block">
             <span className="text-[11px] text-slate-500">Duración (min)</span>
             <input className={input} type="number" min={5} step={5} value={s.durationMin} onChange={(e) => set(i, { durationMin: Number(e.target.value) })} />
           </label>
-          <label className="block">
-            <span className="text-[11px] text-slate-500">Precio (0 = a consultar)</span>
+          <label className="block" title="Déjalo en 0 para mostrar «Precio a consultar».">
+            <span className="text-[11px] text-slate-500">Precio</span>
             <input className={input} type="number" min={0} step={1000} value={s.price} onChange={(e) => set(i, { price: Number(e.target.value) })} />
           </label>
           <label className="block" title="Para el mensaje 'vuelve pronto': cuántos días después de la cita suele volver el cliente. 0 = no enviar.">
             <span className="text-[11px] text-slate-500">Vuelve cada (días)</span>
             <input className={input} type="number" min={0} max={365} value={s.returnAfterDays || 0} onChange={(e) => set(i, { returnAfterDays: Number(e.target.value) })} />
           </label>
-          <div className="flex sm:flex-col gap-1.5 sm:pt-4">
+          <div className="flex sm:flex-col items-center sm:items-start gap-3 sm:gap-1.5 sm:pt-4">
             <label className="flex items-center gap-1.5 text-xs text-slate-600">
               <input type="checkbox" className="accent-[#0A6CF0]" checked={s.active} onChange={(e) => set(i, { active: e.target.checked })} /> Activo
             </label>
             <button onClick={() => onChange({ ...agenda, services: agenda.services.filter((_, j) => j !== i) })} className="text-xs text-slate-400 hover:text-red-600 inline-flex items-center gap-1">
               <Trash2 className="w-3.5 h-3.5" /> Quitar
             </button>
+            <span className="flex gap-1">
+              {([[-1, 'Subir', ArrowUp], [1, 'Bajar', ArrowDown]] as const).map(([by, label, Icon]) => (
+                <button key={label} type="button" disabled={by < 0 ? i === 0 : i === agenda.services.length - 1} onClick={() => move(i, by)} className="w-8 h-8 rounded-lg border border-slate-200 text-slate-600 flex items-center justify-center hover:bg-slate-50 disabled:opacity-30" aria-label={`${label} ${s.name || 'servicio'}`}>
+                  <Icon className="w-3.5 h-3.5" />
+                </button>
+              ))}
+            </span>
           </div>
         </div>
       ))}
@@ -75,7 +98,11 @@ function StaffCard({ p, agenda, onChange, onRemove }: { p: AgendaStaff; agenda: 
   return (
     <div className="rounded-xl border border-slate-200 p-4 space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <input className={`${input} max-w-[260px]`} placeholder="Nombre (ej. Juan)" value={p.name} onChange={(e) => onChange({ ...p, name: e.target.value })} />
+        <PhotoInput label="Foto del profesional" shape="w-14 h-14 rounded-full" value={p.photo || ''} onChange={(photo) => onChange({ ...p, photo })} />
+        <div className="space-y-1.5 w-[220px] max-w-[60vw]">
+          <input className={input} placeholder="Nombre (ej. Juan)" value={p.name} onChange={(e) => onChange({ ...p, name: e.target.value })} />
+          <input className={input} placeholder="Qué hace (ej. Barbero)" value={p.role || ''} onChange={(e) => onChange({ ...p, role: e.target.value })} />
+        </div>
         <label className="flex items-center gap-1.5 text-xs text-slate-600">
           <input type="checkbox" className="accent-[#0A6CF0]" checked={p.active} onChange={(e) => onChange({ ...p, active: e.target.checked })} /> Atiende
         </label>
@@ -243,6 +270,18 @@ export function SettingsEditor({ agenda, onChange }: { agenda: AgendaSettings; o
             </option>
           ))}
         </select>
+      </label>
+      <label className="block">
+        <span className="text-xs font-medium text-slate-600">El cliente cambia o cancela su cita</span>
+        <select className={input} value={agenda.selfManage ? agenda.cancelNoticeMin : -1} onChange={(e) => set(Number(e.target.value) < 0 ? { selfManage: false } : { selfManage: true, cancelNoticeMin: Number(e.target.value) })}>
+          {[0, 60, 120, 180, 360, 720, 1440, 2880].map((m) => (
+            <option key={m} value={m}>
+              {m === 0 ? 'Hasta que empiece' : m < 1440 ? `Hasta ${m / 60} ${m === 60 ? 'hora' : 'horas'} antes` : `Hasta ${m / 1440} ${m === 1440 ? 'día' : 'días'} antes`}
+            </option>
+          ))}
+          <option value={-1}>No, solo escribiéndome</option>
+        </select>
+        <span className="text-[11px] text-slate-500">Lo hace con el enlace privado de su cita. Necesita tu página de reservas publicada.</span>
       </label>
       <a href="/reservas" className="md:col-span-2 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 block hover:border-emerald-300">
         <p className="text-[13px] font-semibold text-slate-900">Página de reservas →</p>

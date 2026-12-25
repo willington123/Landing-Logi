@@ -1,17 +1,24 @@
 // Server side of "Negocio con citas": settings, appointments and free slots of the current store.
-import { randomUUID } from 'crypto';
-import { db, settingRow } from '@/lib/server/db';
+import { randomUUID, timingSafeEqual } from 'crypto';
+import { db, getSettings, settingRow } from '@/lib/server/db';
+import { runWithOrg } from '@/lib/server/tenant';
+import { waConfig } from '@/lib/server/integrations';
 import { rawDb } from '@/lib/server/supabase';
 import { access } from '@/lib/server/billing';
+import { signText } from '@/lib/server/secrets';
+import { publicBaseUrl } from '@/lib/server/vapi';
 import { normalizePhone } from '@/lib/phone';
 import {
   DEFAULT_AGENDA,
   addDays,
+  bookingInfo,
+  formatWhen,
   freeSlots,
   localParts,
   zonedToUtc,
   type AgendaSettings,
   type Appointment,
+  type BookingInfo,
   type AppointmentStatus,
   type Slot,
 } from '@/lib/agenda';
@@ -82,15 +89,22 @@ export async function appointmentsForPhone(phone: string, includePast = false): 
 
 // Appointments that block time (not cancelled) between two instants.
 async function busyBetween(fromIso: string, toIso: string, exceptId?: string) {
-  const { data, error } = await (await db())
-    .from('appointments')
-    .select('id, staff_id, start_at, end_at, status')
-    .lt('start_at', toIso)
-    .gt('end_at', fromIso)
-    .in('status', ACTIVE)
-    .limit(2000);
-  if (error) throw new Error(error.message);
-  return (data || []).filter((r: any) => r.id !== exceptId).map((r: any) => ({ staffId: r.staff_id, start: new Date(r.start_at).toISOString(), end: new Date(r.end_at).toISOString() }));
+  const rows: any[] = [];
+  const PAGE = 1000; // the database answers at most this many at once
+  for (;;) {
+    const { data, error } = await (await db())
+      .from('appointments')
+      .select('id, staff_id, start_at, end_at, status')
+      .lt('start_at', toIso)
+      .gt('end_at', fromIso)
+      .in('status', ACTIVE)
+      .order('id', { ascending: true })
+      .range(rows.length, rows.length + PAGE - 1);
+    if (error) throw new Error(error.message);
+    rows.push(...(data || []));
+    if ((data || []).length < PAGE) break;
+  }
+  return rows.filter((r: any) => r.id !== exceptId).map((r: any) => ({ staffId: r.staff_id, start: new Date(r.start_at).toISOString(), end: new Date(r.end_at).toISOString() }));
 }
 
 // Free slots on a local date ("2026-11-04").
@@ -100,16 +114,27 @@ export async function availability(a: AgendaSettings, serviceId: string, date: s
   return freeSlots(a, serviceId, date, await busyBetween(from, to, exceptId), { staffId });
 }
 
-// The next days that have free slots, starting at a date (default: today), at most `days` days with slots.
-export async function nextAvailability(a: AgendaSettings, serviceId: string, opts: { from?: string; staffId?: string; days?: number } = {}) {
+// Every day that still has free times, from today to the last day that can be booked (one read for all).
+export async function openDays(a: AgendaSettings, serviceId: string, staffId?: string, exceptId?: string): Promise<{ date: string; free: number }[]> {
   const today = localParts(new Date(), a.timezone).date;
-  let date = opts.from && opts.from > today ? opts.from : today;
-  const out: { date: string; slots: Slot[] }[] = [];
-  for (let i = 0; i < a.maxDaysAhead + 1 && out.length < (opts.days || 3); i++, date = addDays(date, 1)) {
-    const slots = await availability(a, serviceId, date, opts.staffId);
-    if (slots.length) out.push({ date, slots });
+  const busy = await busyBetween(new Date().toISOString(), zonedToUtc(addDays(today, a.maxDaysAhead + 1), '00:00', a.timezone).toISOString(), exceptId);
+  const byDay = new Map<string, typeof busy>();
+  for (const b of busy) {
+    for (const d of Array.from(new Set([localParts(new Date(b.start), a.timezone).date, localParts(new Date(b.end), a.timezone).date]))) byDay.set(d, [...(byDay.get(d) || []), b]);
+  }
+  const out: { date: string; free: number }[] = [];
+  for (let i = 0; i <= a.maxDaysAhead; i++) {
+    const date = addDays(today, i);
+    const free = freeSlots(a, serviceId, date, byDay.get(date) || [], { staffId }).length;
+    if (free) out.push({ date, free });
   }
   return out;
+}
+
+// The next days that have free slots, starting at a date (default: today), at most `days` days with slots.
+export async function nextAvailability(a: AgendaSettings, serviceId: string, opts: { from?: string; staffId?: string; days?: number } = {}) {
+  const open = (await openDays(a, serviceId, opts.staffId)).filter((d) => !opts.from || d.date >= opts.from).slice(0, opts.days || 3);
+  return (await Promise.all(open.map(async ({ date }) => ({ date, slots: await availability(a, serviceId, date, opts.staffId) })))).filter((d) => d.slots.length);
 }
 
 export interface BookInput {
@@ -165,7 +190,21 @@ export async function bookAppointment(input: BookInput, a?: AgendaSettings): Pro
   }
   const appt = fromRow(row);
   await (await import('@/lib/server/flows')).emitFlowEvent({ type: 'appointment_created', appt });
+  if (input.source !== 'panel') await tellTeam('📅 Nueva cita', appt, agenda);
   return appt;
+}
+
+// Notice on the team's phones: something changed in the agenda without them. Never throws.
+export async function tellTeam(title: string, x: Appointment, a: AgendaSettings) {
+  const service = a.services.find((s) => s.id === x.serviceId)?.name || 'Cita';
+  const staff = a.staff.find((p) => p.id === x.staffId)?.name;
+  await (await import('@/lib/server/push')).pushToStore({
+    kind: 'order',
+    chatId: x.phone,
+    title,
+    body: `${x.customerName} · ${service}${staff ? ` con ${staff}` : ''} · ${formatWhen(x.start, a.timezone)}`,
+    url: `/agenda?d=${localParts(new Date(x.start), a.timezone).date}`,
+  });
 }
 
 export async function setAppointmentStatus(id: string, status: AppointmentStatus): Promise<Appointment | null> {
@@ -196,6 +235,12 @@ export async function rescheduleAppointment(id: string, date: string, time: stri
     .update({ start_at: slot.start, end_at: slot.end, staff_id: slot.staffId, status: 'pending', data, updated_at: new Date().toISOString() })
     .eq('id', id);
   if (error) throw new Error(error.message);
+  // Someone booked that time in the same instant: put it back where it was.
+  const clash = (await busyBetween(slot.start, slot.end, id)).some((b) => b.staffId === slot.staffId);
+  if (clash) {
+    await (await db()).from('appointments').update({ start_at: cur.start, end_at: cur.end, staff_id: cur.staffId, status: cur.status, data: row?.data || {} }).eq('id', id);
+    throw new AgendaError('Ese horario se acaba de ocupar. Elige otro, por favor.');
+  }
   return { ...cur, start: slot.start, end: slot.end, staffId: slot.staffId, status: 'pending', reminders: {} };
 }
 
@@ -219,6 +264,30 @@ export async function findBookingPage(slug: string): Promise<{ orgId: string; ag
   if ((await access(row.org_id as string)).landingsOff) return null;
   return { orgId: row.org_id as string, agenda };
 }
+
+// What the page needs to paint itself.
+export function bookingPageInfo(page: { orgId: string; agenda: AgendaSettings }): Promise<BookingInfo> {
+  return runWithOrg(page.orgId, async () => {
+    const [settings, wa] = await Promise.all([getSettings<{ storeName?: string }>().catch(() => null), waConfig().catch(() => null)]);
+    return bookingInfo(page.agenda, settings?.storeName?.trim() || '', (wa?.displayPhone || '').replace(/\D/g, '') || null);
+  });
+}
+
+// The customer's private link to one appointment: konnexa.lat/citas/<slug>/cita?c=<id>.<signature>
+const sameText = (x: string, y: string) => x.length === y.length && timingSafeEqual(Buffer.from(x), Buffer.from(y));
+export const appointmentToken = (id: string) => `${id}.${signText('appointment', id)}`;
+export function appointmentLink(a: AgendaSettings, id: string): string {
+  const base = publicBaseUrl();
+  return base && a.selfManage && a.bookingEnabled && a.bookingSlug ? `${base}/citas/${a.bookingSlug}/cita?c=${appointmentToken(id)}` : '';
+}
+// The appointment a link opens, in the current store (null = wrong or altered link).
+export async function appointmentFromToken(token: string): Promise<Appointment | null> {
+  const [id, sig, extra] = String(token || '').split('.');
+  if (!id || !sig || extra !== undefined || !/^[\w-]{1,80}$/.test(id) || !/^[\w-]{22}$/.test(sig) || !sameText(sig, signText('appointment', id))) return null;
+  return getAppointment(id);
+}
+// Can the customer still move or cancel it by themselves?
+export const canSelfManage = (a: AgendaSettings, x: Appointment) => a.selfManage && ACTIVE.includes(x.status) && new Date(x.start).getTime() - Date.now() >= Math.max(1, a.cancelNoticeMin) * 60000;
 
 // Another store already uses this booking address.
 export async function bookingSlugTaken(slug: string, orgId: string): Promise<boolean> {
