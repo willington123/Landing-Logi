@@ -34,7 +34,7 @@ interface Limits {
   status?: string | null;
   used24h?: number | null;
   canSend?: string | null;
-  sendProblems?: { where: string; code: number | null; text: string; solution: string | null; kind?: 'payment' }[];
+  sendProblems?: { where: string; code: number | null; text: string; solution: string | null; kind?: 'payment' | 'verification' }[];
   callingOnly?: boolean;
   permissions?: string[] | null;
 }
@@ -74,6 +74,8 @@ function SendCheck({ l }: { l: Limits }) {
         <AlertTriangle className="w-4 h-4 shrink-0" />{' '}
         {!noSendPerm && (l.sendProblems || []).length > 0 && (l.sendProblems || []).every((p) => p.kind === 'payment')
           ? 'Este número puede responder a los clientes, pero no escribirles primero (plantillas) hasta que arregles el pago.'
+          : !noSendPerm && (l.sendProblems || []).length > 0 && (l.sendProblems || []).every((p) => p.kind)
+            ? 'Este número puede responder a los clientes. Para escribirles primero (plantillas), Meta pide arreglar esto:'
           : l.canSend === 'LIMITED'
             ? 'Meta está limitando los envíos de este número.'
             : 'Este número no puede enviar mensajes ahora (sí puede recibirlos).'}

@@ -663,7 +663,7 @@ export interface NumberHealth {
   status: string | null; // CONNECTED, FLAGGED, RESTRICTED…
   // Meta's own answer to "can this number send?" (health_status): AVAILABLE | LIMITED | BLOCKED, with its reasons.
   canSend: string | null;
-  sendProblems: { where: string; code: number | null; text: string; solution: string | null; kind?: 'payment' }[];
+  sendProblems: { where: string; code: number | null; text: string; solution: string | null; kind?: 'payment' | 'verification' }[];
   callingOnly?: boolean;
   // Permissions of the connection's token (null = Meta didn't say, e.g. some business tokens).
   permissions: string[] | null;
@@ -716,7 +716,15 @@ export async function numberHealth(): Promise<{ ok: true; health: NumberHealth }
               solution:
                 'En business.facebook.com → WhatsApp Manager → tu cuenta de WhatsApp → Configuración de la cuenta → Método de pago (o Facturación y pagos), agrega una tarjeta que acepte compras internacionales en línea.',
             }
-          : p,
+          : // The store's portfolio isn't verified: Meta may say BLOCKED for it although the number is connected and replies go out.
+            /business verification/i.test(p.text)
+            ? {
+                ...p,
+                kind: 'verification' as const,
+                text: 'El negocio dueño de este número no está verificado en Meta. Puedes responder a los clientes que te escriben; Meta puede limitar los mensajes que envías primero (plantillas).',
+                solution: 'En business.facebook.com → Configuración del negocio → Centro de seguridad, inicia la verificación con los documentos de la empresa.',
+              }
+            : p,
       );
     // System-user tokens list their permissions; business integration tokens may not answer.
     const perms = await fetch(`${GRAPH}/me/permissions`, { headers: { Authorization: `Bearer ${c.token}` }, signal: AbortSignal.timeout(8000), cache: 'no-store' })
