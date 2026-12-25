@@ -1,10 +1,9 @@
 import { NextRequest } from 'next/server';
-import { cloudEnabled, getSettings } from '@/lib/server/db';
+import { cloudEnabled } from '@/lib/server/db';
 import { runWithOrg } from '@/lib/server/tenant';
-import { AgendaError, appointmentsForPhone, bookAppointment, findBookingPage, patchAppointmentData } from '@/lib/server/agenda';
+import { AgendaError, appointmentToken, appointmentsForPhone, bookAppointment, bookingPageInfo, findBookingPage, patchAppointmentData } from '@/lib/server/agenda';
 import { sendAppointmentTemplate, whatsappEnabled } from '@/lib/server/whatsapp';
 import { recordOutbound } from '@/lib/server/wa-store';
-import { waConfig } from '@/lib/server/integrations';
 import { formatWhen, type AgendaSettings, type Appointment } from '@/lib/agenda';
 import { validateName, validatePhone } from '@/lib/order-form';
 import { normalizePhone } from '@/lib/phone';
@@ -20,26 +19,7 @@ export async function GET(_req: NextRequest, { params }: { params: { slug: strin
   try {
     const page = await findBookingPage(params.slug);
     if (!page) return notFound();
-    const a = page.agenda;
-    return await runWithOrg(page.orgId, async () => {
-      const [settings, wa] = await Promise.all([getSettings<{ storeName?: string }>().catch(() => null), waConfig().catch(() => null)]);
-      return ok({
-        business: {
-          name: a.bookingTitle || settings?.storeName?.trim() || 'Reserva tu cita',
-          intro: a.bookingIntro,
-          color: a.bookingColor,
-          cover: a.bookingCover || null,
-          showPrices: a.bookingShowPrices,
-          address: a.address,
-          policies: a.policies,
-          whatsapp: (wa?.displayPhone || '').replace(/\D/g, '') || null,
-          timezone: a.timezone,
-          maxDaysAhead: a.maxDaysAhead,
-        },
-        services: a.services.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name, durationMin: s.durationMin, price: s.price, description: s.description || '' })),
-        staff: a.staff.filter((p) => p.active).map((p) => ({ id: p.id, name: p.name, serviceIds: p.serviceIds })),
-      });
-    });
+    return ok({ ...(await bookingPageInfo(page)) });
   } catch (e) {
     return failFrom(e);
   }
@@ -78,7 +58,7 @@ export async function POST(req: NextRequest, { params }: { params: { slug: strin
         page.agenda,
       );
       await notify(page.agenda, appointment).catch((e) => console.error('Reserva: no se envió la confirmación', e));
-      return ok({ appointment: { id: appointment.id, start: appointment.start, staffId: appointment.staffId, serviceId: appointment.serviceId } });
+      return ok({ appointment: { id: appointment.id, start: appointment.start, staffId: appointment.staffId, end: appointment.end, serviceId: appointment.serviceId }, manage: page.agenda.selfManage ? appointmentToken(appointment.id) : null });
     });
   } catch (e) {
     if (e instanceof AgendaError) return fail(e.message);

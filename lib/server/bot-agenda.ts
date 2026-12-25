@@ -3,7 +3,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { handoffRulesText, type BotSettings } from '@/lib/bot';
 import { addDays, formatWhen, localParts, STATUS_LABEL, type AgendaSettings, type Appointment } from '@/lib/agenda';
-import { AgendaError, appointmentsForPhone, availability, bookAppointment, getAppointment, nextAvailability, rescheduleAppointment, setAppointmentStatus } from '@/lib/server/agenda';
+import { AgendaError, appointmentLink, appointmentsForPhone, availability, bookAppointment, getAppointment, nextAvailability, rescheduleAppointment, setAppointmentStatus } from '@/lib/server/agenda';
 
 const money = (v: number) => (v > 0 ? `$${Math.round(v).toLocaleString('es-CO')}` : 'precio a consultar');
 
@@ -46,7 +46,7 @@ Cómo agendas:
 4. Pide su nombre si no lo tienes (nombre y apellido).
 5. Muéstrale un resumen corto (servicio, profesional, día y hora, precio y dirección) y pregúntale si confirma.
 6. Solo cuando diga que sí, usa agendar_cita con cliente_confirmo = true. Si la herramienta dice que el horario ya no está libre, ofrécele otros.
-7. Cuando quede agendada, confírmale los datos y recuérdale la política de cancelación si la hay.
+7. Cuando quede agendada, confírmale los datos y recuérdale la política de cancelación si la hay. Si la herramienta devuelve enlace_cita, compártelo tal cual: ahí puede cambiarla, cancelarla o guardarla en su calendario.
 
 También puedes:
 - Consultar sus citas con mis_citas.
@@ -162,6 +162,7 @@ function describe(a: AgendaSettings, x: Appointment) {
     cuando: formatWhen(x.start, a.timezone),
     estado: STATUS_LABEL[x.status],
     precio: service ? money(service.price) : '',
+    enlace_cita: (x.status !== 'cancelled' && appointmentLink(a, x.id)) || undefined,
   };
 }
 
