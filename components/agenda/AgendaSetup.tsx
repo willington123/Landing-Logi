@@ -4,7 +4,7 @@
 import React, { useState } from 'react';
 import { ArrowDown, ArrowUp, CheckCircle2, Loader2, Plus, Trash2 } from 'lucide-react';
 import PhotoInput from '@/components/agenda/PhotoInput';
-import { DAY_NAMES, newStaffSchedule, type AgendaService, type AgendaSettings, type AgendaStaff } from '@/lib/agenda';
+import { addDays, colombiaHolidays, DAY_NAMES, localParts, newStaffSchedule, type AgendaService, type AgendaSettings, type AgendaStaff } from '@/lib/agenda';
 import { TIMEZONES } from '@/lib/crm';
 
 export const card = 'bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.04)]';
@@ -219,6 +219,48 @@ export function StaffEditor({ agenda, onChange }: { agenda: AgendaSettings; onCh
   );
 }
 
+const dayLabel = (d: string) => new Intl.DateTimeFormat('es-CO', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${d}T12:00:00Z`));
+
+// Days the whole business is closed. In Colombia, the public holidays of the next twelve months with one tap.
+function ClosedDays({ agenda, onChange }: { agenda: AgendaSettings; onChange: (a: AgendaSettings) => void }) {
+  const [day, setDay] = useState('');
+  const today = localParts(new Date(), agenda.timezone).date;
+  const year = Number(today.slice(0, 4));
+  const all = [year - 1, year, year + 1].flatMap(colombiaHolidays);
+  const missing = all.filter((h) => h.date >= today && h.date <= addDays(today, 365) && !agenda.closedDays.includes(h.date));
+  const set = (days: string[]) => onChange({ ...agenda, closedDays: Array.from(new Set(days)).sort() });
+  const shown = agenda.closedDays.filter((d) => d >= today);
+  return (
+    <div className="md:col-span-2 rounded-xl border border-slate-200 p-3 space-y-2">
+      <p className="text-[13px] font-semibold text-slate-900">Días que no abres</p>
+      <p className="text-[11px] text-slate-600">Cierran la agenda de todo el equipo. Las vacaciones de una sola persona van en Profesionales.</p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {shown.map((d) => (
+          <span key={d} className="min-h-7 px-2.5 py-1 rounded-full bg-slate-100 text-xs text-slate-700 inline-flex items-center gap-1.5">
+            {dayLabel(d)}
+            {agenda.timezone === 'America/Bogota' && all.some((h) => h.date === d) && <span className="text-slate-500">{all.find((h) => h.date === d)!.name}</span>}
+            <button type="button" onClick={() => set(agenda.closedDays.filter((x) => x !== d))} className="text-slate-500 hover:text-red-600 px-1" aria-label={`Quitar ${dayLabel(d)}`}>
+              ×
+            </button>
+          </span>
+        ))}
+        {!shown.length && <span className="text-xs text-slate-500">Todavía no has marcado ninguno.</span>}
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <input type="date" min={today} className="h-8 border border-slate-200 rounded-lg px-1.5 text-xs" value={day} onChange={(e) => setDay(e.target.value)} aria-label="Día que no abres" />
+        <button type="button" disabled={!day} onClick={() => (set([...agenda.closedDays, day]), setDay(''))} className={`${ghost} disabled:opacity-40`}>
+          Agregar
+        </button>
+        {agenda.timezone === 'America/Bogota' && missing.length > 0 && (
+          <button type="button" onClick={() => set([...agenda.closedDays, ...missing.map((h) => h.date)])} className={ghost}>
+            <Plus className="w-3.5 h-3.5" /> Festivos de Colombia (próximos 12 meses)
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function SettingsEditor({ agenda, onChange }: { agenda: AgendaSettings; onChange: (a: AgendaSettings) => void }) {
   const set = (patch: Partial<AgendaSettings>) => onChange({ ...agenda, ...patch });
   return (
@@ -237,6 +279,16 @@ export function SettingsEditor({ agenda, onChange }: { agenda: AgendaSettings; o
           {[10, 15, 20, 30, 60].map((m) => (
             <option key={m} value={m}>
               {m} minutos
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="block">
+        <span className="text-xs font-medium text-slate-600">Descanso entre una cita y otra</span>
+        <select className={input} value={agenda.bufferMin} onChange={(e) => set({ bufferMin: Number(e.target.value) })}>
+          {[0, 5, 10, 15, 20, 30, 45, 60].map((m) => (
+            <option key={m} value={m}>
+              {m === 0 ? 'Sin descanso' : m === 60 ? '1 hora' : `${m} minutos`}
             </option>
           ))}
         </select>
@@ -283,6 +335,7 @@ export function SettingsEditor({ agenda, onChange }: { agenda: AgendaSettings; o
         </select>
         <span className="text-[11px] text-slate-500">Lo hace con el enlace privado de su cita. Necesita tu página de reservas publicada.</span>
       </label>
+      <ClosedDays agenda={agenda} onChange={onChange} />
       <a href="/reservas" className="md:col-span-2 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 block hover:border-emerald-300">
         <p className="text-[13px] font-semibold text-slate-900">Página de reservas →</p>
         <p className="text-[11px] text-slate-600">Se edita, publica y comparte en el menú <strong>Página de reservas</strong>.</p>
