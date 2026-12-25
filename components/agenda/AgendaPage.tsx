@@ -4,8 +4,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Skeleton } from '@/components/layout/Loading';
 import Link from 'next/link';
-import { CalendarDays, Ban, ChevronLeft, ChevronRight, Loader2, MessageSquare, Plus, X } from 'lucide-react';
-import { addDays, localParts, STATUS_LABEL, time12, toMin, type AgendaBlock, type AgendaSettings, type Appointment, type AppointmentStatus } from '@/lib/agenda';
+import { CalendarDays, Ban, ChevronLeft, ChevronRight, Loader2, MessageSquare, Star, Plus, X } from 'lucide-react';
+import { Stars } from '@/components/agenda/booking-ui';
+import { addDays, canReview, localParts, STATUS_LABEL, time12, toMin, type AgendaBlock, type AgendaSettings, type Appointment, type AppointmentStatus } from '@/lib/agenda';
 import { card, input, primary, SaveBar, ServicesEditor, SettingsEditor, StaffEditor } from '@/components/agenda/AgendaSetup';
 import { DayView, MonthView, STATUS_STYLE, WeekView } from '@/components/agenda/CalendarViews';
 import AgendaReports from '@/components/agenda/AgendaReports';
@@ -688,6 +689,61 @@ function AppointmentForm({ agenda, date, preset, onCreated }: { agenda: AgendaSe
   );
 }
 
+// After an attended appointment: what the customer said, or ask for it.
+function ReviewBox({ appt }: { appt: Appointment }) {
+  const [state, setState] = useState<'idle' | 'busy' | 'sent'>(appt.reviewAsked ? 'sent' : 'idle');
+  const [failed, setFailed] = useState<{ error: string; link: string } | null>(null);
+  const [copied, setCopied] = useState(false);
+  if (appt.review)
+    return (
+      <div className="rounded-xl bg-slate-50 px-3 py-2 text-[13px] text-slate-700 space-y-1">
+        <Stars value={appt.review.stars} />
+        {appt.review.text && <p className="break-words">{appt.review.text}</p>}
+      </div>
+    );
+  if (!canReview(appt)) return null;
+  return (
+    <div className="rounded-xl bg-slate-50 px-3 py-2.5 text-[13px] text-slate-700 space-y-2">
+      {state === 'sent' ? (
+        <p>Ya le pediste su opinión. Aún no responde.</p>
+      ) : failed ? (
+        <>
+          <p>No se pudo enviar por WhatsApp: {failed.error}</p>
+          {failed.link && (
+            <button
+              onClick={() => {
+                navigator.clipboard.writeText(failed.link);
+                setCopied(true);
+              }}
+              className="font-semibold text-[#0A6CF0]"
+            >
+              {copied ? 'Enlace copiado' : 'Copiar el enlace para enviárselo tú'}
+            </button>
+          )}
+        </>
+      ) : (
+        <button
+          disabled={state === 'busy'}
+          onClick={async () => {
+            setState('busy');
+            try {
+              const { notice } = await call('/api/agenda/reviews', 'POST', { id: appt.id });
+              if (notice.ok) return setState('sent');
+              setFailed(notice);
+            } catch (e: any) {
+              setFailed({ error: e.message, link: '' });
+            }
+            setState('idle');
+          }}
+          className="font-semibold text-[#0A6CF0] inline-flex items-center gap-1.5"
+        >
+          {state === 'busy' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Star className="w-4 h-4" />} Pedirle su opinión por WhatsApp
+        </button>
+      )}
+    </div>
+  );
+}
+
 function AppointmentModal({ agenda, appt, onClose, onChanged }: { agenda: AgendaSettings; appt: Appointment; onClose: () => void; onChanged: (a: Appointment) => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -791,6 +847,7 @@ function AppointmentModal({ agenda, appt, onClose, onChanged }: { agenda: Agenda
           </button>
         </div>
       )}
+      {appt.status === 'completed' && <ReviewBox key={appt.id} appt={appt} />}
       {failed && <NoticeFailed phone={appt.phone} reason={failed} />}
       {err && <p className="text-xs text-red-600">{err}</p>}
     </Modal>

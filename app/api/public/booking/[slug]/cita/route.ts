@@ -1,9 +1,9 @@
 import { NextRequest } from 'next/server';
 import { cloudEnabled } from '@/lib/server/db';
 import { runWithOrg } from '@/lib/server/tenant';
-import { AgendaError, appointmentFromToken, appointmentLink, bookingPageInfo, canSelfManage, findBookingPage, rescheduleAppointment, setAppointmentStatus, tellTeam } from '@/lib/server/agenda';
+import { AgendaError, appointmentFromToken, appointmentLink, bookingPageInfo, canSelfManage, findBookingPage, patchAppointmentData, rescheduleAppointment, setAppointmentStatus, tellTeam } from '@/lib/server/agenda';
 import { addNote } from '@/lib/server/crm-store';
-import { formatWhen, type AgendaSettings, type Appointment } from '@/lib/agenda';
+import { canReview, formatWhen, type AgendaSettings, type Appointment } from '@/lib/agenda';
 import { fail, failFrom, ok } from '@/lib/server/http';
 
 export const dynamic = 'force-dynamic';
@@ -18,6 +18,8 @@ const view = (a: AgendaSettings, x: Appointment) => ({
   staff: a.staff.find((p) => p.id === x.staffId)?.name || '',
   name: x.customerName.split(/\s+/)[0],
   canChange: canSelfManage(a, x),
+  canReview: canReview(x),
+  review: x.review ? { stars: x.review.stars, text: x.review.text } : null,
 });
 
 const esc = (t: string) => t.replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\r?\n/g, '\\n');
@@ -64,7 +66,7 @@ export async function GET(req: NextRequest, { params }: { params: { slug: string
   }
 }
 
-// Body: { c, action: 'confirm' | 'cancel' | 'move', date?, time?, staffId? }.
+// Body: { c, action: 'confirm' | 'cancel' | 'move' | 'review', date?, time?, staffId?, stars?, text? }.
 export async function POST(req: NextRequest, { params }: { params: { slug: string } }) {
   if (!cloudEnabled()) return fail('La base de datos no está configurada.', 503);
   try {
@@ -82,6 +84,18 @@ export async function POST(req: NextRequest, { params }: { params: { slug: strin
         const done = await setAppointmentStatus(x.id, 'confirmed');
         await addNote(x.phone, `✅ El cliente confirmó su cita de ${what} desde su enlace.`).catch(() => {});
         return ok({ appointment: view(a, done!) });
+      }
+      if (b.action === 'review') {
+        if (!canReview(x)) return fail('Ya no se puede opinar sobre esta cita.');
+        const stars = Number(b.stars);
+        if (![1, 2, 3, 4, 5].includes(stars)) return fail('Elige de 1 a 5 estrellas.');
+        const review = { stars, text: String(b.text || '').trim().slice(0, 500), at: new Date().toISOString(), hidden: x.review?.hidden };
+        await patchAppointmentData(x.id, { review });
+        if (!x.review) {
+          await addNote(x.phone, `⭐ El cliente calificó su cita de ${what} con ${stars} de 5${review.text ? `: “${review.text}”` : '.'}`).catch(() => {});
+          await tellTeam(`⭐ Nueva opinión: ${stars} de 5`, x, a).catch(() => {});
+        }
+        return ok({ appointment: view(a, { ...x, review }) });
       }
       if (b.action !== 'cancel' && b.action !== 'move') return fail('Acción inválida.');
       if (!canSelfManage(a, x)) return fail('Ya no se puede cambiar desde aquí. Escríbele al negocio.');

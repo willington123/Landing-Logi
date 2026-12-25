@@ -2,7 +2,7 @@
 
 // Small pieces the booking page and "Tu cita" share.
 import React from 'react';
-import { CalendarPlus, Download } from 'lucide-react';
+import { CalendarPlus, Download, Star } from 'lucide-react';
 
 export const money = (v: number) => (v > 0 ? `$${Math.round(v).toLocaleString('es-CO')}` : 'Precio a consultar');
 export const duration = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
@@ -19,6 +19,14 @@ export function Avatar({ name, photo, size = 'w-12 h-12 text-base' }: { name: st
   if (photo) return <img src={photo} alt="" className={`${size} rounded-full object-cover shrink-0 bg-slate-100`} />;
   return <span className={`${size} rounded-full shrink-0 bg-[var(--bk-soft)] text-slate-800 font-semibold flex items-center justify-center`}>{name.trim().charAt(0).toUpperCase()}</span>;
 }
+
+export const Stars = ({ value, size = 'w-4 h-4' }: { value: number; size?: string }) => (
+  <span className="inline-flex" role="img" aria-label={`${value} de 5 estrellas`}>
+    {[1, 2, 3, 4, 5].map((n) => (
+      <Star key={n} className={`${size} ${n <= Math.round(value) ? 'fill-amber-400 text-amber-400' : 'fill-slate-200 text-slate-200'}`} />
+    ))}
+  </span>
+);
 
 const stamp = (iso: string) => new Date(iso).toISOString().replace(/[-:]|\.\d{3}/g, '');
 const btn = 'h-11 px-4 rounded-xl border border-slate-200 bg-white text-[14px] font-semibold text-slate-800 inline-flex items-center justify-center gap-2 hover:bg-slate-50';
