@@ -130,10 +130,10 @@ export default function PregonaConnection() {
             <p className="text-[12.5px] text-slate-600">
               Pega la <b>llave</b> que te dio Pregona (te la mandan por un medio privado). Se guarda cifrada y nunca se vuelve a mostrar. No la mandes por chat ni la pegues en otro lado.
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-[1.4fr_1fr_auto] gap-2">
-              <input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Llave de Pregona" autoComplete="new-password" className="h-10 rounded-lg border border-slate-200 px-3 text-sm" />
-              <input value={fuente} onChange={(e) => setFuente(e.target.value.toUpperCase())} placeholder="Fuente, ej. SECRET_PREGONA_ALL" aria-label="Fuente (nombre de tu página en Pregona)" className="h-10 rounded-lg border border-slate-200 px-3 text-sm font-mono" />
-              <button type="submit" disabled={busy !== null || !key.trim() || !fuente.trim()} className="h-10 px-4 rounded-lg bg-slate-900 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-40">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Llave de Pregona" autoComplete="new-password" className="min-w-0 h-10 rounded-lg border border-slate-200 px-3 text-sm" />
+              <input value={fuente} onChange={(e) => setFuente(e.target.value.toUpperCase())} placeholder="Fuente, ej. SECRET_PREGONA_ALL" aria-label="Fuente (nombre de tu página en Pregona)" className="min-w-0 h-10 rounded-lg border border-slate-200 px-3 text-sm font-mono" />
+              <button type="submit" disabled={busy !== null || !key.trim() || !fuente.trim()} className="sm:col-span-2 sm:justify-self-start h-10 px-4 rounded-lg bg-slate-900 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-40">
                 {busy === 'connect' && <Loader2 className="w-4 h-4 animate-spin" />} Conectar
               </button>
             </div>

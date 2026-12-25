@@ -12,7 +12,7 @@ import PregonaConnection from '@/components/integrations/PregonaConnection';
 import LogiGhoConnection from '@/components/integrations/LogiGhoConnection';
 import McpConnection from '@/components/integrations/McpConnection';
 import PhoneCallsCard from '@/components/integrations/PhoneCallsCard';
-import { KeyConnection, MetaAdsConnection, VapiConnection, WhatsAppConnection, loadIntegrations, type IntegrationsInfo } from '@/components/integrations/Connections';
+import { AiIncluded, KeyConnection, MetaAdsConnection, VapiConnection, WhatsAppConnection, loadIntegrations, type IntegrationsInfo } from '@/components/integrations/Connections';
 import Sidebar from '@/components/layout/Sidebar';
 import Header from '@/components/layout/Header';
 import LandingWizardModal from '@/components/landings/LandingWizardModal';
@@ -603,7 +603,7 @@ export default function IntegrationsPage() {
           <div className="flex flex-col gap-3">
             <div>
               <p className="text-sm text-slate-500 max-w-3xl">
-                Conecta las cuentas de tu tienda: WhatsApp, Claude, Meta, Dropi, Hoko, Pregona, LogiGho, Shopify y llamadas. Las claves se guardan cifradas. Los píxeles de Facebook y TikTok están en Píxeles.
+                Conecta las cuentas de tu tienda: WhatsApp, Meta, Dropi, Hoko, Pregona, LogiGho, Shopify y llamadas. Las claves se guardan cifradas. Los píxeles de Facebook y TikTok están en Píxeles.
               </p>
               <a href="/integrations/guia" className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-[13px] font-semibold text-sky-900 hover:bg-sky-100">
                 📘 Guía paso a paso para conectar todo
@@ -645,18 +645,7 @@ export default function IntegrationsPage() {
           {integ && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {show('whatsapp') && <WhatsAppCard status={waStatus} integ={integ} onChanged={reload} />}
-              {show('ia') && (
-                <KeyConnection
-                  kind="anthropic"
-                  title="Claude (Anthropic)"
-                  description="La IA del asistente de WhatsApp que responde y vende por ti. Se cobra por uso en tu cuenta de Anthropic."
-                  placeholder="sk-ant-…"
-                  docs={{ label: 'Crear clave en console.anthropic.com', href: 'https://console.anthropic.com/settings/keys' }}
-                  state={integ.anthropic}
-                  canManage={integ.canManage}
-                  onChanged={reload}
-                />
-              )}
+              {show('ia') && <AiIncluded state={integ.anthropic} />}
               {(show('meta') || show('tiktok')) && (
                 <Link href="/pixeles" className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex items-center gap-3 hover:border-slate-300">
                   <span className="w-10 h-10 rounded-xl bg-brand-navy text-white flex items-center justify-center shrink-0">

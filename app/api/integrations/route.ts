@@ -1,8 +1,9 @@
 import { NextRequest } from 'next/server';
-import { adsConfig, anthropicKey, capiConfig, storedIntegrations, tiktokConfig, vapiConfig, waConfig } from '@/lib/server/integrations';
+import { adsConfig, anthropicKey, capiConfig, platformClaudeKey, storedIntegrations, tiktokConfig, vapiConfig, waConfig } from '@/lib/server/integrations';
+import { UNLIMITED_AI } from '@/lib/server/billing';
 import { oauthAvailable } from '@/lib/server/meta-ads';
 import { currentOrgId, currentRole } from '@/lib/server/tenant';
-import { decrypt, mask } from '@/lib/server/secrets';
+import { mask } from '@/lib/server/secrets';
 import { getWebhookHealth } from '@/lib/server/wa-store';
 import { coexistState } from '@/lib/server/wa-coexist';
 import { publicBaseUrl } from '@/lib/server/vapi';
@@ -76,9 +77,9 @@ export async function GET(req: NextRequest) {
       capi: capi ? { connected: true, source: capi.source, token: mask(capi.token), testCode: capi.testCode } : { connected: false },
       tiktok: tiktok ? { connected: true, source: tiktok.source, token: mask(tiktok.token), testCode: tiktok.testCode } : { connected: false },
       anthropic: claude
-        ? { connected: true, source: claude.source, apiKey: claude.source === 'plan' ? null : mask(claude.key), left: claude.left ?? null }
-        : { connected: false },
-      saved: { whatsapp: Boolean(s.whatsapp), vapi: Boolean(s.vapi), capi: Boolean(s.capi), tiktok: Boolean(s.tiktok), anthropic: Boolean(s.anthropic && decrypt(s.anthropic.apiKey)) },
+        ? { connected: true, left: claude.source === 'plan' && (claude.left || 0) < UNLIMITED_AI / 2 ? Math.floor(claude.left || 0) : null }
+        : { connected: false, usedUp: Boolean(await platformClaudeKey()) },
+      saved: { whatsapp: Boolean(s.whatsapp), vapi: Boolean(s.vapi), capi: Boolean(s.capi), tiktok: Boolean(s.tiktok) },
     });
   } catch (e) {
     return failFrom(e);

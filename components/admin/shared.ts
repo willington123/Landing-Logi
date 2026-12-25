@@ -1,9 +1,9 @@
-// What the Usuarios and Comunicados tabs of /admin share.
+// What the Usuarios, Comunicados and IA tabs of /admin share.
 import { useCallback, useEffect, useState } from 'react';
 import type { PlatformUser } from '@/lib/platform-users';
 
-export async function adminCall(url: string, body?: unknown) {
-  const res = await fetch(url, { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+export async function adminCall(url: string, body?: unknown, method = body ? 'POST' : 'GET') {
+  const res = await fetch(url, { method, cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   const d = await res.json().catch(() => ({}));
   if (!res.ok || !d.success) throw Object.assign(new Error(d.error || `No se pudo completar (error ${res.status}).`), { status: res.status });
   return d;

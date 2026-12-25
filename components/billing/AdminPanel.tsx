@@ -6,6 +6,7 @@ import { Skeleton } from '@/components/layout/Loading';
 import { Loader2, Lock, Save, Search } from 'lucide-react';
 import UsersPanel from '@/components/admin/UsersPanel';
 import MailPanel from '@/components/admin/MailPanel';
+import AiPanel from '@/components/admin/AiPanel';
 import { DEFAULT_PLANS, STATUS_LABEL, cop, type Plan, type SubStatus } from '@/lib/plans';
 
 interface Store {
@@ -217,11 +218,12 @@ function PlansEditor({ plans, onSaved }: { plans: Plan[]; onSaved: (p: Plan[]) =
   );
 }
 
-type Tab = 'tiendas' | 'usuarios' | 'comunicados';
+type Tab = 'tiendas' | 'usuarios' | 'comunicados' | 'ia';
 const TABS: [Tab, string][] = [
   ['tiendas', 'Tiendas'],
   ['usuarios', 'Usuarios'],
   ['comunicados', 'Comunicados'],
+  ['ia', 'IA'],
 ];
 
 export default function AdminPanel() {
@@ -292,6 +294,7 @@ export default function AdminPanel() {
 
       {tab === 'usuarios' && <UsersPanel onDenied={() => setDenied(true)} />}
       {tab === 'comunicados' && <MailPanel onDenied={() => setDenied(true)} />}
+      {tab === 'ia' && <AiPanel onDenied={() => setDenied(true)} />}
       {tab === 'tiendas' && (
         <>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">

@@ -115,10 +115,10 @@ export default function HokoConnection() {
             className="space-y-2"
           >
             <p className="text-[12.5px] text-slate-600">Entra con el correo y la contraseña de tu cuenta de Hoko. La contraseña se guarda cifrada y solo se usa para hablar con Hoko.</p>
-            <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2">
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Correo de Hoko" autoComplete="off" className="h-10 rounded-lg border border-slate-200 px-3 text-sm" />
-              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Contraseña de Hoko" autoComplete="new-password" className="h-10 rounded-lg border border-slate-200 px-3 text-sm" />
-              <button type="submit" disabled={busy !== null || !email || !password} className="h-10 px-4 rounded-lg bg-slate-900 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-40">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Correo de Hoko" autoComplete="off" className="min-w-0 h-10 rounded-lg border border-slate-200 px-3 text-sm" />
+              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Contraseña de Hoko" autoComplete="new-password" className="min-w-0 h-10 rounded-lg border border-slate-200 px-3 text-sm" />
+              <button type="submit" disabled={busy !== null || !email || !password} className="sm:col-span-2 sm:justify-self-start h-10 px-4 rounded-lg bg-slate-900 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-40">
                 {busy === 'connect' && <Loader2 className="w-4 h-4 animate-spin" />} Conectar
               </button>
             </div>

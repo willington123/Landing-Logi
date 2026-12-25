@@ -92,7 +92,7 @@ const FAQ = [
   { q: '¿Cuánto cuestan los mensajes de WhatsApp?', a: 'Los cobra Meta directamente a la tarjeta que pones en tu cuenta de WhatsApp Business; Konnexa no les suma nada. El valor depende del país y del tipo de plantilla.' },
   { q: '¿Funciona con Messenger e Instagram?', a: 'Sí. Conectas tu página de Facebook y tu cuenta de Instagram: los mensajes y los comentarios llegan a la misma bandeja, y la IA también puede responderlos.' },
   { q: '¿Trabaja con Dropi?', a: 'Sí: cada pedido tiene un botón para copiar sus datos en el formato de Dropi, puedes marcar cuáles ya subiste y exportar los pedidos para cargarlos.' },
-  { q: '¿Qué es una “respuesta del asistente IA”?', a: 'Cada mensaje que el asistente envía a un cliente (también responder un comentario). Todos los planes traen respuestas gratis cada mes; si se acaban, sumas un paquete de 1.000 que no vence, o conectas tu propia clave de Claude.' },
+  { q: '¿Qué es una “respuesta del asistente IA”?', a: 'Cada mensaje que el asistente envía a un cliente (también responder un comentario). Todos los planes traen respuestas gratis cada mes; si se acaban, sumas un paquete de 1.000 que no vence. No necesitas cuenta ni clave de ninguna IA.' },
   { q: '¿Cobran por usuario o por pedido?', a: 'No. Las personas de tu equipo y los pedidos son ilimitados en todos los planes.' },
   { q: '¿Y si tengo varias tiendas o números?', a: 'Tu plan cubre tu primera tienda. Cada tienda extra paga un precio menor (desde $49.000 al mes) y trae la mitad de las respuestas de IA gratis.' },
   { q: '¿Sirve para negocios de citas?', a: 'Sí: la IA agenda citas por WhatsApp, envía recordatorios para confirmar y te avisa a quién invitar a volver.' },

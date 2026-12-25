@@ -7,7 +7,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { createOrder, db, getSettings, settingRow as readSetting } from '@/lib/server/db';
 import { linkConversationOrder, listMessages, samePhone, type WaMessage } from '@/lib/server/wa-store';
 import { publicBaseUrl } from '@/lib/server/vapi';
-import { anthropicKey } from '@/lib/server/integrations';
+import { anthropicKey, platformClaudeKey } from '@/lib/server/integrations';
 import { addAiReply } from '@/lib/server/billing';
 import { requestOrgSync } from '@/lib/server/tenant';
 import { STREET_TYPES, localPhoneDigits, validateName, validatePhone } from '@/lib/order-form';
@@ -33,14 +33,14 @@ const MAX_STEPS = 4; // model calls per customer message (tool use included)
 
 export const botConfigured = async () => Boolean(await anthropicKey());
 
-// One client per API key (each store can use its own key).
+// One client per API key.
 const clients = new Map<string, Anthropic>();
 export async function anthropic(): Promise<{ client: Anthropic; source: 'env' | 'store' | 'plan' }> {
   const k = await anthropicKey();
   if (!k) {
     // With the platform's key, no key here means the plan's AI replies for the month are used up.
-    if (process.env.ANTHROPIC_API_KEY) await (await import('@/lib/server/ai-health')).noteAiProblem('plan_used', 'Se acabaron las respuestas de IA incluidas en el plan.');
-    throw new Error('Falta la clave de Claude (Anthropic) de esta tienda, o se acabaron las respuestas incluidas en el plan este mes.');
+    if (await platformClaudeKey()) await (await import('@/lib/server/ai-health')).noteAiProblem('plan_used', 'Se acabaron las respuestas de IA incluidas en el plan.');
+    throw new Error('Se acabaron las respuestas de IA de tu plan este mes, o la IA no está disponible en este momento.');
   }
   let c = clients.get(k.key);
   if (!c) {

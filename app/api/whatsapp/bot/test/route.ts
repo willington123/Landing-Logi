@@ -11,7 +11,7 @@ export const maxDuration = 60;
 // Body: { settings, history: [{ direction: 'in' | 'out', text }], phone? } - phone lets it look up that customer's orders.
 export async function POST(req: NextRequest) {
   if (!cloudEnabled()) return NextResponse.json({ success: false, error: 'La base de datos no está configurada.' }, { status: 503 });
-  if (!(await botConfigured())) return NextResponse.json({ success: false, error: 'Falta la clave de Claude: conéctala en Integraciones.' }, { status: 503 });
+  if (!(await botConfigured())) return NextResponse.json({ success: false, error: 'Se acabaron las respuestas de IA de tu plan este mes, o la IA no está disponible.' }, { status: 503 });
   try {
     const body = await req.json().catch(() => ({}));
     const settings = cleanBot({ ...(body.settings || {}), enabled: false });
@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
     const run = await runBot({ settings: pick.settings, phone, customerName: 'Cliente de prueba', history, dryRun: true });
     return NextResponse.json({ success: true, ...run, assistant: pick.assistant ? { id: pick.assistant.id, label: pick.assistant.label, name: pick.settings.name } : null });
   } catch (e: any) {
-    if (e instanceof Anthropic.AuthenticationError) return NextResponse.json({ success: false, error: 'La clave ANTHROPIC_API_KEY no es válida.' }, { status: 502 });
+    if (e instanceof Anthropic.AuthenticationError) return NextResponse.json({ success: false, error: 'La IA no está disponible en este momento. Ya nos llegó el aviso.' }, { status: 502 });
     if (e instanceof Anthropic.RateLimitError) return NextResponse.json({ success: false, error: 'Demasiadas solicitudes a Claude en este momento. Intenta en un minuto.' }, { status: 429 });
     if (e instanceof Anthropic.APIError) return NextResponse.json({ success: false, error: `Claude respondió con un error (${e.status}): ${e.message}` }, { status: 502 });
     return NextResponse.json({ success: false, error: e?.message || String(e) }, { status: [401, 402, 403].includes((e as any)?.status) ? (e as any).status : 500 });

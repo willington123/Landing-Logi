@@ -143,12 +143,13 @@ Cada tienda conecta sus propias cuentas en **Integraciones**; las claves se comp
   - **Un número por tienda:** un número no puede estar en dos tiendas. Para un portafolio con varios números, en la tienda nueva usa **"Usar un número del mismo portafolio que otra de tus tiendas"**: reutiliza el token y la app de esa tienda y muestra todas las cuentas de WhatsApp y números del portafolio.
   - **"Conectar con Facebook"** (Embedded Signup): aparece cuando defines `META_APP_ID`, `META_APP_SECRET`, `META_ES_CONFIG_ID` y `META_VERIFY_TOKEN` (requiere que Meta te apruebe como Tech Provider). En Meta, la URL del webhook de la app de la plataforma es `/api/whatsapp/webhook`.
 - **Plantillas:** se crean, se revisan y se eligen desde el panel (la de confirmación de pedidos con un clic).
-- **Vapi**, **Claude (Anthropic)** y **Meta: API de conversiones**: cada tienda con su clave.
+- **Vapi** y **Meta: API de conversiones**: cada tienda con su clave.
+- **Claude (Anthropic)**: una sola clave para todas las tiendas, la del administrador (Admin plataforma → IA, o `ANTHROPIC_API_KEY` en Vercel si ahí no hay).
 - Tu tienda (`INTEGRATIONS_ORG_ID`, por defecto `org_main`) sigue usando las claves de Vercel mientras no conecte otras en el panel. Para administrar las plantillas de ese número agrega `WHATSAPP_BUSINESS_ACCOUNT_ID`.
 - La revisión automática (`/api/cron/run`) atiende a todas las tiendas con WhatsApp o Vapi conectados.
 
 ## Landings con IA: Claude escribe, Nano Banana ilustra
-- **Claude** (`claude-opus-5-5`) mira la foto del producto y escribe la landing completa: textos, estructura, paleta de colores y las instrucciones de cada imagen. Usa la clave de Claude de la tienda (Integraciones), la de Vercel en tu tienda, o las respuestas incluidas en el plan (una landing cuenta como 10 respuestas).
+- **Claude** (`claude-opus-5-5`) mira la foto del producto y escribe la landing completa: textos, estructura, paleta de colores y las instrucciones de cada imagen. Usa la clave de Claude de la plataforma y gasta las respuestas incluidas en el plan (una landing cuenta como 10 respuestas).
 - **Nano Banana** (Gemini) genera las imágenes con el producto real, como antes (o Replicate / Cloudflare si los configuras).
 - Si Claude no está disponible o falla, Gemini escribe la página como respaldo.
 - Opcional: `ANTHROPIC_LANDING_MODEL` para usar otro modelo de Claude solo en las landings.
@@ -169,14 +170,14 @@ Cada tienda nueva tiene **7 días de prueba gratis** del plan Pro, sin tarjeta. 
 
 | Plan | Precio/mes | Landings | Pedidos/mes | Personas | Respuestas IA incluidas |
 |---|---|---|---|---|---|
-| Básico | $99.000 | 3 | 300 | 2 | — (con su propia clave de Claude) |
-| Pro | $199.000 | 15 | 2.000 | 5 | 1.000 |
-| Escala | $399.000 | ilimitadas | ilimitados | 15 | 3.000 |
+| Básico | $99.000 | 3 | 300 | 2 | 300 |
+| Pro | $199.000 | 15 | 2.000 | 5 | 1.500 |
+| Escala | $399.000 | ilimitadas | ilimitados | 15 | 4.000 |
 
 - **Formas de pago:** tarjeta con cobro automático cada mes, o un mes con PSE, Nequi, Bancolombia o tarjeta en la página de Wompi.
 - **Si el plan vence:** el panel se bloquea (solo abre Plan y pagos) y las landings siguen recibiendo pedidos **3 días más**; luego se pausan. Nada se borra.
 - **Cobro automático fallido:** se reintenta cada día; a la tercera falla se apaga el cobro automático.
-- **Asistente IA:** usa la clave de Claude de la plataforma mientras queden respuestas del plan (la prueba trae 100); después, o en Básico, la tienda conecta su propia clave en Integraciones.
+- **Asistente IA:** usa la clave de Claude de la plataforma mientras queden respuestas del plan (la prueba trae 100); después compra un paquete o espera al mes siguiente. Las tiendas no ponen clave propia.
 - Los pedidos por encima del límite **nunca se rechazan**; solo se avisa. Las landings y personas sí tienen tope.
 - Tu tienda (`org_main`) no paga.
 
@@ -298,7 +299,7 @@ Si el número de WhatsApp de la landing (editor → campo WhatsApp) es **el mism
 
 ### Asistente con IA
 En **Automatizaciones → Asistente de WhatsApp con IA** activas un asistente (Claude, de Anthropic) que responde a los clientes: dudas de productos, precios, envío y pago (con la *Información del negocio* que escribes y tus landings publicadas) y el estado de sus pedidos y guías. Pasa el chat a una persona cuando hay reclamos, cambios, cancelaciones o algo que no sabe (queda en *Sin responder*, con nota y etiqueta).
-1. Crea una clave en **console.anthropic.com → API Keys** y agrégala en Vercel como `ANTHROPIC_API_KEY`. Redeploy.
+1. Crea una clave en **console.anthropic.com → API Keys** y guárdala en **Admin plataforma → IA**.
 2. Escribe la información del negocio y pruébalo en el simulador de la misma tarjeta (no envía nada por WhatsApp).
 3. Actívalo. Puede responder siempre o solo fuera de horario (el horario de *Respuestas automáticas*).
 - **Cerrar la venta en el chat** (activado por defecto): recomienda la oferta, resuelve objeciones, pide los datos de envío (valida celular y dirección con tipo de vía, números y barrio, como el formulario de la landing), muestra el resumen y, cuando el cliente confirma, crea el pedido **ya confirmado** en Pedidos (origen *Asistente WhatsApp*, campaña `asistente-ia`). El precio sale siempre de la oferta de la landing. Si lo apagas, manda al cliente a comprar en la landing.
