@@ -50,7 +50,7 @@ export async function GET() {
     const presetExists = templates.list.some((t) => t.name === preset.name && ['APPROVED', 'PENDING'].includes(t.status));
     const same = templates.list.filter((t) => t.name === chosen);
     const h = health.ok ? health.health : null;
-    const other = h?.canSend === 'BLOCKED' ? h.sendProblems.find((p) => p.kind !== 'payment') : null;
+    const other = h?.canSend === 'BLOCKED' ? h.sendProblems.find((p) => !p.kind) : null;
     const funding = String(account?.primary_funding_id || '');
     const steps = readySteps({
       appointments,
@@ -74,6 +74,7 @@ export async function GET() {
     return ok({
       connected: true,
       steps,
+      unverified: Boolean(h?.sendProblems.some((p) => p.kind === 'verification')),
       appointments,
       phone: h?.displayPhone || c.displayPhone,
       wabaId: c.wabaId,

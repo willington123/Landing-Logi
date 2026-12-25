@@ -10,6 +10,7 @@ import { readyDone, readyNext, type ReadyId, type ReadyStep } from '@/lib/wa-rea
 interface Info {
   connected: boolean;
   steps: ReadyStep[];
+  unverified?: boolean; // Meta says the store's business portfolio isn't verified
   appointments: boolean;
   phone: string | null;
   wabaId: string | null;
@@ -33,6 +34,19 @@ const TITLE: Record<ReadyId, string> = {
 };
 const primary = 'h-10 sm:h-9 px-4 rounded-lg bg-slate-900 text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50';
 const ghost = 'h-10 sm:h-9 px-4 rounded-lg border border-slate-200 bg-white text-slate-700 text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-slate-50 disabled:opacity-50';
+
+// Not a step: replies work without it, and the store may not have company papers.
+const Unverified = () => (
+  <div className="px-4 py-3 bg-amber-50 text-[12.5px] leading-relaxed text-amber-900">
+    <p className="max-w-prose">
+      <strong className="font-semibold">Tu negocio no está verificado en Meta.</strong> Puedes responderles a tus clientes. Para escribirles primero con plantillas, Meta empieza con un límite de 250 clientes al
+      día; verificarte lo sube a 2.000. Si la prueba no sale, verifica primero.
+    </p>
+    <a href="https://business.facebook.com/settings/security" target="_blank" rel="noreferrer" className="mt-1.5 font-semibold underline inline-flex items-center gap-1 hit">
+      Verificar mi negocio en Meta <ExternalLink className="w-3.5 h-3.5" />
+    </a>
+  </div>
+);
 
 export default function WhatsAppReady({ canManage, onChanged }: { canManage: boolean; onChanged: () => void }) {
   const [info, setInfo] = useState<Info | null>(null);
@@ -109,12 +123,15 @@ export default function WhatsAppReady({ canManage, onChanged }: { canManage: boo
   const done = steps.filter(readyDone).length;
   if (done === steps.length)
     return (
-      <p className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-[13px] text-emerald-900 flex items-center gap-2">
-        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-        <span>
-          <strong className="font-semibold">Tu WhatsApp está listo.</strong> Recibe mensajes y puede enviar.
-        </span>
-      </p>
+      <div className="rounded-xl border border-emerald-200 overflow-hidden">
+        <p className="bg-emerald-50/60 px-4 py-3 text-[13px] text-emerald-900 flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          <span>
+            <strong className="font-semibold">Tu WhatsApp está listo.</strong> Recibe mensajes y puede enviar.
+          </span>
+        </p>
+        {info.unverified && <Unverified />}
+      </div>
     );
 
   const next = readyNext(steps);
@@ -214,6 +231,7 @@ export default function WhatsAppReady({ canManage, onChanged }: { canManage: boo
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Revisar otra vez
         </button>
       </div>
+      {info.unverified && <Unverified />}
       <ol className="border-t border-slate-100 divide-y divide-slate-100">
         {steps.map((s, i) => {
           const isOpen = s.id === open;
