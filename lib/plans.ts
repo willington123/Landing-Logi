@@ -67,6 +67,10 @@ export const prepayTotal = (monthly: number, months: number) => Math.round((mont
 // Extra AI replies for when the month's free ones run out (they don't expire).
 export const AI_PACK = { replies: 1000, price: 79000 };
 
+// When a paying store runs out of replies the assistant doesn't stop: it goes on with the cheapest model, up to
+// this many more replies a month (fair use). Not in the free trial.
+export const SAVER_REPLIES = 5000;
+
 // Each store after the owner's first one gets half the plan's free AI replies.
 export const extraStoreAi = (plan: Plan) => Math.round(plan.aiReplies / 2);
 

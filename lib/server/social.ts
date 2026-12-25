@@ -366,7 +366,7 @@ async function writePrivate(c: IncomingComment, ctx: PostContext, guide: string)
   const { anthropic, getBotSettings, modelParams, storeKnowledge } = await import('@/lib/server/bot');
   const [ai, bot, k] = await Promise.all([anthropic(), getBotSettings(), storeKnowledge()]);
   const res: any = await ai.client.beta.messages.create({
-    ...modelParams(bot),
+    ...modelParams(ai.model(bot.model)),
     max_tokens: 800,
     output_config: { effort: 'low' },
     system: [
@@ -392,10 +392,7 @@ ${k.products}`,
       },
     ],
   });
-  if (ai.source === 'plan') {
-    const org = requestOrgSync();
-    if (org) await (await import('@/lib/server/billing')).addAiReply(org, (await import('@/lib/plans')).MODEL_WEIGHT[bot.model] ?? 1).catch(() => {});
-  }
+  await ai.count(bot.model);
   return String((res.content || []).find((b: any) => b.type === 'text')?.text || '').trim().slice(0, 900);
 }
 
@@ -423,7 +420,7 @@ async function aiDecision(c: IncomingComment, settings: SocialSettings, ctx: Pos
   const [ai, bot, k] = await Promise.all([anthropic(), getBotSettings(), storeKnowledge()]);
   const allowed = [settings.ai.answer ? '"responder" (es una pregunta o duda sobre los productos, el precio, el envío o el pago, y la información de la tienda la responde)' : '', settings.ai.hide ? '"ocultar" (insultos, groserías, spam, estafas, enlaces sospechosos o ataques)' : '', '"ignorar" (todo lo demás: elogios, etiquetas a amigos, emojis, quejas que debe ver una persona)'].filter(Boolean);
   const res: any = await ai.client.beta.messages.create({
-    ...modelParams(bot),
+    ...modelParams(ai.model(bot.model)),
     max_tokens: 1500,
     output_config: {
       effort: 'low',
@@ -460,10 +457,7 @@ ${k.products}`,
       },
     ],
   });
-  if (ai.source === 'plan') {
-    const org = requestOrgSync();
-    if (org) await (await import('@/lib/server/billing')).addAiReply(org, (await import('@/lib/plans')).MODEL_WEIGHT[bot.model] ?? 1).catch(() => {});
-  }
+  await ai.count(bot.model);
   const txt = (res.content || []).find((b: any) => b.type === 'text')?.text || '{}';
   const d = JSON.parse(txt);
   const action = d.action === 'responder' && settings.ai.answer ? 'responder' : d.action === 'ocultar' && settings.ai.hide ? 'ocultar' : 'ignorar';

@@ -77,7 +77,7 @@ export async function GET(req: NextRequest) {
       capi: capi ? { connected: true, source: capi.source, token: mask(capi.token), testCode: capi.testCode } : { connected: false },
       tiktok: tiktok ? { connected: true, source: tiktok.source, token: mask(tiktok.token), testCode: tiktok.testCode } : { connected: false },
       anthropic: claude
-        ? { connected: true, left: claude.source === 'plan' && (claude.left || 0) < UNLIMITED_AI / 2 ? Math.floor(claude.left || 0) : null }
+        ? { connected: true, left: claude.source === 'plan' && (claude.left || 0) < UNLIMITED_AI / 2 ? Math.floor(claude.left || 0) : null, saver: Boolean(claude.saver) }
         : { connected: false, usedUp: Boolean(await platformClaudeKey()) },
       saved: { whatsapp: Boolean(s.whatsapp), vapi: Boolean(s.vapi), capi: Boolean(s.capi), tiktok: Boolean(s.tiktok) },
     });

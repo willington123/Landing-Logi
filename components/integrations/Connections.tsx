@@ -28,7 +28,7 @@ export interface IntegrationsInfo {
   vapi: { connected: boolean; source?: 'env' | 'store'; phoneNumberId?: string; apiKey?: string | null };
   capi: { connected: boolean; source?: 'env' | 'store'; token?: string | null; testCode?: string | null };
   tiktok?: { connected: boolean; source?: 'env' | 'store'; token?: string | null; testCode?: string | null };
-  anthropic: { connected: boolean; left?: number | null; usedUp?: boolean };
+  anthropic: { connected: boolean; left?: number | null; usedUp?: boolean; saver?: boolean };
   metaAds: {
     connected: boolean;
     pending: boolean;
@@ -610,7 +610,7 @@ export function VapiConnection({ info, onChanged }: { info: IntegrationsInfo; on
 // ---------- Claude: included in the plan (nothing to connect) ----------
 
 export function AiIncluded({ state }: { state: IntegrationsInfo['anthropic'] }) {
-  const { connected, left, usedUp } = state;
+  const { connected, left, usedUp, saver } = state;
   return (
     <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
       <div className="flex items-start justify-between gap-2">
@@ -624,7 +624,9 @@ export function AiIncluded({ state }: { state: IntegrationsInfo['anthropic'] }) 
       </div>
       <p className="text-[13px] text-slate-700">
         {connected
-          ? typeof left === 'number'
+          ? saver
+            ? 'Se acabaron las respuestas de IA de tu plan este mes. Tu asistente sigue contestando en modo económico.'
+            : typeof left === 'number'
             ? `Te quedan ${left.toLocaleString('es-CO')} respuestas de IA este mes.`
             : 'Sin límite de respuestas en esta tienda.'
           : usedUp

@@ -5,7 +5,7 @@ import { db } from '@/lib/server/db';
 import { rawDb } from '@/lib/server/supabase';
 import { integrationsOrg, requestOrgSync } from '@/lib/server/tenant';
 import { decrypt, encrypt } from '@/lib/server/secrets';
-import { aiRepliesLeft } from '@/lib/server/billing';
+import { aiAllowance } from '@/lib/server/billing';
 
 const env = (k: string) => (process.env[k] || '').trim();
 
@@ -204,14 +204,16 @@ export async function platformClaudeKey(): Promise<{ key: string; source: 'env' 
   return env('ANTHROPIC_API_KEY') ? { key: env('ANTHROPIC_API_KEY'), source: 'env' } : null;
 }
 
-// The key a store may use now: the main store always; the others while their plan's replies last ('plan').
-export async function anthropicKey(orgId?: string | null): Promise<{ key: string; source: 'env' | 'store' | 'plan'; left?: number } | null> {
+// The key a store may use now: the main store always; the others while their plan's replies last ('plan'), and
+// after that only with the cheapest model (saver: "modo económico").
+export async function anthropicKey(orgId?: string | null): Promise<{ key: string; source: 'env' | 'store' | 'plan'; left?: number; saver?: boolean } | null> {
   const org = orgOrNull(orgId);
   if (!org) return null;
   const k = await platformClaudeKey();
   if (!k || usesEnv(org)) return k;
-  const left = await aiRepliesLeft(org).catch(() => 0);
-  return left > 0 ? { key: k.key, source: 'plan', left } : null;
+  const { left, saverLeft } = await aiAllowance(org).catch(() => ({ left: 0, saverLeft: 0 }));
+  if (left > 0) return { key: k.key, source: 'plan', left };
+  return saverLeft > 0 ? { key: k.key, source: 'plan', left: 0, saver: true } : null;
 }
 
 // ---------- saving (current store) ----------

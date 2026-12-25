@@ -5,9 +5,6 @@ import Anthropic from '@anthropic-ai/sdk';
 import { db } from '@/lib/server/db';
 import { anthropic, changeApplied, chatHistory } from '@/lib/server/bot';
 import { addNote } from '@/lib/server/crm-store';
-import { addAiReply } from '@/lib/server/billing';
-import { requestOrgSync } from '@/lib/server/tenant';
-import { MODEL_WEIGHT } from '@/lib/plans';
 import type { OrderItem } from '@/lib/types';
 
 const MODEL = 'claude-haiku-5-5';
@@ -76,8 +73,7 @@ async function readChange(order: OrderItem, phone: string): Promise<Change> {
       },
     ],
   });
-  const org = requestOrgSync();
-  if (ai.source === 'plan' && org) await addAiReply(org, MODEL_WEIGHT.economy).catch(() => {});
+  await ai.count('economy');
   const use = res.content.find((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
   const input = (use?.input || {}) as Record<string, unknown>;
   const out: Change = {};

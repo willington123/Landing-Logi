@@ -13,7 +13,7 @@ interface AiStatus {
   admin: boolean; // platform admin
   health: { problem: 'no_credit' | 'bad_key' | 'plan_used' | 'paused' | null; at?: string };
   spend: { balance: number | null; left: number | null } | null; // only for the platform admin
-  plan: { used: number; left: number } | null;
+  plan: { used: number; left: number; saver: { used: number; left: number } } | null; // saver = "modo económico", after the plan's
 }
 
 export const usd = (n: number) => `US$${n.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -74,6 +74,7 @@ export default function AiCreditBar() {
       </div>
     );
   }
+  const saving = Boolean(st.plan && st.plan.left <= 0 && st.plan.saver.left > 0);
   const lowPlan = st.plan && st.plan.left <= 30;
   if (st.spend && LOW(st.spend)) {
     return (
@@ -90,7 +91,11 @@ export default function AiCreditBar() {
     return (
       <div className="px-4 sm:px-6 lg:px-8 py-2 bg-amber-50 border-b border-amber-200 text-[13px] text-amber-900 flex items-center gap-2">
         <Wallet className="w-4 h-4 shrink-0" />
-        <span className="flex-1">Te quedan {st.plan!.left} respuestas de IA este mes.</span>
+        <span className="flex-1">
+          {saving
+            ? 'Se acabaron las respuestas de IA de tu plan. Tu asistente sigue en modo económico, con una IA más sencilla.'
+            : `Te quedan ${st.plan!.left} respuestas de IA este mes.${st.plan!.saver.left > 0 ? ' Después, tu asistente sigue en modo económico.' : ''}`}
+        </span>
         <Link href="/plan" className="font-semibold underline underline-offset-2 whitespace-nowrap">
           Comprar más
         </Link>
@@ -104,6 +109,7 @@ export default function AiCreditBar() {
 export function AiCreditCard() {
   const { st } = useAiStatus();
   if (!st?.plan) return null;
+  const saving = st.plan.left <= 0 && st.plan.saver.left > 0;
   const total = st.plan.used + st.plan.left;
   return (
     <div className="rounded-xl border border-slate-200 p-3 space-y-2">
@@ -115,6 +121,11 @@ export function AiCreditCard() {
           Comprar más
         </Link>
       </p>
+      {(saving || st.plan.saver.used > 0) && (
+        <p className="text-[12px] text-slate-600">
+          Modo económico: {st.plan.saver.used.toLocaleString('es-CO')} respuestas este mes, sin costo extra.{saving ? ' Suma respuestas para volver al modelo que elegiste.' : ''}
+        </p>
+      )}
     </div>
   );
 }

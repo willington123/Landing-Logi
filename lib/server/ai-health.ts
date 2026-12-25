@@ -68,6 +68,15 @@ export async function noteAiProblem(problem: AiProblem, message = '', store = re
   }
 }
 
+// The plan's replies ran out and the assistant goes on with the cheapest model: said once a month to the team.
+export async function tellSaverStarted(org: string) {
+  const { pushToStore } = await import('@/lib/server/push');
+  await pushToStore(
+    { kind: 'alert', chatId: 'ai', title: 'Tu asistente pasó a modo económico', body: 'Se acabaron las respuestas de IA de tu plan este mes. Sigue contestando con una IA más sencilla. Puedes sumar respuestas en Mi plan.', url: '/plan' },
+    org,
+  );
+}
+
 export async function noteAiOk(store = requestOrgSync()) {
   if (store) await Promise.all(Array.from(new Set([store, integrationsOrg()])).map(clearHealth));
 }
