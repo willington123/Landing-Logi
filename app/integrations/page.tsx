@@ -2,6 +2,7 @@
 
 import { ManagerFields, ManagersNote } from '@/components/account/ManagersOnly';
 import React, { useCallback, useEffect, useState } from 'react';
+import WhatsAppReady from '@/components/integrations/WhatsAppReady';
 import WhatsAppProfile from '@/components/integrations/WhatsAppProfile';
 import DropiConnection from '@/components/integrations/DropiConnection';
 import ShopifyCarts from '@/components/integrations/ShopifyCarts';
@@ -448,6 +449,7 @@ function WhatsAppCard({ status, integ, onChanged }: { status: WaStatus | null | 
       </p>
 
       {integ ? <WhatsAppConnection info={integ} onChanged={onChanged} /> : <Loader2 className="w-4 h-4 animate-spin text-slate-300" />}
+      {integ?.whatsapp.connected && !integ.whatsapp.coexist?.disconnected && <WhatsAppReady key={integ.whatsapp.phoneNumberId} canManage={integ.canManage} onChanged={onChanged} />}
       {integ?.whatsapp.connected && <WhatsAppProfile />}
       {integ?.whatsapp.connected && (
         <a href="/plantillas" className="rounded-xl border border-slate-200 px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 transition">
