@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
   title: 'Konnexa · Landings y pedidos contraentrega con IA',
   description:
-    'Landings con IA, un asistente que vende por WhatsApp, Messenger e Instagram, pedidos confirmados y listos para despachar, y la rentabilidad real de tus anuncios. Prueba 7 días gratis.',
+    'Landings con IA, un asistente que vende por WhatsApp, Messenger e Instagram, pedidos confirmados y listos para despachar, y la rentabilidad real de tus anuncios. WhatsApp oficial, empresa verificada por Meta. Prueba 7 días gratis.',
   openGraph: {
     title: 'Konnexa · Vende contraentrega sin perder pedidos',
     description: 'Landings con IA, un asistente que vende por chat, pedidos confirmados y la rentabilidad de tus anuncios. 7 días gratis, sin tarjeta.',

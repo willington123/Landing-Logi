@@ -87,7 +87,9 @@ const FAQ = [
   { q: '¿Necesito tarjeta para la prueba?', a: `No. Tienes ${TRIAL_DAYS} días gratis con todo lo del plan Pro, sin poner tarjeta. Al final eliges si sigues.` },
   { q: '¿Qué pasa cuando termina la prueba?', a: 'Eliges un plan y pagas con tarjeta, PSE, Nequi o Bancolombia. Si no eliges, tus landings siguen recibiendo pedidos 3 días más y nada se borra.' },
   { q: '¿Puedo cancelar cuando quiera?', a: 'Sí. Apagas la renovación automática desde Plan y pagos y sigues usando lo que ya pagaste hasta el final del periodo.' },
-  { q: '¿Necesito la API de WhatsApp?', a: 'Para enviar confirmaciones y responder desde el panel, sí: necesitas un número en la API de WhatsApp Business (Meta). Te guiamos para conectarlo desde Integraciones.' },
+  { q: '¿Necesito la API de WhatsApp?', a: 'Sí, pero no tienes que tramitarla aparte. Tocas «Conectar con Facebook», eliges tu número y Konnexa lo conecta a la API oficial. Después el panel te muestra qué falta: método de pago, plantilla y una prueba.' },
+  { q: '¿Konnexa está autorizada por Meta?', a: 'Konnexa es proveedor de tecnología (Tech Provider) de la plataforma de WhatsApp Business: Meta verificó la empresa y aprobó los permisos de la app para WhatsApp. Es un servicio independiente; no es parte de Meta.' },
+  { q: '¿Cuánto cuestan los mensajes de WhatsApp?', a: 'Los cobra Meta directamente a la tarjeta que pones en tu cuenta de WhatsApp Business; Konnexa no les suma nada. El valor depende del país y del tipo de plantilla.' },
   { q: '¿Funciona con Messenger e Instagram?', a: 'Sí. Conectas tu página de Facebook y tu cuenta de Instagram: los mensajes y los comentarios llegan a la misma bandeja, y la IA también puede responderlos.' },
   { q: '¿Trabaja con Dropi?', a: 'Sí: cada pedido tiene un botón para copiar sus datos en el formato de Dropi, puedes marcar cuáles ya subiste y exportar los pedidos para cargarlos.' },
   { q: '¿Qué es una “respuesta del asistente IA”?', a: 'Cada mensaje que el asistente envía a un cliente (también responder un comentario). Todos los planes traen respuestas gratis cada mes; si se acaban, sumas un paquete de 1.000 que no vence, o conectas tu propia clave de Claude.' },
@@ -95,6 +97,15 @@ const FAQ = [
   { q: '¿Y si tengo varias tiendas o números?', a: 'Tu plan cubre tu primera tienda. Cada tienda extra paga un precio menor (desde $49.000 al mes) y trae la mitad de las respuestas de IA gratis.' },
   { q: '¿Sirve para negocios de citas?', a: 'Sí: la IA agenda citas por WhatsApp, envía recordatorios para confirmar y te avisa a quién invitar a volver.' },
   { q: '¿Hay descuento por pagar varios meses?', a: 'Sí: 10% pagando 3 meses, 15% pagando 6 y 25% pagando 12.' },
+];
+
+// What Meta has granted Konnexa. Only what is true: it is a Tech Provider, not a "Meta Business Partner"
+// (that badge is another tier), so neither that name nor Meta's logo go here.
+const OFFICIAL = [
+  { title: 'Empresa verificada por Meta', text: 'Meta revisó los documentos de la empresa que opera Konnexa.' },
+  { title: 'App revisada y aprobada', text: 'Meta aprobó los permisos con los que Konnexa envía mensajes y administra tus plantillas.' },
+  { title: 'API oficial de WhatsApp Business', text: 'No imitamos WhatsApp Web. Tu tienda usa el canal que Meta creó para los negocios.' },
+  { title: 'Tu cuenta sigue siendo tuya', text: 'El número queda en tu portafolio de Meta, y los mensajes los pagas directo a Meta, sin recargo de Konnexa.' },
 ];
 
 function Logo() {
@@ -189,6 +200,7 @@ export default function SalesPage({ plans, signupOpen, contactUrl, operator }: S
           <Logo />
           <nav className="hidden md:flex items-center gap-6 text-sm text-slate-600">
             <a href="#funciones" className="hover:text-slate-900">Funciones</a>
+            <a href="#whatsapp" className="hover:text-slate-900">WhatsApp</a>
             <a href="#estilos" className="hover:text-slate-900">Landings</a>
             <a href="#precios" className="hover:text-slate-900">Precios</a>
             <a href="#preguntas" className="hover:text-slate-900">Preguntas</a>
@@ -236,8 +248,38 @@ export default function SalesPage({ plans, signupOpen, contactUrl, operator }: S
                 <Check className="w-4 h-4 text-emerald-600" /> Cancela cuando quieras
               </span>
             </p>
+            <a href="#whatsapp" className="mt-5 inline-flex items-center gap-2 text-sm font-medium text-slate-700 hover:text-slate-900">
+              <ShieldCheck className="w-[18px] h-[18px] text-emerald-600 shrink-0" /> Empresa verificada por Meta · WhatsApp oficial
+            </a>
           </div>
           <HeroMock />
+        </div>
+      </section>
+
+      {/* official WhatsApp */}
+      <section id="whatsapp" className="scroll-mt-20 border-t border-slate-100">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-16 lg:py-20 grid lg:grid-cols-[1fr_1.15fr] gap-10 lg:gap-16">
+          <div>
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">Tu tienda, conectada al WhatsApp oficial</h2>
+            <p className="mt-4 text-[16px] text-slate-600 leading-relaxed max-w-md">
+              Konnexa es proveedor de tecnología (Tech Provider) de la plataforma de WhatsApp Business. Conectas tu número con tu cuenta de Facebook, sin copiar claves, y el panel te
+              dice paso a paso qué falta para empezar a enviar.
+            </p>
+            <div className="mt-6">
+              <Cta signupOpen={signupOpen} contactUrl={contactUrl} label="Conectar mi WhatsApp" />
+            </div>
+          </div>
+          <ul className="divide-y divide-slate-200 border-y border-slate-200">
+            {OFFICIAL.map((o) => (
+              <li key={o.title} className="flex gap-4 py-4">
+                <ShieldCheck className="w-5 h-5 mt-0.5 text-emerald-600 shrink-0" />
+                <div>
+                  <h3 className="text-[16px] font-semibold">{o.title}</h3>
+                  <p className="mt-0.5 text-[15px] text-slate-600 leading-relaxed">{o.text}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
         </div>
       </section>
 
@@ -377,6 +419,9 @@ export default function SalesPage({ plans, signupOpen, contactUrl, operator }: S
             <Link href="/login" className="hover:text-slate-800">Entrar</Link>
           </nav>
         </div>
+        <p className="max-w-6xl mx-auto px-4 sm:px-6 pb-8 text-xs text-slate-500 text-center sm:text-left">
+          WhatsApp, Messenger, Instagram, Facebook y Meta son marcas de Meta Platforms, Inc. Konnexa es un servicio independiente.
+        </p>
       </footer>
     </div>
   );
