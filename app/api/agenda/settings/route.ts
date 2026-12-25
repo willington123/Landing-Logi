@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { cloudEnabled } from '@/lib/server/db';
-import { bookingSlugTaken, getAgenda, saveAgenda } from '@/lib/server/agenda';
+import { bookingSlugTaken, getAgenda, getAgendaToEdit, saveAgenda } from '@/lib/server/agenda';
 import { currentOrgId } from '@/lib/server/tenant';
 import { cleanAgenda } from '@/lib/agenda';
 import { Forbidden, requireManager } from '@/lib/server/integrations-api';
@@ -24,7 +24,8 @@ export async function PUT(req: NextRequest) {
   try {
     await requireManager();
     const b = await req.json().catch(() => ({}));
-    const clean = cleanAgenda({ ...(await getAgenda()), ...b });
+    const current = await getAgendaToEdit();
+    const clean = cleanAgenda({ ...current, ...b, blocks: current.blocks }); // an open tab must not bring back or erase blocks
     if (typeof clean === 'string') return fail(clean);
     if (clean.bookingSlug && (await bookingSlugTaken(clean.bookingSlug, await currentOrgId()))) return fail('Esa dirección de página de reservas ya la usa otro negocio. Elige otra.');
     await saveAgenda(clean);

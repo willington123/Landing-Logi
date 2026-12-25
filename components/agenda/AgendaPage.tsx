@@ -1,25 +1,18 @@
 'use client';
 
-// Agenda for "Negocio con citas": day view by professional, week view, new appointment, and each appointment's actions.
+// Agenda for "Negocio con citas": day view by professional, week and month views, blocked time, new appointment, and each appointment's actions.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Skeleton } from '@/components/layout/Loading';
 import Link from 'next/link';
-import { CalendarDays, ChevronLeft, ChevronRight, Loader2, MessageSquare, Plus, X } from 'lucide-react';
-import { addDays, DAY_NAMES, localParts, STATUS_LABEL, toMin, type AgendaSettings, type Appointment, type AppointmentStatus } from '@/lib/agenda';
+import { CalendarDays, Ban, ChevronLeft, ChevronRight, Loader2, MessageSquare, Plus, X } from 'lucide-react';
+import { addDays, localParts, STATUS_LABEL, time12, toMin, type AgendaBlock, type AgendaSettings, type Appointment, type AppointmentStatus } from '@/lib/agenda';
 import { card, input, primary, SaveBar, ServicesEditor, SettingsEditor, StaffEditor } from '@/components/agenda/AgendaSetup';
+import { DayView, MonthView, STATUS_STYLE, WeekView } from '@/components/agenda/CalendarViews';
 import AgendaReports from '@/components/agenda/AgendaReports';
 
 type Tab = 'calendar' | 'reports' | 'services' | 'staff' | 'settings';
-type View = 'day' | 'week';
+type View = 'day' | 'week' | 'month';
 
-const STATUS_STYLE: Record<AppointmentStatus, string> = {
-  pending: 'bg-amber-50 border-amber-300 text-amber-900',
-  confirmed: 'bg-emerald-50 border-emerald-300 text-emerald-900',
-  completed: 'bg-sky-50 border-sky-300 text-sky-900',
-  no_show: 'bg-red-50 border-red-300 text-red-900',
-  cancelled: 'bg-slate-50 border-slate-200 text-slate-400 line-through',
-};
-const HOUR_PX = 56;
 
 async function call(url: string, method = 'GET', body?: unknown) {
   const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
@@ -31,6 +24,7 @@ async function call(url: string, method = 'GET', body?: unknown) {
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 // "Lunes, 2 de noviembre"
 const dateLabel = (date: string) => cap(new Intl.DateTimeFormat('es-CO', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(`${date}T12:00:00Z`)));
+const monthLabel = (date: string) => cap(new Intl.DateTimeFormat('es-CO', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(new Date(`${date}T12:00:00Z`)));
 const weekStart = (date: string) => {
   const wd = new Date(`${date}T12:00:00Z`).getUTCDay();
   return addDays(date, -((wd + 6) % 7)); // lunes
@@ -62,7 +56,13 @@ export default function AgendaPage() {
   const [list, setList] = useState<Appointment[]>([]);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState<Appointment | null>(null);
-  const [creating, setCreating] = useState<{ time?: string; staffId?: string } | null>(null);
+  const [creating, setCreating] = useState<{ time?: string; staffId?: string; block?: boolean } | null>(null);
+  const [moving, setMoving] = useState<{ appt: Appointment; time: string; staffId: string } | null>(null); // dragged to a new time
+  const [openBlock, setOpenBlock] = useState<AgendaBlock | null>(null);
+  const setBlocks = (blocks: AgendaBlock[]) => {
+    setAgenda((a) => a && { ...a, blocks });
+    setDraft((a) => a && { ...a, blocks });
+  };
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -78,7 +78,18 @@ export default function AgendaPage() {
       .catch((e) => setError(e.message));
   }, []);
 
-  const range = useMemo(() => (view === 'day' ? { from: date, to: date } : { from: weekStart(date), to: addDays(weekStart(date), 6) }), [view, date]);
+  const range = useMemo(() => {
+    if (view === 'day' || !date) return { from: date, to: date };
+    if (view === 'week') return { from: weekStart(date), to: addDays(weekStart(date), 6) };
+    const from = weekStart(`${date.slice(0, 7)}-01`); // six full weeks, Monday first
+    return { from, to: addDays(from, 41) };
+  }, [view, date]);
+  const step = (n: number) => {
+    if (view !== 'month') return setDate(addDays(date, view === 'day' ? n : n * 7));
+    const d = new Date(`${date.slice(0, 7)}-15T12:00:00Z`);
+    d.setUTCMonth(d.getUTCMonth() + n);
+    setDate(`${d.toISOString().slice(0, 7)}-01`);
+  };
   const load = useCallback(async () => {
     if (!date) return;
     setLoading(true);
@@ -210,22 +221,22 @@ export default function AgendaPage() {
       {tab === 'calendar' && ready && (
         <div className={`${card} p-4 space-y-3`}>
           <div className="flex flex-wrap items-center gap-2">
-            <button onClick={() => setDate(addDays(date, view === 'day' ? -1 : -7))} className="h-9 w-9 rounded-lg border border-slate-200 flex items-center justify-center hover:bg-slate-50" aria-label="Anterior">
+            <button onClick={() => step(-1)} className="h-9 w-9 rounded-lg border border-slate-200 flex items-center justify-center hover:bg-slate-50" aria-label="Anterior">
               <ChevronLeft className="w-4 h-4" />
             </button>
             <button onClick={() => setDate(localParts(new Date(), agenda.timezone).date)} className="h-9 px-3 rounded-lg border border-slate-200 text-[13px] font-medium hover:bg-slate-50">
               Hoy
             </button>
-            <button onClick={() => setDate(addDays(date, view === 'day' ? 1 : 7))} className="h-9 w-9 rounded-lg border border-slate-200 flex items-center justify-center hover:bg-slate-50" aria-label="Siguiente">
+            <button onClick={() => step(1)} className="h-9 w-9 rounded-lg border border-slate-200 flex items-center justify-center hover:bg-slate-50" aria-label="Siguiente">
               <ChevronRight className="w-4 h-4" />
             </button>
             <input type="date" className="h-9 border border-slate-200 rounded-lg px-2 text-[13px]" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
             <span className="text-[15px] font-semibold text-slate-900">
-              {view === 'day' ? dateLabel(date) : `Semana del ${dateLabel(range.from).toLowerCase()}`}
+              {view === 'day' ? dateLabel(date) : view === 'week' ? `Semana del ${dateLabel(range.from).toLowerCase()}` : monthLabel(date)}
             </span>
             {loading && <Loader2 className="w-4 h-4 animate-spin text-slate-400" />}
             <div className="ml-auto flex flex-wrap items-center gap-2">
-              <select className="h-9 border border-slate-200 rounded-lg px-2 text-[13px]" value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)}>
+              <select aria-label="Profesional" className="h-9 bg-white border border-slate-200 rounded-lg px-2 text-[13px]" value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)}>
                 <option value="">Todos los profesionales</option>
                 {agenda.staff.filter((p) => p.active).map((p) => (
                   <option key={p.id} value={p.id}>
@@ -234,18 +245,21 @@ export default function AgendaPage() {
                 ))}
               </select>
               <div className="flex rounded-lg border border-slate-200 overflow-hidden">
-                {(['day', 'week'] as View[]).map((v) => (
+                {(['day', 'week', 'month'] as View[]).map((v) => (
                   <button key={v} onClick={() => setView(v)} className={`h-9 px-3 text-[13px] font-medium ${view === v ? 'bg-slate-900 text-white' : 'bg-white text-slate-600'}`}>
-                    {v === 'day' ? 'Día' : 'Semana'}
+                    {v === 'day' ? 'Día' : v === 'week' ? 'Semana' : 'Mes'}
                   </button>
                 ))}
               </div>
+              <button onClick={() => setCreating({ block: true })} className="h-9 px-3 rounded-lg border border-slate-200 text-[13px] font-medium text-slate-700 inline-flex items-center gap-1.5 hover:bg-slate-50">
+                <Ban className="w-4 h-4" /> Bloquear
+              </button>
               <button onClick={() => setCreating({})} className={primary}>
                 <Plus className="w-4 h-4" /> Nueva cita
               </button>
             </div>
           </div>
-          <Summary list={list.filter((x) => !staffFilter || x.staffId === staffFilter)} />
+          <Summary list={list.filter((x) => (!staffFilter || x.staffId === staffFilter) && (view !== 'month' || localParts(new Date(x.start), agenda.timezone).date.slice(0, 7) === date.slice(0, 7)))} />
           {view === 'day' ? (
             <>
               {phone && staff.length > 1 && (
@@ -268,10 +282,15 @@ export default function AgendaPage() {
                 list={list}
                 onOpen={setOpen}
                 onNew={(time, staffId) => setCreating({ time, staffId })}
+                onMove={(appt, time, staffId) => setMoving({ appt, time, staffId })}
+                onBlock={setOpenBlock}
+                loading={loading}
               />
             </>
+          ) : view === 'month' ? (
+            <MonthView agenda={agenda} month={date.slice(0, 7)} from={range.from} list={list.filter((x) => !staffFilter || x.staffId === staffFilter)} onDay={(d) => (setDate(d), setView('day'))} />
           ) : (
-            <WeekView agenda={agenda} from={range.from} list={list.filter((x) => !staffFilter || x.staffId === staffFilter)} onOpen={setOpen} onDay={(d) => (setDate(d), setView('day'))} />
+            <WeekView agenda={agenda} from={range.from} list={list.filter((x) => !staffFilter || x.staffId === staffFilter)} staffId={staffFilter} onOpen={setOpen} onBlock={setOpenBlock} onDay={(d) => (setDate(d), setView('day'))} />
           )}
         </div>
       )}
@@ -293,9 +312,37 @@ export default function AgendaPage() {
           date={date}
           preset={creating}
           onClose={() => setCreating(null)}
+          list={list}
+          onBlocks={(blocks) => {
+            setBlocks(blocks);
+            setCreating(null);
+          }}
           onCreated={() => {
             setCreating(null);
             load();
+          }}
+        />
+      )}
+      {moving && (
+        <MoveModal
+          agenda={agenda}
+          {...moving}
+          date={date}
+          onClose={() => setMoving(null)}
+          onMoved={() => {
+            setMoving(null);
+            load();
+          }}
+        />
+      )}
+      {openBlock && (
+        <BlockModal
+          agenda={agenda}
+          block={openBlock}
+          onClose={() => setOpenBlock(null)}
+          onBlocks={(blocks) => {
+            setBlocks(blocks);
+            setOpenBlock(null);
           }}
         />
       )}
@@ -325,118 +372,6 @@ function Summary({ list }: { list: Appointment[] }) {
   );
 }
 
-function DayView({
-  agenda,
-  date,
-  staff,
-  list,
-  onOpen,
-  onNew,
-}: {
-  agenda: AgendaSettings;
-  date: string;
-  staff: AgendaSettings['staff'];
-  list: Appointment[];
-  onOpen: (a: Appointment) => void;
-  onNew: (time: string, staffId: string) => void;
-}) {
-  const wd = String(new Date(`${date}T12:00:00Z`).getUTCDay());
-  const ranges = staff.flatMap((p) => (p.daysOff.includes(date) ? [] : p.schedule[wd] || []));
-  const mins = list.map((x) => toMin(localParts(new Date(x.start), agenda.timezone).hhmm));
-  const startH = Math.min(8, ...ranges.map((r) => Math.floor(toMin(r.start) / 60)), ...mins.map((m) => Math.floor(m / 60)));
-  const endH = Math.max(18, ...ranges.map((r) => Math.ceil(toMin(r.end) / 60)), ...mins.map((m) => Math.ceil(m / 60) + 1));
-  const hours = Array.from({ length: endH - startH }, (_, i) => startH + i);
-  if (!staff.length) return <p className="text-sm text-slate-500">No hay profesionales activos.</p>;
-  return (
-    <div className="overflow-x-auto">
-      <div className={`grid ${staff.length > 1 ? "min-w-[560px]" : ""}`} style={{ gridTemplateColumns: `52px repeat(${staff.length}, minmax(160px, 1fr))` }}>
-        <div />
-        {staff.map((p) => (
-          <div key={p.id} className="px-2 pb-2 text-[13px] font-semibold text-slate-800 truncate">
-            {p.name}
-            {p.daysOff.includes(date) ? <span className="ml-1 text-[11px] font-normal text-slate-400">· día libre</span> : !(p.schedule[wd] || []).length && <span className="ml-1 text-[11px] font-normal text-slate-400">· no atiende</span>}
-          </div>
-        ))}
-        <div className="relative" style={{ height: hours.length * HOUR_PX }}>
-          {hours.map((h, i) => (
-            <div key={h} className="absolute right-2 text-[11px] text-slate-400" style={{ top: i * HOUR_PX - 6 }}>
-              {String(h).padStart(2, '0')}:00
-            </div>
-          ))}
-        </div>
-        {staff.map((p) => {
-          const work = p.daysOff.includes(date) ? [] : p.schedule[wd] || [];
-          return (
-            <div key={p.id} className="relative border-l border-slate-100" style={{ height: hours.length * HOUR_PX }}>
-              {hours.map((h, i) => (
-                <div key={h} className="absolute inset-x-0 border-t border-slate-100" style={{ top: i * HOUR_PX }} />
-              ))}
-              {work.map((r, i) => (
-                <button
-                  key={i}
-                  onClick={() => onNew(r.start, p.id)}
-                  title="Agendar aquí"
-                  className="absolute inset-x-0 bg-[#0A6CF0]/[0.04] hover:bg-[#0A6CF0]/[0.08]"
-                  style={{ top: ((toMin(r.start) - startH * 60) / 60) * HOUR_PX, height: ((toMin(r.end) - toMin(r.start)) / 60) * HOUR_PX }}
-                />
-              ))}
-              {list
-                .filter((x) => x.staffId === p.id)
-                .map((x) => {
-                  const s = toMin(localParts(new Date(x.start), agenda.timezone).hhmm);
-                  const dur = (new Date(x.end).getTime() - new Date(x.start).getTime()) / 60000;
-                  const service = agenda.services.find((v) => v.id === x.serviceId);
-                  return (
-                    <button
-                      key={x.id}
-                      onClick={() => onOpen(x)}
-                      className={`absolute left-1 right-1 rounded-lg border px-2 py-1 text-left overflow-hidden ${STATUS_STYLE[x.status]} ${x.status === 'cancelled' ? 'opacity-50 z-0 right-[45%]' : 'shadow-sm z-10'}`}
-                      style={{ top: ((s - startH * 60) / 60) * HOUR_PX + 1, height: Math.max(24, (dur / 60) * HOUR_PX - 2) }}
-                    >
-                      <p className="text-[12px] font-semibold truncate">
-                        {localParts(new Date(x.start), agenda.timezone).hhmm} · {x.customerName}
-                      </p>
-                      <p className="text-[11px] truncate opacity-80">{service?.name || 'Servicio'}</p>
-                    </button>
-                  );
-                })}
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function WeekView({ agenda, from, list, onOpen, onDay }: { agenda: AgendaSettings; from: string; list: Appointment[]; onOpen: (a: Appointment) => void; onDay: (d: string) => void }) {
-  const days = Array.from({ length: 7 }, (_, i) => addDays(from, i));
-  return (
-    <div className="grid grid-cols-1 sm:grid-cols-7 gap-2">
-      {days.map((d) => {
-        const items = list.filter((x) => localParts(new Date(x.start), agenda.timezone).date === d);
-        return (
-          <div key={d} className="rounded-xl border border-slate-100 bg-slate-50/60 p-2 min-h-[120px]">
-            <button onClick={() => onDay(d)} className="text-[12px] font-semibold text-slate-700 hover:text-[#0A6CF0]">
-              {DAY_NAMES[new Date(`${d}T12:00:00Z`).getUTCDay()].slice(0, 3)} {Number(d.slice(8))}
-            </button>
-            <div className="mt-1.5 space-y-1">
-              {items.map((x) => (
-                <button key={x.id} onClick={() => onOpen(x)} className={`w-full rounded-lg border px-1.5 py-1 text-left ${STATUS_STYLE[x.status]}`}>
-                  <p className="text-[11px] font-semibold truncate">
-                    {localParts(new Date(x.start), agenda.timezone).hhmm} {x.customerName}
-                  </p>
-                  <p className="text-[10px] truncate opacity-80">{agenda.services.find((v) => v.id === x.serviceId)?.name}</p>
-                </button>
-              ))}
-              {!items.length && <p className="text-[11px] text-slate-400">—</p>}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -444,7 +379,7 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
+    <div className="fixed inset-0 !mt-0 z-50 bg-slate-900/40 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
       <div className="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <h3 className="text-[16px] font-semibold text-slate-900">{title}</h3>
@@ -465,9 +400,14 @@ function SlotPicker({ agenda, serviceId, staffId, date, except, value, onPick }:
     if (!serviceId || !date) return;
     setSlots(null);
     setErr(null);
-    call(`/api/agenda/availability?serviceId=${encodeURIComponent(serviceId)}&date=${date}${staffId ? `&staffId=${staffId}` : ''}${except ? `&except=${except}` : ''}`)
-      .then((d) => setSlots(d.slots))
+    call(`/api/agenda/availability?serviceId=${encodeURIComponent(serviceId)}&date=${date}${staffId ? `&staffId=${staffId}` : ''}${except ? `&except=${except}` : ''}&panel=1`)
+      .then((d) => {
+        setSlots(d.slots);
+        // The time tapped in the calendar may not fit this service.
+        if (value && !d.slots.some((x: { time: string }) => x.time === value)) onPick('', staffId);
+      })
       .catch((e) => setErr(e.message));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serviceId, staffId, date, except]);
   if (err) return <p className="text-xs text-red-600">{err}</p>;
   if (!slots) return <Loader2 className="w-4 h-4 animate-spin text-slate-400" />;
@@ -482,21 +422,212 @@ function SlotPicker({ agenda, serviceId, staffId, date, except, value, onPick }:
           className={`h-8 px-2.5 rounded-lg text-xs border ${value === s.time ? 'bg-[#0A6CF0] border-[#0A6CF0] text-white' : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'}`}
           title={agenda.staff.find((p) => p.id === s.staffId)?.name}
         >
-          {s.time}
+          {time12(s.time)}
         </button>
       ))}
     </div>
   );
 }
 
-function NewAppointmentModal({ agenda, date, preset, onClose, onCreated }: { agenda: AgendaSettings; date: string; preset: { time?: string; staffId?: string }; onClose: () => void; onCreated: () => void }) {
-  const services = agenda.services.filter((s) => s.active);
-  const [f, setF] = useState({ serviceId: services[0]?.id || '', staffId: preset.staffId || '', date, time: '', customerName: '', phone: '', notes: '' });
+function NewAppointmentModal(p: { agenda: AgendaSettings; date: string; list: Appointment[]; preset: { time?: string; staffId?: string; block?: boolean }; onClose: () => void; onCreated: () => void; onBlocks: (b: AgendaBlock[]) => void }) {
+  const [block, setBlock] = useState(Boolean(p.preset.block));
+  return (
+    <Modal title={block ? 'Bloquear horario' : 'Nueva cita'} onClose={p.onClose}>
+      <div className="flex rounded-lg border border-slate-200 overflow-hidden">
+        {([[false, 'Cita'], [true, 'Bloqueo']] as const).map(([v, label]) => (
+          <button key={label} type="button" aria-pressed={block === v} onClick={() => setBlock(v)} className={`flex-1 h-9 text-[13px] font-medium ${block === v ? 'bg-slate-900 text-white' : 'bg-white text-slate-600'}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {block ? <BlockForm {...p} /> : <AppointmentForm {...p} />}
+    </Modal>
+  );
+}
+
+function BlockForm({ agenda, date, preset, list, onBlocks }: { agenda: AgendaSettings; date: string; list: Appointment[]; preset: { time?: string; staffId?: string }; onBlocks: (b: AgendaBlock[]) => void }) {
+  const from = preset.time || '12:00';
+  const [f, setF] = useState({ staffId: preset.staffId || '', date, start: from, end: `${String(Math.min(23, Number(from.slice(0, 2)) + 1)).padStart(2, '0')}:${from.slice(3)}`, reason: '' });
+  const [allDay, setAllDay] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const body = allDay ? { ...f, start: '00:00', end: '23:59' } : f;
+  const inside = list.filter((x) => {
+    if ((x.status !== 'pending' && x.status !== 'confirmed') || (f.staffId && x.staffId !== f.staffId)) return false;
+    const s = localParts(new Date(x.start), agenda.timezone);
+    const m = toMin(s.hhmm);
+    return s.date === f.date && m < toMin(body.end) && m + (new Date(x.end).getTime() - new Date(x.start).getTime()) / 60000 > toMin(body.start);
+  }).length;
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="block">
+          <span className="text-[11px] text-slate-500">Para</span>
+          <select className={input} value={f.staffId} onChange={(e) => setF({ ...f, staffId: e.target.value })}>
+            <option value="">Todo el equipo</option>
+            {agenda.staff.filter((p) => p.active).map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className="text-[11px] text-slate-500">Día</span>
+          <input type="date" className={input} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} />
+        </label>
+        {!allDay && (
+          <>
+            <label className="block">
+              <span className="text-[11px] text-slate-500">Desde</span>
+              <input type="time" className={input} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} />
+            </label>
+            <label className="block">
+              <span className="text-[11px] text-slate-500">Hasta</span>
+              <input type="time" className={input} value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} />
+            </label>
+          </>
+        )}
+        <label className="col-span-2 flex items-center gap-2 text-[13px] text-slate-700">
+          <input type="checkbox" className="accent-[#0A6CF0]" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} /> Todo el día
+        </label>
+        <input className={`${input} col-span-2`} placeholder="Motivo (opcional, solo lo ve tu equipo)" maxLength={80} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} />
+      </div>
+      {inside > 0 && f.date === date && (
+        <p className="text-xs text-amber-900 bg-amber-50 rounded-lg px-3 py-2">
+          {inside === 1 ? 'Hay 1 cita en ese horario. Sigue en pie' : `Hay ${inside} citas en ese horario. Siguen en pie`}: muévelas o cancélalas si no se pueden atender.
+        </p>
+      )}
+      {err && <p className="text-xs text-red-600">{err}</p>}
+      <button
+        disabled={busy || !f.date || !body.start || body.end <= body.start}
+        onClick={async () => {
+          setBusy(true);
+          setErr('');
+          try {
+            onBlocks((await call('/api/agenda/blocks', 'POST', body)).blocks);
+          } catch (e: any) {
+            setErr(e.message);
+            setBusy(false);
+          }
+        }}
+        className={`${primary} w-full`}
+      >
+        {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Ban className="w-4 h-4" />} Bloquear
+      </button>
+      <p className="text-[11px] text-slate-500">Nadie podrá agendar ahí: ni en tu página, ni con el asistente, ni desde el panel.</p>
+    </>
+  );
+}
+
+function BlockModal({ agenda, block, onClose, onBlocks }: { agenda: AgendaSettings; block: AgendaBlock; onClose: () => void; onBlocks: (b: AgendaBlock[]) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  return (
+    <Modal title={block.reason || 'Horario bloqueado'} onClose={onClose}>
+      <p className="text-[13px] text-slate-700">
+        {dateLabel(block.date)}, {block.start === '00:00' && block.end === '23:59' ? 'todo el día' : `${time12(block.start)} a ${time12(block.end)}`} · {agenda.staff.find((p) => p.id === block.staffId)?.name || 'Todo el equipo'}
+      </p>
+      {err && <p className="text-xs text-red-600">{err}</p>}
+      <button
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            onBlocks((await call(`/api/agenda/blocks?id=${encodeURIComponent(block.id)}`, 'DELETE')).blocks);
+          } catch (e: any) {
+            setErr(e.message);
+            setBusy(false);
+          }
+        }}
+        className={`${primary} w-full`}
+      >
+        {busy && <Loader2 className="w-4 h-4 animate-spin" />} Quitar bloqueo
+      </button>
+    </Modal>
+  );
+}
+
+// Asks before moving a dragged appointment, and tells the customer.
+function MoveModal({ agenda, appt, date, time, staffId, onClose, onMoved }: { agenda: AgendaSettings; appt: Appointment; date: string; time: string; staffId: string; onClose: () => void; onMoved: () => void }) {
+  const [notify, setNotify] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [failed, setFailed] = useState('');
+  const from = localParts(new Date(appt.start), agenda.timezone).hhmm;
+  const name = (id: string) => agenda.staff.find((p) => p.id === id)?.name || '';
+  if (failed)
+    return (
+      <Modal title="Cita movida" onClose={onMoved}>
+        <NoticeFailed phone={appt.phone} reason={failed} />
+      </Modal>
+    );
+  return (
+    <Modal title={`Mover la cita de ${appt.customerName}`} onClose={onClose}>
+      <p className="text-[14px] text-slate-700">
+        De {time12(from)}
+        {staffId !== appt.staffId && ` con ${name(appt.staffId)}`} a <strong>{time12(time)}</strong>
+        {staffId !== appt.staffId && (
+          <>
+            {' '}
+            con <strong>{name(staffId)}</strong>
+          </>
+        )}
+        .
+      </p>
+      <NotifyBox checked={notify} onChange={setNotify} />
+      {err && <p className="text-xs text-red-600">{err}</p>}
+      <button
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setErr('');
+          try {
+            const d = await call(`/api/agenda/appointments/${appt.id}`, 'PATCH', { date, time, staffId, notify });
+            if (d.notice && !d.notice.ok) setFailed(d.notice.error);
+            else onMoved();
+          } catch (e: any) {
+            setErr(e.message);
+            setBusy(false);
+          }
+        }}
+        className={`${primary} w-full`}
+      >
+        {busy && <Loader2 className="w-4 h-4 animate-spin" />} Mover cita
+      </button>
+    </Modal>
+  );
+}
+
+const NotifyBox = ({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) => (
+  <label className="flex items-start gap-2 text-[13px] text-slate-700">
+    <input type="checkbox" className="accent-[#0A6CF0] mt-0.5" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+    <span>
+      Avisarle por WhatsApp
+      <span className="block text-[11px] text-slate-500">Si no te ha escrito en las últimas 24 horas, sale con la plantilla de recordatorio, que Meta cobra.</span>
+    </span>
+  </label>
+);
+
+const NoticeFailed = ({ phone, reason }: { phone: string; reason: string }) => (
+  <p className="text-xs text-amber-900 bg-amber-50 rounded-lg px-3 py-2">
+    La cita se movió, pero no pudimos avisarle al cliente: {reason}{' '}
+    <Link href={`/crm?c=${phone}`} className="font-semibold underline">
+      Abrir chat
+    </Link>
+  </p>
+);
+
+function AppointmentForm({ agenda, date, preset, onCreated }: { agenda: AgendaSettings; date: string; preset: { time?: string; staffId?: string }; onCreated: () => void }) {
+  // A tap on someone's column: only what that person does.
+  const person = agenda.staff.find((p) => p.id === preset.staffId);
+  const services = agenda.services.filter((s) => s.active && (!person?.serviceIds.length || person.serviceIds.includes(s.id)));
+  const [f, setF] = useState({ serviceId: services[0]?.id || '', staffId: preset.staffId || '', date, time: preset.time || '', customerName: '', phone: '', notes: '' });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const staff = agenda.staff.filter((p) => p.active && (!p.serviceIds.length || p.serviceIds.includes(f.serviceId)));
   return (
-    <Modal title="Nueva cita" onClose={onClose}>
+    <>
       <div className="grid grid-cols-2 gap-2">
         <label className="block col-span-2">
           <span className="text-[11px] text-slate-500">Servicio</span>
@@ -553,7 +684,7 @@ function NewAppointmentModal({ agenda, date, preset, onClose, onCreated }: { age
         {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />} Agendar
       </button>
       <p className="text-[11px] text-slate-500">El cliente recibe el recordatorio por WhatsApp antes de la cita, con botones para confirmar o cancelar.</p>
-    </Modal>
+    </>
   );
 }
 
@@ -561,6 +692,8 @@ function AppointmentModal({ agenda, appt, onClose, onChanged }: { agenda: Agenda
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
+  const [notify, setNotify] = useState(true);
+  const [failed, setFailed] = useState('');
   const [mv, setMv] = useState({ date: localParts(new Date(appt.start), agenda.timezone).date, time: '', staffId: '' });
   const service = agenda.services.find((s) => s.id === appt.serviceId);
   const staff = agenda.staff.find((p) => p.id === appt.staffId);
@@ -571,6 +704,7 @@ function AppointmentModal({ agenda, appt, onClose, onChanged }: { agenda: Agenda
     setErr(null);
     try {
       const d = await call(`/api/agenda/appointments/${appt.id}`, 'PATCH', body);
+      setFailed(d.notice && !d.notice.ok ? d.notice.error : '');
       onChanged(d.appointment);
       setMoving(false);
     } catch (e: any) {
@@ -590,7 +724,7 @@ function AppointmentModal({ agenda, appt, onClose, onChanged }: { agenda: Agenda
           <strong>{service?.name || 'Servicio'}</strong> · {service?.durationMin} min{service?.price ? ` · $${service.price.toLocaleString('es-CO')}` : ''}
         </p>
         <p>
-          {dateLabel(lp.date)}, {lp.hhmm} {staff && <span>· con {staff.name}</span>}
+          {dateLabel(lp.date)}, {time12(lp.hhmm)} {staff && <span>· con {staff.name}</span>}
         </p>
         <p>+{appt.phone}</p>
         {appt.notes && <p className="text-slate-500">Notas: {appt.notes}</p>}
@@ -651,11 +785,13 @@ function AppointmentModal({ agenda, appt, onClose, onChanged }: { agenda: Agenda
             </select>
           </div>
           <SlotPicker agenda={agenda} serviceId={appt.serviceId} staffId={mv.staffId} date={mv.date} except={appt.id} value={mv.time} onPick={(time, staffId) => setMv({ ...mv, time, staffId: mv.staffId || staffId })} />
-          <button disabled={!mv.time || !!busy} onClick={() => act('m', mv)} className={primary}>
-            {busy === 'm' ? <Loader2 className="w-4 h-4 animate-spin" /> : null} Mover a {mv.time || '…'}
+          <NotifyBox checked={notify} onChange={setNotify} />
+          <button disabled={!mv.time || !!busy} onClick={() => act('m', { ...mv, notify })} className={primary}>
+            {busy === 'm' ? <Loader2 className="w-4 h-4 animate-spin" /> : null} Mover{mv.time ? ` a las ${time12(mv.time)}` : ''}
           </button>
         </div>
       )}
+      {failed && <NoticeFailed phone={appt.phone} reason={failed} />}
       {err && <p className="text-xs text-red-600">{err}</p>}
     </Modal>
   );

@@ -2,7 +2,7 @@
 // customer taps them. Inside WhatsApp's 24 h window the reminder is a free message with buttons; outside it, the
 // store's approved reminder template.
 import { db, getSettings } from '@/lib/server/db';
-import { appointmentLink, canSelfManage, getAgenda, getAppointment, isAppointmentsBusiness, listAppointments, patchAppointmentData, setAppointmentStatus, tellTeam } from '@/lib/server/agenda';
+import { appointmentLink, canSelfManage, getAgenda, getAppointment, isAppointmentsBusiness, listAppointments, patchAppointmentData, remindersCovered, setAppointmentStatus, tellTeam } from '@/lib/server/agenda';
 import { insideServiceWindow, sendAppointmentTemplate, sendButtons, sendTemplate, sendText, whatsappEnabled, type InboundMessage, type SendResult } from '@/lib/server/whatsapp';
 import { recordOutbound } from '@/lib/server/wa-store';
 import { addNote } from '@/lib/server/crm-store';
@@ -47,6 +47,33 @@ async function remind(a: AgendaSettings, x: Appointment, kind: 'r24' | 'r2'): Pr
   }
   await recordOutbound({ phone: x.phone, name: x.customerName, type: inWindow ? 'reminder' : 'template', body, result, auto: true }).catch(() => {});
   return result;
+}
+
+// The team moved the appointment: tell the customer the new time, with the same buttons as a reminder.
+export async function tellMoved(x: Appointment): Promise<{ ok: boolean; error?: string }> {
+  try {
+    if (!(await whatsappEnabled())) return { ok: false, error: 'WhatsApp no está conectado.' };
+    const a = await getAgenda();
+    const t = texts(a, x);
+    const name = firstName(x.customerName);
+    const inWindow = insideServiceWindow(await lastInbound(x.phone));
+    const link = canSelfManage(a, x) ? appointmentLink(a, x.id) : '';
+    const body = inWindow
+      ? `Hola ${name} 👋 Movimos tu cita de ${t.service}: ahora es el ${t.when} ${t.where}. ¿Confirmas que asistes?${link ? `\n\nSi necesitas cambiarla: ${link}` : ''}`
+      : `Recordatorio de cita: ${t.service}, ${t.when}, ${t.where}.`;
+    const result = inWindow
+      ? await sendButtons(x.phone, body, [
+          { id: `appt_confirm:${x.id}`, title: 'Confirmar cita' },
+          { id: `appt_cancel:${x.id}`, title: 'Cancelar cita' },
+        ])
+      : await sendAppointmentTemplate(x.phone, { name: a.reminderTemplate, lang: a.templateLang }, [name, t.service, t.when, t.where], x.id);
+    await recordOutbound({ phone: x.phone, name: x.customerName, type: inWindow ? 'reminder' : 'template', body, result, auto: true }).catch(() => {});
+    if (result.ok) await patchAppointmentData(x.id, { reminders: remindersCovered(x.start) }).catch(() => {});
+    return result.ok ? { ok: true } : { ok: false, error: result.error || 'WhatsApp no aceptó el mensaje.' };
+  } catch (e: any) {
+    console.error('Aviso de cita movida', e);
+    return { ok: false, error: 'No se pudo enviar.' };
+  }
 }
 
 export async function processAppointmentReminders(now = new Date(), deadline = Date.now() + 40000): Promise<{ sent: number; failed: number }> {

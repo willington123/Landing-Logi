@@ -14,7 +14,7 @@ function calendar(a: AgendaSettings): string {
   for (let i = 0; i < 14; i++) {
     const d = addDays(today, i);
     const label = new Intl.DateTimeFormat('es-CO', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(`${d}T12:00:00Z`));
-    lines.push(`- ${label} = ${d}${i === 0 ? ' (hoy)' : i === 1 ? ' (mañana)' : ''}`);
+    lines.push(`- ${label} = ${d}${i === 0 ? ' (hoy)' : i === 1 ? ' (mañana)' : ''}${a.closedDays.includes(d) ? ' · CERRADO' : ''}`);
   }
   return lines.join('\n');
 }

@@ -5,7 +5,7 @@ import { fail, failFrom, ok } from '@/lib/server/http';
 
 export const dynamic = 'force-dynamic';
 
-// Without date: the days with free times. Free start times: ?serviceId=…&date=2026-11-04[&staffId=…][&except=<appointment being moved>].
+// Without date: the days with free times. Free start times: ?serviceId=…&date=2026-11-04[&staffId=…][&except=<appointment being moved>][&panel=1: without minimum notice].
 export async function GET(req: NextRequest) {
   if (!cloudEnabled()) return fail('La base de datos no está configurada.', 503);
   try {
@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
     const date = q.get('date') || '';
     if (!date) return ok({ days: await openDays(await getAgenda(), q.get('serviceId') || '', q.get('staffId') || undefined, q.get('except') || undefined) });
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return fail('Fecha inválida.');
-    const slots = await availability(await getAgenda(), q.get('serviceId') || '', date, q.get('staffId') || undefined, q.get('except') || undefined);
+    const slots = await availability(await getAgenda(), q.get('serviceId') || '', date, q.get('staffId') || undefined, q.get('except') || undefined, q.get('panel') === '1');
     return ok({ slots });
   } catch (e) {
     return failFrom(e);

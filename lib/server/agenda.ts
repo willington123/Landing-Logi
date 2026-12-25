@@ -33,6 +33,11 @@ export async function getAgenda(): Promise<AgendaSettings> {
   return { ...DEFAULT_AGENDA, ...((await settingRow<Partial<AgendaSettings>>('agenda').catch(() => null)) || {}) };
 }
 
+// For changing it: a failed read must stop the change, never overwrite the agenda with the empty one.
+export async function getAgendaToEdit(): Promise<AgendaSettings> {
+  return { ...DEFAULT_AGENDA, ...((await settingRow<Partial<AgendaSettings>>('agenda')) || {}) };
+}
+
 export async function saveAgenda(a: AgendaSettings) {
   const { error } = await (await db()).from('settings').upsert({ id: 'agenda', data: a });
   if (error) throw new Error(error.message);
@@ -44,6 +49,7 @@ export async function isAppointmentsBusiness(): Promise<boolean> {
 
 // ---------- appointments ----------
 
+const PAGE = 1000; // the database answers at most this many rows at once
 const ACTIVE: AppointmentStatus[] = ['pending', 'confirmed'];
 
 function fromRow(r: any): Appointment {
@@ -65,9 +71,14 @@ function fromRow(r: any): Appointment {
 }
 
 export async function listAppointments(fromIso: string, toIso: string): Promise<Appointment[]> {
-  const { data, error } = await (await db()).from('appointments').select('*').gte('start_at', fromIso).lt('start_at', toIso).order('start_at', { ascending: true }).limit(2000);
-  if (error) throw new Error(error.message);
-  return (data || []).map(fromRow);
+  const rows: any[] = [];
+  for (;;) {
+    const { data, error } = await (await db()).from('appointments').select('*').gte('start_at', fromIso).lt('start_at', toIso).order('start_at', { ascending: true }).order('id', { ascending: true }).range(rows.length, rows.length + PAGE - 1);
+    if (error) throw new Error(error.message);
+    rows.push(...(data || []));
+    if ((data || []).length < PAGE) break;
+  }
+  return rows.map(fromRow);
 }
 
 export async function getAppointment(id: string): Promise<Appointment | null> {
@@ -90,7 +101,6 @@ export async function appointmentsForPhone(phone: string, includePast = false): 
 // Appointments that block time (not cancelled) between two instants.
 async function busyBetween(fromIso: string, toIso: string, exceptId?: string) {
   const rows: any[] = [];
-  const PAGE = 1000; // the database answers at most this many at once
   for (;;) {
     const { data, error } = await (await db())
       .from('appointments')
@@ -108,10 +118,10 @@ async function busyBetween(fromIso: string, toIso: string, exceptId?: string) {
 }
 
 // Free slots on a local date ("2026-11-04").
-export async function availability(a: AgendaSettings, serviceId: string, date: string, staffId?: string, exceptId?: string): Promise<Slot[]> {
+export async function availability(a: AgendaSettings, serviceId: string, date: string, staffId?: string, exceptId?: string, panel = false): Promise<Slot[]> {
   const from = zonedToUtc(date, '00:00', a.timezone).toISOString();
   const to = zonedToUtc(addDays(date, 1), '00:00', a.timezone).toISOString();
-  return freeSlots(a, serviceId, date, await busyBetween(from, to, exceptId), { staffId });
+  return freeSlots(a, serviceId, date, await busyBetween(from, to, exceptId), { staffId, panel });
 }
 
 // Every day that still has free times, from today to the last day that can be booked (one read for all).
@@ -137,6 +147,9 @@ export async function nextAvailability(a: AgendaSettings, serviceId: string, opt
   return (await Promise.all(open.map(async ({ date }) => ({ date, slots: await availability(a, serviceId, date, opts.staffId) })))).filter((d) => d.slots.length);
 }
 
+// The slot plus the free time the store wants around each appointment.
+const withGap = (a: AgendaSettings, s: Slot): [string, string] => [new Date(new Date(s.start).getTime() - a.bufferMin * 60000).toISOString(), new Date(new Date(s.end).getTime() + a.bufferMin * 60000).toISOString()];
+
 export interface BookInput {
   serviceId: string;
   staffId?: string; // empty = any professional free at that time
@@ -160,7 +173,7 @@ export async function bookAppointment(input: BookInput, a?: AgendaSettings): Pro
   if (name.length < 2) throw new AgendaError('Falta el nombre del cliente.');
   const phone = normalizePhone(input.phone, input.country);
   if (phone.length < 8) throw new AgendaError('Falta un celular válido del cliente.');
-  const slots = await availability(agenda, service.id, input.date, input.staffId || undefined);
+  const slots = await availability(agenda, service.id, input.date, input.staffId || undefined, undefined, input.source === 'panel');
   const slot = slots.find((s) => s.time === input.time);
   if (!slot) {
     const near = slots.slice(0, 6).map((s) => s.time);
@@ -183,7 +196,7 @@ export async function bookAppointment(input: BookInput, a?: AgendaSettings): Pro
   const { error } = await (await db()).from('appointments').insert(row);
   if (error) throw new Error(error.message);
   // Two people booking the same minute: keep the first one.
-  const clash = (await busyBetween(slot.start, slot.end, row.id)).filter((b) => b.staffId === slot.staffId);
+  const clash = (await busyBetween(...withGap(agenda, slot), row.id)).filter((b) => b.staffId === slot.staffId);
   if (clash.length) {
     await (await db()).from('appointments').delete().eq('id', row.id);
     throw new AgendaError('Ese horario se acaba de ocupar. Elige otro, por favor.');
@@ -217,31 +230,39 @@ export async function setAppointmentStatus(id: string, status: AppointmentStatus
   return appt;
 }
 
+// The customer has just chosen or been told this time: a reminder minutes later would be noise.
+export function remindersCovered(start: string): NonNullable<Appointment['reminders']> {
+  const left = new Date(start).getTime() - Date.now();
+  const now = new Date().toISOString();
+  return { ...(left <= 24 * 3600000 ? { r24: now } : {}), ...(left <= 2 * 3600000 ? { r2: now } : {}) };
+}
+
 // Moves an appointment to another free slot (same service).
-export async function rescheduleAppointment(id: string, date: string, time: string, staffId?: string): Promise<Appointment> {
+export async function rescheduleAppointment(id: string, date: string, time: string, staffId?: string, panel = false): Promise<Appointment> {
   const cur = await getAppointment(id);
   if (!cur || !ACTIVE.includes(cur.status)) throw new AgendaError('Esa cita no existe o ya no está activa.');
   const agenda = await getAgenda();
-  const slots = await availability(agenda, cur.serviceId, date, staffId || undefined, cur.id);
+  const slots = await availability(agenda, cur.serviceId, date, staffId || undefined, cur.id, panel);
   const slot = slots.find((s) => s.time === time);
   if (!slot) {
     const near = slots.slice(0, 6).map((s) => s.time);
     throw new AgendaError(near.length ? `Ese horario no está libre. Horarios libres ese día: ${near.join(', ')}.` : 'Ese día no hay horarios libres para ese servicio.');
   }
   const { data: row } = await (await db()).from('appointments').select('data').eq('id', id).maybeSingle();
-  const data = { ...((row?.data as object) || {}), reminders: {} }; // new time: reminders go out again
+  const reminders = panel ? {} : remindersCovered(slot.start); // new time: reminders go out again
+  const data = { ...((row?.data as object) || {}), reminders };
   const { error } = await (await db())
     .from('appointments')
     .update({ start_at: slot.start, end_at: slot.end, staff_id: slot.staffId, status: 'pending', data, updated_at: new Date().toISOString() })
     .eq('id', id);
   if (error) throw new Error(error.message);
   // Someone booked that time in the same instant: put it back where it was.
-  const clash = (await busyBetween(slot.start, slot.end, id)).some((b) => b.staffId === slot.staffId);
+  const clash = (await busyBetween(...withGap(agenda, slot), id)).some((b) => b.staffId === slot.staffId);
   if (clash) {
     await (await db()).from('appointments').update({ start_at: cur.start, end_at: cur.end, staff_id: cur.staffId, status: cur.status, data: row?.data || {} }).eq('id', id);
     throw new AgendaError('Ese horario se acaba de ocupar. Elige otro, por favor.');
   }
-  return { ...cur, start: slot.start, end: slot.end, staffId: slot.staffId, status: 'pending', reminders: {} };
+  return { ...cur, start: slot.start, end: slot.end, staffId: slot.staffId, status: 'pending', reminders };
 }
 
 export async function patchAppointmentData(id: string, patch: Record<string, unknown>) {

@@ -31,6 +31,16 @@ export interface AgendaStaff {
   active: boolean;
 }
 
+// Time nobody can book: lunch, an errand, a meeting.
+export interface AgendaBlock {
+  id: string;
+  staffId: string; // '' = everybody
+  date: string;
+  start: string; // local "HH:MM"
+  end: string;
+  reason: string;
+}
+
 export interface AgendaSettings {
   businessType: BusinessType;
   timezone: string;
@@ -57,6 +67,9 @@ export interface AgendaSettings {
   bookingInstagram: string; // without @
   selfManage: boolean; // the customer can move or cancel with the appointment's private link
   cancelNoticeMin: number; // …until this long before it starts
+  bufferMin: number; // free time between two appointments of the same professional
+  closedDays: string[]; // "2026-12-25": the whole business is closed
+  blocks: AgendaBlock[]; // written only by /api/agenda/blocks
   comeBackEnabled: boolean; // "vuelve pronto" messages (marketing template)
   comeBackTemplate: string;
 }
@@ -121,6 +134,9 @@ export const DEFAULT_AGENDA: AgendaSettings = {
   bookingInstagram: '',
   selfManage: true,
   cancelNoticeMin: 180,
+  bufferMin: 0,
+  closedDays: [],
+  blocks: [],
   comeBackEnabled: false,
   comeBackTemplate: 'volver_cita',
 };
@@ -151,6 +167,14 @@ function cleanRanges(v: unknown): TimeRange[] {
 }
 
 // Validates what the panel sends. Returns an error message for the person, or the clean settings.
+export function cleanBlock(b: any): AgendaBlock | null {
+  const time = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const start = String(b?.start || '');
+  const end = String(b?.end || '');
+  if (!DATE.test(String(b?.date || '')) || !time.test(start) || !time.test(end) || end <= start) return null;
+  return { id: id(b?.id, 'blk'), staffId: str(b?.staffId, 60), date: String(b.date), start, end, reason: str(b?.reason, 80) };
+}
+
 export function cleanAgenda(input: any): AgendaSettings | string {
   const services: AgendaService[] = (Array.isArray(input?.services) ? input.services : []).slice(0, 60).map((s: any) => ({
     id: id(s?.id, 'srv'),
@@ -215,6 +239,9 @@ export function cleanAgenda(input: any): AgendaSettings | string {
     bookingInstagram: instagramUser(input?.bookingInstagram),
     selfManage: input?.selfManage !== false,
     cancelNoticeMin: int(input?.cancelNoticeMin, 0, 7 * 1440, DEFAULT_AGENDA.cancelNoticeMin),
+    bufferMin: int(input?.bufferMin, 0, 120, 0),
+    closedDays: Array.from(new Set<string>((Array.isArray(input?.closedDays) ? input.closedDays : []).map(String).filter((x: string) => DATE.test(x)))).sort().slice(-200),
+    blocks: (Array.isArray(input?.blocks) ? input.blocks : []).map(cleanBlock).filter((b: AgendaBlock | null): b is AgendaBlock => Boolean(b && (!b.staffId || staff.some((p) => p.id === b.staffId)))).slice(-1000),
     bookingShowPrices: input?.bookingShowPrices !== false,
     comeBackEnabled: Boolean(input?.comeBackEnabled),
     comeBackTemplate: str(input?.comeBackTemplate, 120).replace(/[^a-z0-9_]/g, '') || DEFAULT_AGENDA.comeBackTemplate,
@@ -348,7 +375,7 @@ export function bookingInfo(a: AgendaSettings, storeName: string, whatsapp: stri
       timezone: a.timezone,
       maxDaysAhead: a.maxDaysAhead,
       hours,
-      closedDates: staff.length ? staff[0].daysOff.filter((d) => d >= today && staff.every((p) => p.daysOff.includes(d))) : [],
+      closedDates: Array.from(new Set([...a.closedDays.filter((d) => d >= today), ...(staff[0]?.daysOff || []).filter((d) => d >= today && staff.every((p) => p.daysOff.includes(d)))])),
       selfManage: a.selfManage,
       cancelNoticeMin: a.cancelNoticeMin,
     },
@@ -376,20 +403,22 @@ export function freeSlots(
   serviceId: string,
   date: string,
   busy: { staffId: string; start: string; end: string }[],
-  opts: { staffId?: string; now?: Date } = {},
+  opts: { staffId?: string; now?: Date; panel?: boolean } = {}, // panel: the team books without minimum notice, up to a year ahead
 ): Slot[] {
   const service = a.services.find((s) => s.id === serviceId && s.active);
   if (!service) return [];
   const now = opts.now || new Date();
-  const earliest = now.getTime() + a.minNoticeMin * 60000;
+  const earliest = now.getTime() + (opts.panel ? 0 : a.minNoticeMin * 60000);
   const today = localParts(now, a.timezone).date;
-  if (date < today || date > addDays(today, a.maxDaysAhead)) return [];
+  if (date < today || date > addDays(today, opts.panel ? 365 : a.maxDaysAhead) || a.closedDays.includes(date)) return [];
+  const gap = a.bufferMin * 60000;
   const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
   const people = staffForService(a, serviceId).filter((p) => !opts.staffId || p.id === opts.staffId);
   const byTime = new Map<string, Slot>();
   for (const p of people) {
     if (p.daysOff.includes(date)) continue;
     const mine = busy.filter((b) => b.staffId === p.id).map((b) => [new Date(b.start).getTime(), new Date(b.end).getTime()]);
+    const blocked = a.blocks.filter((b) => b.date === date && (!b.staffId || b.staffId === p.id)).map((b) => [toMin(b.start), toMin(b.end)]);
     for (const r of p.schedule[String(weekday)] || []) {
       for (let m = toMin(r.start); m + service.durationMin <= toMin(r.end); m += a.slotStepMin) {
         const time = fromMin(m);
@@ -397,10 +426,47 @@ export function freeSlots(
         const s = zonedToUtc(date, time, a.timezone).getTime();
         const e = s + service.durationMin * 60000;
         if (s < earliest) continue;
-        if (mine.some(([bs, be]) => s < be && e > bs)) continue;
+        if (blocked.some(([bs, be]) => m < be && m + service.durationMin > bs)) continue;
+        if (mine.some(([bs, be]) => s < be + gap && e + gap > bs)) continue;
         byTime.set(time, { start: new Date(s).toISOString(), end: new Date(e).toISOString(), staffId: p.id, time });
       }
     }
   }
   return Array.from(byTime.values()).sort((x, y) => x.start.localeCompare(y.start));
+}
+
+// ---------- Colombian public holidays ----------
+
+// Those of one year, by law: fixed ones, those that move to the next Monday, and those that depend on Easter.
+export function colombiaHolidays(year: number): { date: string; name: string }[] {
+  const at = (m: number, d: number) => `${year}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  const monday = (date: string) => addDays(date, (8 - new Date(`${date}T12:00:00Z`).getUTCDay()) % 7);
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const n = h + l - 7 * m + 114;
+  const easter = at(Math.floor(n / 31), (n % 31) + 1);
+  return [
+    { date: at(1, 1), name: 'Año Nuevo' },
+    { date: monday(at(1, 6)), name: 'Reyes Magos' },
+    { date: monday(at(3, 19)), name: 'San José' },
+    { date: addDays(easter, -3), name: 'Jueves Santo' },
+    { date: addDays(easter, -2), name: 'Viernes Santo' },
+    { date: at(5, 1), name: 'Día del Trabajo' },
+    { date: addDays(easter, 43), name: 'Ascensión' },
+    { date: addDays(easter, 64), name: 'Corpus Christi' },
+    { date: addDays(easter, 71), name: 'Sagrado Corazón' },
+    { date: monday(at(6, 29)), name: 'San Pedro y San Pablo' },
+    { date: at(7, 20), name: 'Independencia' },
+    { date: at(8, 7), name: 'Batalla de Boyacá' },
+    { date: monday(at(8, 15)), name: 'Asunción' },
+    { date: monday(at(10, 12)), name: 'Día de la Raza' },
+    { date: monday(at(11, 1)), name: 'Todos los Santos' },
+    { date: monday(at(11, 11)), name: 'Independencia de Cartagena' },
+    { date: at(12, 8), name: 'Inmaculada Concepción' },
+    { date: at(12, 25), name: 'Navidad' },
+  ].sort((x, y) => x.date.localeCompare(y.date));
 }
