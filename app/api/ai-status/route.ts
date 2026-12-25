@@ -1,5 +1,5 @@
 import { platformClaudeKey } from '@/lib/server/integrations';
-import { UNLIMITED_AI, aiRepliesLeft, isPlatformAdmin, usage } from '@/lib/server/billing';
+import { UNLIMITED_AI, aiAllowance, isPlatformAdmin, usage } from '@/lib/server/billing';
 import { getAiHealth, platformSpend } from '@/lib/server/ai-health';
 import { getUser } from '@/lib/server/accounts';
 import { currentOrgId, integrationsOrg, sessionUserId } from '@/lib/server/tenant';
@@ -16,13 +16,13 @@ export async function GET() {
     const uid = sessionUserId();
     const [key, user, platform] = await Promise.all([platformClaudeKey(), uid ? getUser(uid) : null, getAiHealth(main)]);
     const admin = isPlatformAdmin(user?.email);
-    let plan: { used: number; left: number } | null = null;
+    let plan: { used: number; left: number; saver: { used: number; left: number } } | null = null;
     let usedUp = false;
     if (key && org !== main) {
-      const left = await aiRepliesLeft(org).catch(() => null);
-      if (left !== null && left < UNLIMITED_AI / 2) {
-        plan = { used: Math.round((await usage(org).catch(() => null))?.aiReplies || 0), left: Math.floor(left) };
-        usedUp = left <= 0;
+      const a = await aiAllowance(org).catch(() => null);
+      if (a && a.left < UNLIMITED_AI / 2) {
+        plan = { used: Math.round((await usage(org).catch(() => null))?.aiReplies || 0), left: a.left > 0 ? Math.max(1, Math.floor(a.left)) : 0, saver: { used: a.saverUsed, left: a.saverLeft } };
+        usedUp = a.left <= 0 && a.saverLeft <= 0;
       }
     }
     const down = platform.problem === 'no_credit' || platform.problem === 'bad_key';

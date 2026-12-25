@@ -4,9 +4,6 @@ import Anthropic from '@anthropic-ai/sdk';
 import { db } from '@/lib/server/db';
 import { anthropic, chatHistory, tagTool } from '@/lib/server/bot';
 import { addConversationTags, getConversationTags, getTags } from '@/lib/server/crm-store';
-import { addAiReply } from '@/lib/server/billing';
-import { requestOrgSync } from '@/lib/server/tenant';
-import { MODEL_WEIGHT } from '@/lib/plans';
 import { isOrderTag, type CrmTag } from '@/lib/crm';
 
 const MODEL = 'claude-haiku-5-5';
@@ -63,14 +60,13 @@ export async function tagPastChats(opts: { days: number; deadline: number }): Pr
   const queue = await pending(opts.days, tags, reviewed);
   const round = queue.slice(0, PER_ROUND);
   const byName = new Map(tags.filter((t) => !isOrderTag(t)).map((t) => [t.name, t]));
-  const org = requestOrgSync();
   let checked = 0;
   let tagged = 0;
   let failure = '';
   // The AI reads a few chats at a time; their tags are saved together once the batch is back.
   const work = async (c: { id: string; last_message_at: string }) => {
     const names = await pickTags(ai.client, tool, c.id);
-    if (ai.source === 'plan' && org) await addAiReply(org, MODEL_WEIGHT.economy).catch(() => {});
+    await ai.count('economy');
     return { c, add: Array.from(new Set(names)).map((n) => byName.get(n)?.id).filter((id): id is string => Boolean(id)) };
   };
   for (let i = 0; i < round.length && Date.now() < opts.deadline && !failure; i += PARALLEL) {

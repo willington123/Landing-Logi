@@ -26,7 +26,7 @@ interface Billing {
   prices: { id: string; monthly: number; aiReplies: number }[];
   prepay: { months: number; discount: number; label: string }[];
   aiPack: { replies: number; price: number };
-  ai: { credits: number; left: number };
+  ai: { credits: number; left: number; saver: { used: number; left: number } };
   usage: { landings: number; ordersThisMonth: number; members: number; aiReplies: number };
   payments: { id: string; plan: string; amount_cents: number; status: string; method: string | null; kind: string; created_at: string; error: string | null }[];
   wompi: { configured: boolean; publicKey: string | null; sandbox: boolean; apiUrl: string | null };
@@ -304,6 +304,7 @@ export default function PlanPage() {
             <p className="text-[13px] text-slate-700">
               Te quedan <b>{Math.floor(b.ai.left).toLocaleString('es-CO')}</b> respuestas de IA
               {b.ai.credits > 0 ? ` (incluye ${Math.floor(b.ai.credits).toLocaleString('es-CO')} compradas, que no vencen)` : ''}. Con Máxima calidad cada respuesta cuenta doble; con Económico, un cuarto.
+              {b.ai.saver.left > 0 && (b.ai.left > 0 ? ' Si se acaban, tu asistente no se apaga: sigue en modo económico.' : ` Tu asistente sigue en modo económico: ${b.ai.saver.used.toLocaleString('es-CO')} de ${(b.ai.saver.used + b.ai.saver.left).toLocaleString('es-CO')} respuestas este mes.`)}
             </p>
             {b.canManage && (s.effective === 'active' || s.effective === 'past_due') && b.wompi.configured && (
               <button

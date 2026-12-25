@@ -11,7 +11,7 @@ interface Data {
   key: { source: 'env' | 'store'; masked: string } | null;
   health: { problem: 'no_credit' | 'bad_key' | null; at?: string };
   spend: { month: number; balance: number | null; balanceAt: string | null; left: number | null };
-  stores: { id: string; name: string; usd: number; replies: number | null; hadKey: boolean }[];
+  stores: { id: string; name: string; usd: number; replies: number | null; saver: number; hadKey: boolean }[];
 }
 
 const field = 'h-10 text-[13px] bg-white border border-slate-200 rounded-lg px-3 outline-none focus:border-brand-navy/40 focus:ring-2 focus:ring-brand-navy/10';
@@ -68,7 +68,7 @@ export default function AiPanel({ onDenied }: { onDenied: () => void }) {
               {!d.key ? 'Falta la clave' : d.health.problem === 'bad_key' ? 'No funciona' : 'Conectada'}
             </span>
           </div>
-          <p className="text-[13px] text-slate-600">Todas las tiendas usan esta clave, cada una hasta las respuestas de IA de su plan. Ninguna puede verla ni poner otra.</p>
+          <p className="text-[13px] text-slate-600">Todas las tiendas usan esta clave, cada una hasta las respuestas de IA de su plan. Después, las que pagan siguen en modo económico. Ninguna puede verla ni poner otra.</p>
           {d.key && (
             <p className="text-[12.5px] text-slate-500">
               En uso: <span className="font-mono">{d.key.masked}</span> · {d.key.source === 'env' ? 'puesta en Vercel' : 'guardada aquí, cifrada'}
@@ -159,7 +159,7 @@ export default function AiPanel({ onDenied }: { onDenied: () => void }) {
                       {x.name}
                       {x.hadKey && <span className="block text-[12px] text-amber-700">Tenía clave propia, ya no se usa</span>}
                     </td>
-                    <td className="px-4 py-3 text-right tabular-nums">{x.replies === null ? '—' : x.replies.toLocaleString('es-CO')}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">{x.replies === null ? '—' : x.replies.toLocaleString('es-CO')}{x.saver > 0 && <span className="block text-[11px] text-slate-500">+{x.saver.toLocaleString('es-CO')} en económico</span>}</td>
                     <td className="px-4 py-3 text-right tabular-nums">{usd(x.usd)}</td>
                   </tr>
                 ))}

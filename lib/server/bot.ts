@@ -8,7 +8,7 @@ import { createOrder, db, getSettings, settingRow as readSetting } from '@/lib/s
 import { linkConversationOrder, listMessages, samePhone, type WaMessage } from '@/lib/server/wa-store';
 import { publicBaseUrl } from '@/lib/server/vapi';
 import { anthropicKey, platformClaudeKey } from '@/lib/server/integrations';
-import { addAiReply } from '@/lib/server/billing';
+import { addAiReply, addSaverReply } from '@/lib/server/billing';
 import { requestOrgSync } from '@/lib/server/tenant';
 import { STREET_TYPES, localPhoneDigits, validateName, validatePhone } from '@/lib/order-form';
 import { MODEL_WEIGHT } from '@/lib/plans';
@@ -23,9 +23,14 @@ import { isOrderTag, waitsForReply, type CrmTag } from '@/lib/crm';
 
 // The store picks the model in Automatizaciones (Sonnet by default).
 const MODEL_IDS: Record<BotModel, string> = { quality: 'claude-opus-5-5', balanced: 'claude-sonnet-5-5', economy: 'claude-haiku-5-5' };
+export interface Ai {
+  client: Anthropic;
+  model: (chosen: BotModel) => BotModel; // the one to use: the cheapest once the plan's replies run out
+  count: (chosen: BotModel) => Promise<void>; // one reply sent, on the store's plan
+}
 // Model plus the refusal fallback (Haiku has no server-side fallback, so it goes without it).
-export function modelParams(settings: BotSettings) {
-  const model = MODEL_IDS[settings.model] || MODEL_IDS.balanced;
+export function modelParams(chosen: BotModel) {
+  const model = MODEL_IDS[chosen] || MODEL_IDS.balanced;
   return model === MODEL_IDS.economy ? { model } : { model, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const };
 }
 const HISTORY = 30; // messages of the chat sent to the model
@@ -35,7 +40,7 @@ export const botConfigured = async () => Boolean(await anthropicKey());
 
 // One client per API key.
 const clients = new Map<string, Anthropic>();
-export async function anthropic(): Promise<{ client: Anthropic; source: 'env' | 'store' | 'plan' }> {
+export async function anthropic(): Promise<Ai> {
   const k = await anthropicKey();
   if (!k) {
     // With the platform's key, no key here means the plan's AI replies for the month are used up.
@@ -48,7 +53,21 @@ export async function anthropic(): Promise<{ client: Anthropic; source: 'env' | 
     c = new Anthropic({ apiKey: k.key, maxRetries: 2, timeout: 45_000, fetch: (await import('@/lib/server/ai-health')).watchedFetch() });
     clients.set(k.key, c);
   }
-  return { client: c, source: k.source };
+  const saver = Boolean(k.saver);
+  return {
+    client: c,
+    model: (chosen) => (saver ? 'economy' : chosen),
+    count: async (chosen) => {
+      const org = requestOrgSync();
+      if (k.source !== 'plan' || !org) return;
+      try {
+        if (!saver) await addAiReply(org, MODEL_WEIGHT[chosen] ?? 1);
+        else if ((await addSaverReply(org)) === 1) await (await import('@/lib/server/ai-health')).tellSaverStarted(org);
+      } catch (e) {
+        console.error('Cuenta de respuestas de IA', e);
+      }
+    },
+  };
 }
 
 // ---------- settings and per-chat state (Supabase "settings" table) ----------
@@ -774,14 +793,9 @@ export async function runBot(opts: {
   }
 
   const ai = await anthropic();
-  // Replies paid by the platform count against the plan's monthly allowance.
-  const countReply = async () => {
-    const org = requestOrgSync();
-    if (ai.source === 'plan' && org) await addAiReply(org, MODEL_WEIGHT[opts.settings.model] ?? 1).catch(() => {});
-  };
   for (let step = 0; step < MAX_STEPS; step++) {
     const response = await ai.client.beta.messages.create({
-      ...modelParams(opts.settings), // if the model declines, Anthropic retries on its recommended fallback model
+      ...modelParams(ai.model(opts.settings.model)), // if the model declines, Anthropic retries on its recommended fallback model
       max_tokens: 8000,
       output_config: { effort: 'low' }, // short chat replies
       system,
@@ -812,7 +826,7 @@ export async function runBot(opts: {
 
     if (response.stop_reason !== 'tool_use' || !toolUses.length) {
       run.reply = text || null;
-      if (run.reply) await countReply();
+      if (run.reply) await ai.count(opts.settings.model);
       return run;
     }
 
@@ -885,7 +899,7 @@ export async function writeFollowUp(opts: {
   const adText = opts.ad ? [opts.ad.headline, opts.ad.body].filter(Boolean).join(' — ').replace(/\s+/g, ' ').slice(0, 300) : '';
   const ai = await anthropic();
   const response = await ai.client.beta.messages.create({
-    ...modelParams(opts.settings),
+    ...modelParams(ai.model(opts.settings.model)),
     max_tokens: 2000,
     output_config: { effort: 'low' },
     system: [
@@ -900,8 +914,7 @@ Responde exactamente SKIP (sin nada más) si: el cliente dijo que no le interesa
     ],
     messages: [{ role: 'user', content: `Conversación hasta ahora:\n${lines}\n\nEscribe el mensaje de seguimiento (o SKIP).` }],
   });
-  const org = requestOrgSync();
-  if (ai.source === 'plan' && org) await addAiReply(org, MODEL_WEIGHT[opts.settings.model] ?? 1).catch(() => {});
+  await ai.count(opts.settings.model);
   if (response.stop_reason === 'refusal') return null;
   const text = response.content
     .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')

@@ -1,5 +1,5 @@
 import { rawDb } from '@/lib/server/supabase';
-import { aiCredits, aiRepliesLeft, firstStoreOf, getPlans, getSubscription, usage, wompiConfigured } from '@/lib/server/billing';
+import { aiAllowance, aiCredits, firstStoreOf, getPlans, getSubscription, usage, wompiConfigured } from '@/lib/server/billing';
 import { AI_PACK, PREPAY, extraStoreAi } from '@/lib/plans';
 import { currentOrgId, currentRole } from '@/lib/server/tenant';
 import { failFrom, ok } from '@/lib/server/http';
@@ -11,13 +11,13 @@ export async function GET() {
   try {
     const orgId = await currentOrgId();
     const role = await currentRole();
-    const [sub, plans, use, first, credits, aiLeft, { data: payments }] = await Promise.all([
+    const [sub, plans, use, first, credits, allowance, { data: payments }] = await Promise.all([
       getSubscription(orgId),
       getPlans(),
       usage(orgId),
       firstStoreOf(orgId),
       aiCredits(orgId),
-      aiRepliesLeft(orgId),
+      aiAllowance(orgId),
       rawDb().from('payments').select('id, plan, amount_cents, currency, reference, status, method, kind, created_at, applied_at, error').eq('org_id', orgId).order('created_at', { ascending: false }).limit(24),
     ]);
     const pub = (process.env.WOMPI_PUBLIC_KEY || '').trim();
@@ -43,7 +43,7 @@ export async function GET() {
       prices: plans.map((p) => ({ id: p.id, monthly: first !== orgId ? p.extraStorePrice : p.price, aiReplies: first !== orgId ? extraStoreAi(p) : p.aiReplies })),
       prepay: PREPAY,
       aiPack: AI_PACK,
-      ai: { credits, left: aiLeft },
+      ai: { credits, left: allowance.left, saver: { used: allowance.saverUsed, left: allowance.saverLeft } },
       usage: use,
       payments: payments || [],
       wompi: { configured: wompiConfigured(), publicKey: pub || null, sandbox: !pub.startsWith('pub_prod_'), apiUrl: (process.env.WOMPI_API_URL || '').trim() || null },

@@ -72,7 +72,7 @@ Respondes solo con el JSON pedido, en español neutro latinoamericano, siguiendo
 // Writes the landing. Throws ClaudeLandingError when Claude isn't available or fails (caller falls back).
 export async function writeLandingWithClaude(p: { orgId: string | null; prompt: string; images: string[]; schema: unknown }): Promise<{ copy: any; model: string }> {
   const key = await anthropicKey(p.orgId);
-  if (!key) throw new ClaudeLandingError('Claude no está conectado en esta tienda.');
+  if (!key || key.saver) throw new ClaudeLandingError(key ? 'Se acabaron las respuestas de IA del plan.' : 'Claude no está conectado en esta tienda.');
   const images = p.images.map(imageBlock).filter((b): b is Anthropic.Beta.BetaImageBlockParam => Boolean(b));
   if (!images.length) throw new ClaudeLandingError('La foto no está en un formato que Claude pueda leer (JPG, PNG, WEBP o GIF).');
 

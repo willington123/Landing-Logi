@@ -4,7 +4,7 @@ import { rawDb } from '@/lib/server/supabase';
 import { MAIN_ORG } from '@/lib/server/constants';
 import { emailConfigured } from '@/lib/server/email';
 import { notifyPaymentApproved, notifyPlanEnding, notifyPlanExpired, notifyRenewalFailed, notifyTrialEnding } from '@/lib/server/notify';
-import { AI_PACK, DEFAULT_PLANS, GRACE_DAYS, PREPAY, TRIAL_AI_REPLIES, TRIAL_DAYS, TRIAL_PLAN, extraStoreAi, prepayTotal, type Plan, type PlanId, type SubStatus } from '@/lib/plans';
+import { AI_PACK, DEFAULT_PLANS, GRACE_DAYS, PREPAY, SAVER_REPLIES, TRIAL_AI_REPLIES, TRIAL_DAYS, TRIAL_PLAN, extraStoreAi, prepayTotal, type Plan, type PlanId, type SubStatus } from '@/lib/plans';
 
 const env = (k: string) => (process.env[k] || '').trim();
 const DAY = 86400000;
@@ -205,18 +205,29 @@ export async function addAiCredits(orgId: string, replies: number) {
   await setAiCredits(orgId, (await aiCredits(orgId)) + replies);
 }
 
-async function aiUsed(orgId: string): Promise<number> {
+// This month's replies: the plan's (weighed by model) and the ones in "modo económico" (one by one).
+async function aiMonth(orgId: string): Promise<{ aiReplies: number; saver: number }> {
   const { data } = await rawDb().from('settings').select('data').eq('org_id', orgId).eq('id', 'usage').maybeSingle();
-  const u = data?.data as { month?: string; aiReplies?: number } | undefined;
-  return u?.month === monthKey() ? u.aiReplies || 0 : 0;
+  const u = data?.data as { month?: string; aiReplies?: number; saver?: number } | undefined;
+  return u?.month === monthKey() ? { aiReplies: u.aiReplies || 0, saver: u.saver || 0 } : { aiReplies: 0, saver: 0 };
+}
+const saveAiMonth = (orgId: string, u: { aiReplies: number; saver: number }) => rawDb().from('settings').upsert({ org_id: orgId, id: 'usage', data: { month: monthKey(), ...u } });
+const aiUsed = async (orgId: string) => (await aiMonth(orgId)).aiReplies;
+
+// A reply in "modo económico". Returns how many go this month (1 = it just started).
+export async function addSaverReply(orgId: string): Promise<number> {
+  const u = await aiMonth(orgId);
+  await saveAiMonth(orgId, { ...u, saver: u.saver + 1 });
+  return u.saver + 1;
 }
 
 // count > 1 for heavier jobs (a whole landing page counts as several replies).
 // count can be fractional: replies weigh by model (see MODEL_WEIGHT).
 export async function addAiReply(orgId: string, count = 1) {
-  const used = await aiUsed(orgId);
+  const month = await aiMonth(orgId);
+  const used = month.aiReplies;
   const next = Math.round((used + count) * 100) / 100;
-  await rawDb().from('settings').upsert({ org_id: orgId, id: 'usage', data: { month: monthKey(), aiReplies: next } });
+  await saveAiMonth(orgId, { ...month, aiReplies: next });
   // Past the free ones: take it from the bought replies.
   const inc = await includedAi(orgId).catch(() => Infinity);
   const over = Math.max(0, next - inc) - Math.max(0, used - inc);
@@ -227,13 +238,20 @@ export async function addAiReply(orgId: string, count = 1) {
 }
 
 // Replies the store may still send this month with the platform's Claude key.
-export async function aiRepliesLeft(orgId: string): Promise<number> {
+export const aiRepliesLeft = async (orgId: string) => (await aiAllowance(orgId)).left;
+
+// left = the plan's and the bought ones. saverLeft = the ones in "modo económico" for when those run out.
+export async function aiAllowance(orgId: string): Promise<{ left: number; saverLeft: number; saverUsed: number }> {
   const s = await getSubscription(orgId).catch(() => null);
-  if (!s || s.panelLocked) return 0;
+  if (!s || s.panelLocked) return { left: 0, saverLeft: 0, saverUsed: 0 };
   // Stores without charge (the platform owner's own businesses) use the platform's Claude key without a monthly cap.
-  if (s.effective === 'exempt') return UNLIMITED_AI;
-  const [included, used, credits] = await Promise.all([includedAi(orgId, s), aiUsed(orgId), aiCredits(orgId)]);
-  return Math.max(0, included - used) + credits;
+  if (s.effective === 'exempt') return { left: UNLIMITED_AI, saverLeft: 0, saverUsed: 0 };
+  const [included, used, credits] = await Promise.all([includedAi(orgId, s), aiMonth(orgId), aiCredits(orgId)]);
+  return {
+    left: Math.max(0, included - used.aiReplies) + credits,
+    saverLeft: s.effective === 'trialing' ? 0 : Math.max(0, SAVER_REPLIES - used.saver),
+    saverUsed: used.saver,
+  };
 }
 
 export const UNLIMITED_AI = 1_000_000_000;
