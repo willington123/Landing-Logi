@@ -195,21 +195,23 @@ export async function tiktokConfig(orgId?: string | null): Promise<{ token: stri
   return null;
 }
 
-// The store's own key; otherwise (other stores) the platform's key while the plan's included replies last.
+// Claude has ONE key for every store: the platform's. The platform admin saves it in Admin plataforma → IA (kept with
+// the main store's connections, encrypted); without it, ANTHROPIC_API_KEY from Vercel. Keys other stores saved before
+// this are no longer read.
+export async function platformClaudeKey(): Promise<{ key: string; source: 'env' | 'store' } | null> {
+  const key = decrypt((await stored(integrationsOrg())).anthropic?.apiKey || null);
+  if (key) return { key, source: 'store' };
+  return env('ANTHROPIC_API_KEY') ? { key: env('ANTHROPIC_API_KEY'), source: 'env' } : null;
+}
+
+// The key a store may use now: the main store always; the others while their plan's replies last ('plan').
 export async function anthropicKey(orgId?: string | null): Promise<{ key: string; source: 'env' | 'store' | 'plan'; left?: number } | null> {
   const org = orgOrNull(orgId);
   if (!org) return null;
-  const s = (await stored(org)).anthropic;
-  if (s) {
-    const key = decrypt(s.apiKey);
-    return key ? { key, source: 'store' } : null;
-  }
-  if (usesEnv(org) && env('ANTHROPIC_API_KEY')) return { key: env('ANTHROPIC_API_KEY'), source: 'env' };
-  if (env('ANTHROPIC_API_KEY')) {
-    const left = await aiRepliesLeft(org).catch(() => 0);
-    if (left > 0) return { key: env('ANTHROPIC_API_KEY'), source: 'plan', left };
-  }
-  return null;
+  const k = await platformClaudeKey();
+  if (!k || usesEnv(org)) return k;
+  const left = await aiRepliesLeft(org).catch(() => 0);
+  return left > 0 ? { key: k.key, source: 'plan', left } : null;
 }
 
 // ---------- saving (current store) ----------

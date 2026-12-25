@@ -206,8 +206,8 @@ export default function WhatsAppBot() {
         <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-[13px] text-amber-900 flex gap-2">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>
-            Para usarlo falta la clave de Claude: crea una en <strong>console.anthropic.com → API Keys</strong>, agrégala en Vercel como <code className="text-xs">ANTHROPIC_API_KEY</code> y
-            haz Redeploy. Mientras tanto puedes dejar lista la configuración.
+            Se acabaron las respuestas de IA de tu plan este mes, o la IA no está disponible. Puedes comprar más en <a href="/plan" className="font-semibold underline">Mi plan</a>. Mientras tanto puedes dejar lista la
+            configuración.
           </span>
         </div>
       )}
@@ -459,7 +459,7 @@ export default function WhatsAppBot() {
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && sendSim()}
                 disabled={!configured}
-                placeholder={configured ? 'Escribe como cliente…' : 'Agrega ANTHROPIC_API_KEY para probar'}
+                placeholder={configured ? 'Escribe como cliente…' : 'Sin respuestas de IA para probar'}
                 className="flex-1 h-9 text-[13px] bg-slate-50 border border-slate-200 rounded-xl px-3 outline-none focus:bg-white"
               />
               <button onClick={sendSim} disabled={!draft.trim() || thinking || !configured} className="h-9 w-9 rounded-xl bg-slate-900 text-white flex items-center justify-center disabled:opacity-40" aria-label="Enviar">

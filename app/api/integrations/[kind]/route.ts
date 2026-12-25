@@ -3,13 +3,13 @@ import { seal, updateIntegrations, waConfig } from '@/lib/server/integrations';
 import { phoneNumberInfo } from '@/lib/server/whatsapp';
 import { forgetCoexist } from '@/lib/server/wa-coexist';
 import { randomToken } from '@/lib/server/secrets';
-import { Forbidden, assertNumberFree, checkAnthropic, checkVapi, graphGet, graphPost, requireManager } from '@/lib/server/integrations-api';
+import { Forbidden, assertNumberFree, checkVapi, graphGet, graphPost, requireManager } from '@/lib/server/integrations-api';
 import { fail, failFrom, ok } from '@/lib/server/http';
 
 export const dynamic = 'force-dynamic';
 
 const clean = (v: unknown, max = 400) => String(v ?? '').trim().slice(0, max);
-const KINDS = ['whatsapp', 'vapi', 'capi', 'tiktok', 'anthropic'] as const;
+const KINDS = ['whatsapp', 'vapi', 'capi', 'tiktok'] as const;
 type Kind = (typeof KINDS)[number];
 
 function handleError(e: any) {
@@ -97,14 +97,7 @@ export async function PUT(req: NextRequest, { params }: { params: { kind: string
       return ok();
     }
 
-    // anthropic
-    const apiKey = clean(b.apiKey, 300);
-    if (!apiKey.startsWith('sk-ant-')) throw userError('La clave de Anthropic empieza por sk-ant-. Créala en console.anthropic.com → API Keys.');
-    await checkAnthropic(apiKey).catch((e) => {
-      throw userError(e.message);
-    });
-    await updateIntegrations((s) => ({ ...s, anthropic: { apiKey: seal(apiKey), connectedAt: new Date().toISOString() } }));
-    return ok();
+    return fail('Integración desconocida.', 404);
   } catch (e) {
     return handleError(e);
   }

@@ -1,9 +1,11 @@
 // Claude (Anthropic) credits: Anthropic doesn't tell an API key its balance, so Konnexa (1) notices the moment
 // Claude refuses for lack of credit (or a bad key) and shows a red bar in the whole panel, and (2) adds up what each
-// reply costs (list prices) so the store sees how much of the balance it loaded is left.
-// Kept per store in "settings": ai_health (the last problem, cleared by the next good answer) and ai_spend.
+// reply costs (list prices) so the platform admin sees how much of the balance is left.
+// One key for every store (the platform's): "no credits" and "bad key" are kept once, in the main store's ai_health;
+// each store's own ai_health only says its plan's replies ran out. ai_spend is per store; the balance is the platform's.
+// All in "settings"; the next good answer clears ai_health.
 import { rawDb } from '@/lib/server/supabase';
-import { requestOrgSync } from '@/lib/server/tenant';
+import { integrationsOrg, requestOrgSync } from '@/lib/server/tenant';
 import { BOT_MODELS } from '@/lib/bot';
 
 export type AiProblem = 'no_credit' | 'bad_key' | 'plan_used';
@@ -17,9 +19,10 @@ export interface AiSpend {
   total: number; // US$ since Konnexa started counting
   month: string; // yyyy-mm
   monthUsd: number;
-  balance?: number; // what the store says it loaded in Anthropic (US$)…
+  balance?: number; // main store only: what the admin says is loaded in Anthropic (US$)…
   balanceAt?: string; // …when…
-  balanceStart?: number; // …and `total` at that moment (left = balance - (total - balanceStart))
+  balanceStart?: number; // …and the total of ALL the stores at that moment (left = balance - (total - balanceStart))
+  balanceAll?: boolean; // false in balances from before, which only counted the main store
 }
 
 const monthKey = () => new Date().toISOString().slice(0, 7);
@@ -36,14 +39,16 @@ export function aiProblemOf(status: number, message: string): AiProblem | null {
   return null;
 }
 
-// Problems already known per store in this server instance, so a good answer only writes when something changes.
-const known = new Map<string, AiProblem | null>();
+// Stores known to be fine in this server instance (until when), so a good answer rarely reads the database.
+const fine = new Map<string, number>();
+const FINE_MS = 5 * 60_000;
 
-export async function noteAiProblem(problem: AiProblem, message = '', org = requestOrgSync()) {
-  if (!org) return;
+export async function noteAiProblem(problem: AiProblem, message = '', store = requestOrgSync()) {
+  if (!store) return;
+  const org = problem === 'plan_used' ? store : integrationsOrg();
   try {
     const cur = (await read<AiHealth>(org, 'ai_health')) || { problem: null };
-    known.set(org, problem);
+    fine.delete(org);
     if (cur.problem === problem && cur.notifiedAt && Date.now() - Date.parse(cur.notifiedAt) < 6 * 3600_000) return;
     const now = new Date().toISOString();
     await write(org, 'ai_health', { problem, at: cur.problem === problem && cur.at ? cur.at : now, message: message.slice(0, 300), notifiedAt: now });
@@ -53,7 +58,8 @@ export async function noteAiProblem(problem: AiProblem, message = '', org = requ
         kind: 'alert',
         chatId: 'ai',
         title: problem === 'no_credit' ? '⚠️ Claude se quedó sin créditos' : problem === 'bad_key' ? '⚠️ La clave de Claude no funciona' : '⚠️ Se acabaron las respuestas de IA del plan',
-        body: problem === 'no_credit' ? 'El asistente no está respondiendo. Recarga saldo en console.anthropic.com → Billing.' : 'El asistente no está respondiendo. Revísalo en Konnexa.',
+        body: problem === 'no_credit' ? 'El asistente no está respondiendo en ninguna tienda. Recarga saldo en console.anthropic.com → Billing.' : problem === 'bad_key' ? 'El asistente no está respondiendo en ninguna tienda. Cambia la clave en Admin plataforma → IA.' : 'El asistente no está respondiendo. Revísalo en Konnexa.',
+        ...(problem === 'plan_used' ? {} : { url: '/admin#ia' }),
       },
       org,
     );
@@ -62,12 +68,15 @@ export async function noteAiProblem(problem: AiProblem, message = '', org = requ
   }
 }
 
-export async function noteAiOk(org = requestOrgSync()) {
-  if (!org || known.get(org) === null) return;
+export async function noteAiOk(store = requestOrgSync()) {
+  if (store) await Promise.all(Array.from(new Set([store, integrationsOrg()])).map(clearHealth));
+}
+async function clearHealth(org: string) {
+  if ((fine.get(org) || 0) > Date.now()) return;
   try {
     const cur = await read<AiHealth>(org, 'ai_health');
     if (cur?.problem) await write(org, 'ai_health', { problem: null });
-    known.set(org, null);
+    fine.set(org, Date.now() + FINE_MS);
   } catch {}
 }
 
@@ -94,15 +103,38 @@ export async function getAiSpend(org: string): Promise<AiSpend> {
 }
 export const getAiHealth = async (org: string) => (await read<AiHealth>(org, 'ai_health')) || { problem: null };
 
-// The store loaded `balance` US$ in Anthropic now: the bar counts down from it.
-export async function setAiBalance(org: string, balance: number | null) {
-  const cur = await getAiSpend(org);
+// What every store spent with the platform's key, and what is left of the balance the admin loaded.
+export async function platformSpend() {
+  const { data, error } = await rawDb().from('settings').select('org_id, data').eq('id', 'ai_spend');
+  if (error) throw new Error(error.message);
+  const rows = (data || []) as { org_id: string; data: AiSpend }[];
+  const total = round(rows.reduce((n, r) => n + (r.data?.total || 0), 0));
+  const byStore = Object.fromEntries(rows.map((r) => [r.org_id, r.data?.month === monthKey() ? r.data.monthUsd || 0 : 0]));
+  const main = rows.find((r) => r.org_id === integrationsOrg())?.data;
+  const spent = (main?.balanceAll ? total : main?.total || 0) - (main?.balanceStart || 0);
+  return {
+    total,
+    byStore,
+    month: round(Object.values(byStore).reduce((n, x) => n + x, 0)),
+    balance: main?.balance ?? null,
+    balanceAt: main?.balanceAt ?? null,
+    left: main?.balance ? Math.max(0, main.balance - spent) : null,
+  };
+}
+
+// The admin loaded `balance` US$ in Anthropic now: the bar counts down from it.
+export async function setAiBalance(balance: number | null) {
+  const org = integrationsOrg();
+  const [cur, all] = await Promise.all([getAiSpend(org), platformSpend()]);
   const next: AiSpend = { total: cur.total, month: cur.month, monthUsd: cur.monthUsd };
-  if (balance && balance > 0) Object.assign(next, { balance: Math.round(balance * 100) / 100, balanceAt: new Date().toISOString(), balanceStart: cur.total });
+  if (balance && balance > 0) Object.assign(next, { balance: Math.round(balance * 100) / 100, balanceAt: new Date().toISOString(), balanceStart: all.total, balanceAll: true });
   await write(org, 'ai_spend', next);
   // A new balance usually means the credits are back.
-  if (balance && balance > 0) await noteAiOk(org);
-  return next;
+  if (balance && balance > 0) await forgetAiProblem();
+}
+export async function forgetAiProblem() {
+  fine.delete(integrationsOrg());
+  await clearHealth(integrationsOrg());
 }
 
 // fetch for the Anthropic SDK: reads each answer's cost and Claude's credit errors, without touching the answer.

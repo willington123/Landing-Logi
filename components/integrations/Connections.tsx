@@ -1,7 +1,8 @@
 'use client';
 
-// Integrations: each store connects its own WhatsApp, Vapi, Meta Conversions API and Claude keys.
+// Integrations: each store connects its own WhatsApp, Vapi and Meta Conversions API keys (Claude comes with the plan).
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { fetchAccount } from '@/lib/account-client';
 import { AlertCircle, Check, CheckCircle2, Copy, ExternalLink, Loader2, Plug, Smartphone, Unplug } from 'lucide-react';
 import { canRetrySync, whyDisconnected, type CoexistState } from '@/lib/wa-coexist';
@@ -27,7 +28,7 @@ export interface IntegrationsInfo {
   vapi: { connected: boolean; source?: 'env' | 'store'; phoneNumberId?: string; apiKey?: string | null };
   capi: { connected: boolean; source?: 'env' | 'store'; token?: string | null; testCode?: string | null };
   tiktok?: { connected: boolean; source?: 'env' | 'store'; token?: string | null; testCode?: string | null };
-  anthropic: { connected: boolean; source?: 'env' | 'store' | 'plan'; apiKey?: string | null; left?: number | null };
+  anthropic: { connected: boolean; left?: number | null; usedUp?: boolean };
   metaAds: {
     connected: boolean;
     pending: boolean;
@@ -86,14 +87,8 @@ function CopyField({ label, value }: { label: string; value: string }) {
   );
 }
 
-function SourceBadge({ source, left }: { source?: 'env' | 'store' | 'plan'; left?: number | null }) {
+function SourceBadge({ source }: { source?: 'env' | 'store' }) {
   if (!source) return null;
-  if (source === 'plan')
-    return (
-      <span className="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-violet-50 text-violet-700">
-        Incluida en tu plan{typeof left === 'number' ? (left >= 100_000_000 ? ' · sin límite' : ` · ${left.toLocaleString('es-CO')} respuestas este mes`) : ''}
-      </span>
-    );
   return (
     <span className={`text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded ${source === 'env' ? 'bg-slate-100 text-slate-500' : 'bg-emerald-50 text-emerald-700'}`}>
       {source === 'env' ? 'Claves de Vercel' : 'Conectado en el panel'}
@@ -612,7 +607,45 @@ export function VapiConnection({ info, onChanged }: { info: IntegrationsInfo; on
   );
 }
 
-// ---------- simple key connections (Meta CAPI, Claude) ----------
+// ---------- Claude: included in the plan (nothing to connect) ----------
+
+export function AiIncluded({ state }: { state: IntegrationsInfo['anthropic'] }) {
+  const { connected, left, usedUp } = state;
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h3 className="text-[15px] font-semibold text-slate-900">IA (Claude)</h3>
+          <p className="text-xs text-slate-500">La IA que responde los chats y vende por ti. Viene con Konnexa: no tienes que conectar nada.</p>
+        </div>
+        <span className={`shrink-0 inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full border ${connected ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
+          {connected ? <CheckCircle2 className="w-3 h-3" /> : <AlertCircle className="w-3 h-3" />} {connected ? 'Incluida' : usedUp ? 'Sin respuestas' : 'No disponible'}
+        </span>
+      </div>
+      <p className="text-[13px] text-slate-700">
+        {connected
+          ? typeof left === 'number'
+            ? `Te quedan ${left.toLocaleString('es-CO')} respuestas de IA este mes.`
+            : 'Sin límite de respuestas en esta tienda.'
+          : usedUp
+            ? 'Se acabaron las respuestas de IA de tu plan. Vuelven el próximo mes, o puedes comprar más.'
+            : 'La IA no está disponible en este momento. Escríbenos si sigue así.'}
+      </p>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold text-brand-navy">
+        <Link href="/automations#asistente" className="hover:underline hit">
+          Configurar el asistente
+        </Link>
+        {(usedUp || typeof left === 'number') && (
+          <Link href="/plan" className="hover:underline hit">
+            Comprar más respuestas
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------- simple key connections (Meta CAPI, TikTok) ----------
 
 export function KeyConnection({
   kind,
@@ -625,12 +658,12 @@ export function KeyConnection({
   onChanged,
   extra,
 }: {
-  kind: 'capi' | 'tiktok' | 'anthropic';
+  kind: 'capi' | 'tiktok';
   title: string;
   description: string;
   placeholder: string;
   docs: { label: string; href: string };
-  state: { connected: boolean; source?: 'env' | 'store' | 'plan'; token?: string | null; apiKey?: string | null; left?: number | null };
+  state: { connected: boolean; source?: 'env' | 'store'; token?: string | null };
   canManage: boolean;
   onChanged: () => void;
   extra?: { placeholder: string; field: string };
@@ -645,7 +678,7 @@ export function KeyConnection({
     setBusy(true);
     setMsg(null);
     try {
-      await call(`/api/integrations/${kind}`, 'PUT', kind !== 'anthropic' ? { token: value, ...(extra ? { [extra.field]: extraValue } : {}) } : { apiKey: value });
+      await call(`/api/integrations/${kind}`, 'PUT', { token: value, ...(extra ? { [extra.field]: extraValue } : {}) });
       setValue('');
       setExtraValue('');
       setOpen(false);
@@ -657,7 +690,7 @@ export function KeyConnection({
       setBusy(false);
     }
   };
-  const masked = state.token || state.apiKey;
+  const masked = state.token;
   return (
     <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
       <div className="flex items-start justify-between gap-2">
@@ -677,10 +710,10 @@ export function KeyConnection({
       </div>
       {state.connected && (
         <div className="flex items-center gap-2 flex-wrap text-xs">
-          <SourceBadge source={state.source} left={state.left} />
+          <SourceBadge source={state.source} />
           {masked && <span className="font-mono text-slate-500">{masked}</span>}
           {canManage && state.source === 'store' && <Disconnect kind={kind} onDone={onChanged} />}
-          {canManage && (state.source === 'env' || state.source === 'plan') && (
+          {canManage && state.source === 'env' && (
             <button type="button" onClick={() => setOpen((x) => !x)} className="font-semibold text-brand-navy hover:underline hit">
               Usar otra clave
             </button>
