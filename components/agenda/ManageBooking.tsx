@@ -2,10 +2,10 @@
 
 // "Tu cita" (konnexa.lat/citas/<slug>/cita?c=…): the customer confirms, moves or cancels their own appointment.
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, CalendarClock, Check, Loader2, MapPin, MessageCircle, X } from 'lucide-react';
+import { ArrowLeft, CalendarClock, Check, Loader2, MapPin, MessageCircle, Star, X } from 'lucide-react';
 import { formatWhen, time12, type AppointmentStatus, type BookingInfo } from '@/lib/agenda';
 import SlotChooser, { dayText, type Pick } from '@/components/agenda/SlotChooser';
-import { CalendarButtons, mapsLink, theme } from '@/components/agenda/booking-ui';
+import { CalendarButtons, Stars, mapsLink, theme } from '@/components/agenda/booking-ui';
 
 interface Mine {
   start: string;
@@ -16,6 +16,8 @@ interface Mine {
   staff: string;
   name: string;
   canChange: boolean;
+  canReview: boolean;
+  review: { stars: number; text: string } | null;
 }
 const LABEL: Record<AppointmentStatus, [string, string]> = {
   pending: ['Falta confirmar', 'bg-amber-100 text-amber-900'],
@@ -36,6 +38,7 @@ export default function ManageBooking({ slug, token }: { slug: string; token: st
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [rate, setRate] = useState({ stars: 0, text: '' });
   const api = `/api/public/booking/${slug}/cita`;
   const c = encodeURIComponent(token);
 
@@ -152,6 +155,38 @@ export default function ManageBooking({ slug, token }: { slug: string; token: st
               )}
             </div>
             {error && <p className="rounded-xl bg-red-50 text-red-700 text-sm px-4 py-3">{error}</p>}
+            {x.review ? (
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-2">
+                <p className="text-[14px] text-slate-600">Tu opinión</p>
+                <Stars value={x.review.stars} size="w-6 h-6" />
+                {x.review.text && <p className="text-[15px] text-slate-800 whitespace-pre-line break-words">{x.review.text}</p>}
+              </div>
+            ) : (
+              x.canReview && (
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+                  <h2 className="text-[17px] font-semibold text-slate-900">¿Cómo te fue?</h2>
+                  <div className="flex gap-1 -mx-1" role="radiogroup" aria-label="Calificación">
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <button key={n} type="button" role="radio" aria-checked={rate.stars === n} aria-label={`${n} ${n === 1 ? 'estrella' : 'estrellas'}`} onClick={() => setRate({ ...rate, stars: n })} className="p-1.5">
+                        <Star className={`w-9 h-9 ${n <= rate.stars ? 'fill-amber-400 text-amber-400' : 'text-slate-300'}`} />
+                      </button>
+                    ))}
+                  </div>
+                  <textarea
+                    className="w-full h-24 text-[16px] bg-white border border-slate-300 rounded-xl px-4 py-3 outline-none focus:border-[var(--bk)] focus:ring-2 focus:ring-[var(--bk-soft)]"
+                    maxLength={500}
+                    placeholder="Cuéntanos qué te gustó o qué podemos mejorar (opcional)"
+                    aria-label="Tu opinión"
+                    value={rate.text}
+                    onChange={(e) => setRate({ ...rate, text: e.target.value })}
+                  />
+                  <button type="button" disabled={!rate.stars || busy} onClick={() => act('review', '¡Gracias por tu opinión!', rate)} className={main}>
+                    {busy && <Loader2 className="w-5 h-5 animate-spin" />} Enviar opinión
+                  </button>
+                  <p className="text-[13px] text-slate-500">Puede verse en la página de {b.name} con tu primer nombre.</p>
+                </div>
+              )
+            )}
             {mode === 'cancel' ? (
               <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
                 <p className="text-[15px] text-slate-800">¿Cancelar tu cita? El horario queda libre para otra persona.</p>

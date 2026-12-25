@@ -7,12 +7,15 @@ import { Skeleton } from '@/components/layout/Loading';
 import Link from 'next/link';
 import QRCode from 'qrcode';
 import { CalendarDays, Check, Copy, Download, ExternalLink, ImagePlus, Loader2, MessageCircle, X } from 'lucide-react';
-import { bookingInfo, slugify, type AgendaSettings } from '@/lib/agenda';
+import { bookingInfo, slugify, type AgendaSettings, type Appointment } from '@/lib/agenda';
+import ReviewsCard from '@/components/agenda/ReviewsCard';
 import BookingPage from '@/components/agenda/BookingPage';
 import { card, input, primary } from '@/components/agenda/AgendaSetup';
 import PhotoInput, { uploadPhoto } from '@/components/agenda/PhotoInput';
 
 const previewUrl = (serviceId: string, date: string, staffId: string) => `/api/agenda/availability?serviceId=${encodeURIComponent(serviceId)}${date ? `&date=${date}` : ''}${staffId ? `&staffId=${encodeURIComponent(staffId)}` : ''}`;
+
+const previewNext = (staffId: string) => `/api/agenda/availability?next=1${staffId ? `&staffId=${encodeURIComponent(staffId)}` : ''}`;
 
 const COLORS = ['#0A6CF0', '#111827', '#0F766E', '#7C3AED', '#DB2777', '#EA580C', '#B45309', '#15803D'];
 
@@ -33,6 +36,7 @@ export default function BookingEditor() {
   const [uploading, setUploading] = useState(false);
   const [copied, setCopied] = useState('');
   const [direct, setDirect] = useState(''); // direct link: "servicio=…" or "profesional=…"
+  const [reviewed, setReviewed] = useState<Appointment[]>([]);
   const [qr, setQr] = useState('');
   const [showPreview, setShowPreview] = useState(false); // phone: full-screen preview
 
@@ -48,6 +52,9 @@ export default function BookingEditor() {
         setDraft(withSlug);
       })
       .catch((e) => setError(e.message));
+    call('/api/agenda/reviews')
+      .then((d) => setReviewed(d.reviews))
+      .catch(() => {});
   }, []);
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://konnexa.lat';
@@ -62,7 +69,7 @@ export default function BookingEditor() {
       .catch(() => setQr(''));
   }, [liveLink]);
 
-  const preview = useMemo(() => (draft ? bookingInfo(draft, storeName || 'Tu negocio', null) : null), [draft, storeName]);
+  const preview = useMemo(() => (draft ? bookingInfo(draft, storeName || 'Tu negocio', null, reviewed) : null), [draft, storeName, reviewed]);
 
   if (error) return <p className="text-sm text-red-600">{error}</p>;
   if (!agenda || !draft || !preview) return <Skeleton shape="form" />;
@@ -299,6 +306,16 @@ export default function BookingEditor() {
           <label className="flex items-center gap-2 text-[13px] text-slate-700">
             <input type="checkbox" className="accent-[#0A6CF0]" checked={draft.bookingShowPrices} onChange={(e) => set({ bookingShowPrices: e.target.checked })} /> Mostrar los precios
           </label>
+          <label className="flex items-center gap-2 text-[13px] text-slate-700">
+            <input type="checkbox" className="accent-[#0A6CF0]" checked={draft.bookingShowReviews} onChange={(e) => set({ bookingShowReviews: e.target.checked })} /> Mostrar las opiniones de tus clientes
+          </label>
+          <label className="flex items-start gap-2 text-[13px] text-slate-700">
+            <input type="checkbox" className="accent-[#0A6CF0] mt-0.5" checked={draft.askReview} onChange={(e) => set({ askReview: e.target.checked })} />
+            <span>
+              Pedir la opinión por WhatsApp al marcar «Asistió»
+              <span className="block text-[11px] text-slate-500">Solo si el cliente te escribió o tocó un botón en las últimas 24 horas, así no tiene costo.</span>
+            </span>
+          </label>
           <p className="text-[11px] text-slate-500">
             Los servicios, profesionales (con sus fotos), horarios, dirección y políticas salen de tu <Link href="/agenda" className="font-semibold text-[#0A6CF0]">Agenda</Link>.
           </p>
@@ -309,6 +326,7 @@ export default function BookingEditor() {
             {msg && <span className={`text-xs ${msg.ok ? 'text-emerald-700' : 'text-red-600'}`}>{msg.text}</span>}
           </div>
         </div>
+        <ReviewsCard agenda={agenda} list={reviewed} onChange={setReviewed} />
       </div>
 
       {/* phone: preview button + full-screen preview */}
@@ -325,6 +343,7 @@ export default function BookingEditor() {
             info={preview}
             preview
             slotsUrl={previewUrl}
+            nextUrl={previewNext}
           />
         </div>
       )}
@@ -339,6 +358,7 @@ export default function BookingEditor() {
               info={preview}
               preview
               slotsUrl={previewUrl}
+            nextUrl={previewNext}
             />
           </div>
         </div>

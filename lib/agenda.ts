@@ -62,6 +62,8 @@ export interface AgendaSettings {
   bookingColor: string; // #RRGGBB
   bookingCover: string; // photo URL for the header ("" = color gradient)
   bookingShowPrices: boolean;
+  bookingShowReviews: boolean;
+  askReview: boolean; // ask for an opinion on WhatsApp when the team marks "Asistió"
   bookingLogo: string;
   bookingPhotos: string[]; // the place, the work…
   bookingInstagram: string; // without @
@@ -97,6 +99,37 @@ export interface Appointment {
   source?: 'whatsapp_bot' | 'panel' | 'page';
   reminders?: { r24?: string; r2?: string }; // when each reminder went out
   createdAt?: string;
+  review?: Review;
+  reviewAsked?: string;
+}
+
+// The customer's opinion, given from the private link of an appointment they attended.
+export interface Review {
+  stars: number; // 1–5
+  text: string;
+  at: string;
+  hidden?: boolean; // the store took the text off the page; the stars still count
+}
+
+export const REVIEW_DAYS = 60; // how long after the appointment they can give it
+export const canReview = (x: Pick<Appointment, 'status' | 'start'>, now = Date.now()) => x.status === 'completed' && now - new Date(x.start).getTime() < REVIEW_DAYS * 86400000;
+
+export interface PublicReviews {
+  average: number;
+  count: number;
+  list: { name: string; stars: number; text: string; service: string; at: string }[]; // first name only
+}
+export function publicReviews(a: AgendaSettings, reviewed: Appointment[]): PublicReviews | null {
+  const all = reviewed.filter((x) => x.review);
+  if (!a.bookingShowReviews || !all.length) return null;
+  return {
+    average: Math.round((all.reduce((n, x) => n + x.review!.stars, 0) / all.length) * 10) / 10,
+    count: all.length,
+    list: all
+      .filter((x) => x.review!.text && !x.review!.hidden)
+      .slice(0, 30)
+      .map((x) => ({ name: x.customerName.trim().split(/\s+/)[0], stars: x.review!.stars, text: x.review!.text, service: a.services.find((s) => s.id === x.serviceId)?.name || '', at: x.review!.at })),
+  };
 }
 
 const WEEK: Record<string, TimeRange[]> = {
@@ -129,6 +162,8 @@ export const DEFAULT_AGENDA: AgendaSettings = {
   bookingColor: '#0A6CF0',
   bookingCover: '',
   bookingShowPrices: true,
+  bookingShowReviews: true,
+  askReview: false,
   bookingLogo: '',
   bookingPhotos: [],
   bookingInstagram: '',
@@ -243,6 +278,8 @@ export function cleanAgenda(input: any): AgendaSettings | string {
     closedDays: Array.from(new Set<string>((Array.isArray(input?.closedDays) ? input.closedDays : []).map(String).filter((x: string) => DATE.test(x)))).sort().slice(-200),
     blocks: (Array.isArray(input?.blocks) ? input.blocks : []).map(cleanBlock).filter((b: AgendaBlock | null): b is AgendaBlock => Boolean(b && (!b.staffId || staff.some((p) => p.id === b.staffId)))).slice(-1000),
     bookingShowPrices: input?.bookingShowPrices !== false,
+    bookingShowReviews: input?.bookingShowReviews !== false,
+    askReview: Boolean(input?.askReview),
     comeBackEnabled: Boolean(input?.comeBackEnabled),
     comeBackTemplate: str(input?.comeBackTemplate, 120).replace(/[^a-z0-9_]/g, '') || DEFAULT_AGENDA.comeBackTemplate,
   };
@@ -343,9 +380,10 @@ export interface BookingInfo {
   };
   services: { id: string; name: string; durationMin: number; price: number; description: string; category: string; photo: string }[];
   staff: { id: string; name: string; role: string; photo: string; serviceIds: string[] }[];
+  reviews: PublicReviews | null;
 }
 
-export function bookingInfo(a: AgendaSettings, storeName: string, whatsapp: string | null): BookingInfo {
+export function bookingInfo(a: AgendaSettings, storeName: string, whatsapp: string | null, reviewed: Appointment[] = []): BookingInfo {
   const staff = a.staff.filter((p) => p.active);
   const today = localParts(new Date(), a.timezone).date;
   const hours: Record<string, TimeRange[]> = {};
@@ -381,6 +419,7 @@ export function bookingInfo(a: AgendaSettings, storeName: string, whatsapp: stri
     },
     services: a.services.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name, durationMin: s.durationMin, price: s.price, description: s.description || '', category: s.category || '', photo: s.photo || '' })),
     staff: staff.map((p) => ({ id: p.id, name: p.name, role: p.role || '', photo: p.photo || '', serviceIds: p.serviceIds })),
+    reviews: publicReviews(a, reviewed),
   };
 }
 

@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { cloudEnabled } from '@/lib/server/db';
-import { AgendaError, rescheduleAppointment, setAppointmentStatus } from '@/lib/server/agenda';
-import { tellMoved } from '@/lib/server/agenda-reminders';
+import { AgendaError, getAgenda, getAppointment, rescheduleAppointment, setAppointmentStatus } from '@/lib/server/agenda';
+import { askReview, tellMoved } from '@/lib/server/agenda-reminders';
 import { APPOINTMENT_STATUSES } from '@/lib/agenda';
 import { fail, failFrom, ok } from '@/lib/server/http';
 
@@ -14,8 +14,11 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     const b = await req.json().catch(() => ({}));
     if (b.status !== undefined) {
       if (!APPOINTMENT_STATUSES.includes(b.status)) return fail('Estado inválido.');
+      const before = b.status === 'completed' ? await getAppointment(params.id) : null;
       const appointment = await setAppointmentStatus(params.id, b.status);
       if (!appointment) return fail('Cita no encontrada.', 404);
+      // Asked once, and only when it just happened.
+      if (before && before.status !== 'completed' && !before.review && !before.reviewAsked && (await getAgenda()).askReview) await askReview(appointment);
       return ok({ appointment });
     }
     const appointment = await rescheduleAppointment(params.id, String(b.date || ''), String(b.time || ''), String(b.staffId || '') || undefined, true);

@@ -2,11 +2,11 @@
 // customer taps them. Inside WhatsApp's 24 h window the reminder is a free message with buttons; outside it, the
 // store's approved reminder template.
 import { db, getSettings } from '@/lib/server/db';
-import { appointmentLink, canSelfManage, getAgenda, getAppointment, isAppointmentsBusiness, listAppointments, patchAppointmentData, remindersCovered, setAppointmentStatus, tellTeam } from '@/lib/server/agenda';
+import { appointmentLink, canSelfManage, getAgenda, getAppointment, isAppointmentsBusiness, listAppointments, patchAppointmentData, remindersCovered, reviewLink, setAppointmentStatus, tellTeam } from '@/lib/server/agenda';
 import { insideServiceWindow, sendAppointmentTemplate, sendButtons, sendTemplate, sendText, whatsappEnabled, type InboundMessage, type SendResult } from '@/lib/server/whatsapp';
 import { recordOutbound } from '@/lib/server/wa-store';
 import { addNote } from '@/lib/server/crm-store';
-import { formatWhen, localParts, type AgendaSettings, type Appointment } from '@/lib/agenda';
+import { canReview, formatWhen, localParts, type AgendaSettings, type Appointment } from '@/lib/agenda';
 
 const H = 3600000;
 const firstName = (n: string) => (n || '').trim().split(/\s+/)[0] || 'hola';
@@ -73,6 +73,28 @@ export async function tellMoved(x: Appointment): Promise<{ ok: boolean; error?: 
   } catch (e: any) {
     console.error('Aviso de cita movida', e);
     return { ok: false, error: 'No se pudo enviar.' };
+  }
+}
+
+// "¿Cómo te fue?" after an attended appointment. Only as a free message inside the 24 h window: outside it Meta charges for a
+// marketing template, so the store gets the link to send it by hand.
+export async function askReview(x: Appointment): Promise<{ ok: boolean; error?: string; link: string }> {
+  const a = await getAgenda();
+  const link = reviewLink(a, x.id);
+  if (!link) return { ok: false, link: '', error: 'Publica primero tu página de reservas.' };
+  if (!canReview(x)) return { ok: false, link: '', error: 'Ya pasó mucho tiempo desde esta cita.' };
+  try {
+    if (!(await whatsappEnabled())) return { ok: false, link, error: 'WhatsApp no está conectado.' };
+    if (!insideServiceWindow(await lastInbound(x.phone))) return { ok: false, link, error: 'No te ha escrito en las últimas 24 horas.' };
+    const store = a.bookingTitle || (await getSettings<{ storeName?: string }>().catch(() => null))?.storeName?.trim() || '';
+    const body = `Hola ${firstName(x.customerName)} 👋 Gracias por venir${store ? ` a ${store}` : ''}. ¿Cómo te fue con tu cita de ${texts(a, x).service}? Cuéntanos aquí, toma menos de un minuto: ${link}`;
+    const result = await sendText(x.phone, body);
+    await recordOutbound({ phone: x.phone, name: x.customerName, type: 'text', body, result, auto: true }).catch(() => {});
+    if (result.ok) await patchAppointmentData(x.id, { reviewAsked: new Date().toISOString() }).catch(() => {});
+    return result.ok ? { ok: true, link } : { ok: false, link, error: result.error || 'WhatsApp no aceptó el mensaje.' };
+  } catch (e) {
+    console.error('Pedir opinión', e);
+    return { ok: false, link, error: 'No se pudo enviar.' };
   }
 }
 

@@ -2,10 +2,10 @@
 
 // Public booking page (konnexa.lat/citas/<slug>): the business and its services → who, day and time → name and WhatsApp.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, CalendarCheck2, Check, ChevronRight, Clock, Instagram, Loader2, MapPin, MessageCircle, Users, X } from 'lucide-react';
-import { DAY_NAMES, formatWhen, localParts, time12, type BookingInfo } from '@/lib/agenda';
+import { ArrowLeft, CalendarCheck2, Check, ChevronRight, Clock, Instagram, Loader2, MapPin, MessageCircle, Star, Users, X } from 'lucide-react';
+import { addDays, DAY_NAMES, formatWhen, localParts, time12, type BookingInfo } from '@/lib/agenda';
 import SlotChooser, { dayText, type Pick } from '@/components/agenda/SlotChooser';
-import { Avatar, CalendarButtons, duration, mapsLink, money, theme } from '@/components/agenda/booking-ui';
+import { Avatar, CalendarButtons, Stars, duration, mapsLink, money, theme } from '@/components/agenda/booking-ui';
 
 const field = 'w-full h-12 text-[16px] bg-white border border-slate-300 rounded-xl px-4 outline-none focus:border-[var(--bk)] focus:ring-2 focus:ring-[var(--bk-soft)]';
 const box = 'rounded-2xl border border-slate-200 bg-white';
@@ -50,7 +50,7 @@ function openState(b: BookingInfo['business'], now = new Date()): { open: boolea
 }
 
 // `preview`: the editor shows the page inside a phone frame, with the panel's free times; booking is off.
-export default function BookingPage({ slug, info, preview = false, slotsUrl }: { slug: string; info: BookingInfo; preview?: boolean; slotsUrl?: (serviceId: string, date: string, staffId: string) => string }) {
+export default function BookingPage({ slug, info, preview = false, slotsUrl, nextUrl }: { slug: string; info: BookingInfo; preview?: boolean; slotsUrl?: (serviceId: string, date: string, staffId: string) => string; nextUrl?: (staffId: string) => string }) {
   const b = info.business;
   const root = useRef<HTMLElement>(null);
   const [screen, setScreen] = useState<Screen>('home');
@@ -66,6 +66,10 @@ export default function BookingPage({ slug, info, preview = false, slotsUrl }: {
   const [state, setState] = useState<{ open: boolean; text: string } | null>(null);
   const [saved, setSaved] = useState<Saved | null>(null);
   const [photo, setPhoto] = useState('');
+  const [soon, setSoon] = useState<Record<string, { date: string; time: string }> | null>(null); // first free time of each service
+  const [allReviews, setAllReviews] = useState(false);
+  const [bar, setBar] = useState(false); // phone: "Reservar" once the services are out of sight
+  const list = useRef<HTMLElement>(null);
 
   const toTop = () => {
     if (preview) root.current?.parentElement?.scrollTo({ top: 0 });
@@ -102,6 +106,35 @@ export default function BookingPage({ slug, info, preview = false, slotsUrl }: {
     return () => window.removeEventListener('popstate', onPop);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (screen !== 'home') return;
+    let live = true;
+    fetch(nextUrl ? nextUrl(staffId) : `/api/public/booking/${slug}/slots?next=1${staffId ? `&staffId=${encodeURIComponent(staffId)}` : ''}`, { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => live && setSoon(d.success ? d.next : null))
+      .catch(() => {}); // the page works the same without it
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen, staffId, done]);
+
+  useEffect(() => {
+    const el = list.current;
+    if (preview || screen !== 'home' || !el) return;
+    const seen = new IntersectionObserver(([e]) => setBar(!e.isIntersecting && e.boundingClientRect.top < 0));
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [preview, screen]);
+
+  const toServices = () => list.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  // "hoy, 3:30 pm"
+  const soonText = (x: { date: string; time: string }) => {
+    const now = localParts(new Date(), b.timezone).date;
+    const day = x.date === now ? 'hoy' : x.date === addDays(now, 1) ? 'mañana' : new Intl.DateTimeFormat('es-CO', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${x.date}T12:00:00Z`));
+    return `${day}, ${time12(x.time).replace(' a. m.', '\u00a0am').replace(' p. m.', '\u00a0pm')}`; // short: it shares the row with the button
+  };
 
   const does = (p: BookingInfo['staff'][number], id: string) => !p.serviceIds.length || p.serviceIds.includes(id);
   const service = info.services.find((s) => s.id === serviceId);
@@ -321,8 +354,8 @@ export default function BookingPage({ slug, info, preview = false, slotsUrl }: {
   const today = state ? localParts(new Date(), b.timezone).weekday : -1;
   return (
     <main ref={root} className={`${preview ? 'min-h-full' : 'min-h-screen'} bg-slate-50`} style={vars}>
-      <div className={`h-40 bg-cover bg-center bg-[var(--bk)] ${wide ? 'sm:h-56 lg:h-72' : ''}`} style={b.cover ? { backgroundImage: `url("${b.cover}")` } : undefined} />
-      <div className={`max-w-xl mx-auto px-5 pb-10 ${wide ? 'lg:max-w-5xl' : ''}`}>
+      <div className={`h-32 bg-cover bg-center bg-[var(--bk)] ${wide ? 'sm:h-56 lg:h-72' : ''}`} style={b.cover ? { backgroundImage: `url("${b.cover}")` } : undefined} />
+      <div className={`max-w-xl mx-auto px-5 ${wide ? 'pb-28 lg:pb-10 lg:max-w-5xl' : 'pb-10'}`}>
         <header className="-mt-12 space-y-3">
           <span className="block w-24 h-24 rounded-3xl border-4 border-slate-50 bg-white overflow-hidden">
             {b.logo ? <img src={b.logo} alt="" className="w-full h-full object-cover" /> : <span className="w-full h-full flex items-center justify-center text-3xl font-bold bg-[var(--bk)] text-[var(--bk-ink)]">{b.name.trim().charAt(0).toUpperCase()}</span>}
@@ -334,12 +367,21 @@ export default function BookingPage({ slug, info, preview = false, slotsUrl }: {
                 <span className={`w-2 h-2 rounded-full ${state.open ? 'bg-emerald-500' : 'bg-slate-400'}`} /> {state.text}
               </p>
             )}
+            {info.reviews && (
+              <a href="#opiniones" onClick={(e) => (e.preventDefault(), root.current?.querySelector('#opiniones')?.scrollIntoView({ block: 'start' }))} className="inline-flex items-center gap-1.5 text-[14px] text-slate-700">
+                <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
+                <span className="font-semibold text-slate-900">{info.reviews.average.toLocaleString('es-CO', { minimumFractionDigits: 1 })}</span>
+                <span className="underline underline-offset-2">
+                  {info.reviews.count} {info.reviews.count === 1 ? 'opinión' : 'opiniones'}
+                </span>
+              </a>
+            )}
             {b.intro && <p className="text-[15px] text-slate-700 max-w-prose">{b.intro}</p>}
           </div>
           <div className="flex flex-wrap gap-2">
             {b.address && (
               <a className={chip} href={mapsLink(b.address)} target="_blank" rel="noreferrer">
-                <MapPin className="w-4 h-4" /> Cómo llegar
+                <MapPin className="w-4 h-4" /> Mapa
               </a>
             )}
             {b.whatsapp && (
@@ -366,35 +408,9 @@ export default function BookingPage({ slug, info, preview = false, slotsUrl }: {
           </a>
         )}
 
-        {b.photos.length > 0 && (
-          <div className="mt-6 flex gap-2 overflow-x-auto -mx-5 px-5 pb-1">
-            {b.photos.map((p, i) => (
-              <button key={p} type="button" onClick={() => setPhoto(p)} className="shrink-0" aria-label={`Ver foto ${i + 1}`}>
-                <img src={p} alt="" loading="lazy" className="w-32 h-32 rounded-2xl object-cover bg-slate-200" />
-              </button>
-            ))}
-          </div>
-        )}
-
         <div className={`mt-7 space-y-8 ${wide ? 'lg:space-y-0 lg:grid lg:grid-cols-[1fr_320px] lg:gap-8 lg:items-start' : ''}`}>
-          <div className="space-y-6">
-            {info.staff.length > 1 && info.staff.some((p) => p.photo || p.role) && (
-              <section className="space-y-3">
-                <h2 className="text-lg font-semibold text-slate-900">Equipo</h2>
-                <div className="flex gap-4 overflow-x-auto -mx-5 px-5 py-1">
-                  {info.staff.map((p) => (
-                    <button key={p.id} type="button" aria-pressed={staffId === p.id} onClick={() => setStaffId(staffId === p.id ? '' : p.id)} className="shrink-0 w-20 flex flex-col items-center text-center gap-1">
-                      <span className={`rounded-full p-0.5 ring-2 ${staffId === p.id ? 'ring-[var(--bk)]' : 'ring-transparent'}`}>
-                        <Avatar name={p.name} photo={p.photo} size="w-16 h-16 text-xl" />
-                      </span>
-                      <span className="w-full text-[13px] leading-tight font-medium text-slate-900 line-clamp-2 break-words">{p.name}</span>
-                      {p.role && <span className="w-full text-[12px] text-slate-500 truncate">{p.role}</span>}
-                    </button>
-                  ))}
-                </div>
-              </section>
-            )}
-            <section className="space-y-3">
+          <div className="space-y-8 min-w-0">
+            <section ref={list} className="space-y-3 scroll-mt-4">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="text-lg font-semibold text-slate-900">Elige tu servicio</h2>
                 {person && (
@@ -418,7 +434,7 @@ export default function BookingPage({ slug, info, preview = false, slotsUrl }: {
                   <div className={`${box} divide-y divide-slate-100 overflow-hidden`}>
                     {g.list.map((s) => (
                       <button key={s.id} type="button" onClick={() => (setServiceId(s.id), setPick(null), go('when'))} className="w-full text-left p-4 flex items-center gap-3 hover:bg-slate-50">
-                        {s.photo && <img src={s.photo} alt="" loading="lazy" className="w-16 h-16 rounded-xl object-cover shrink-0 bg-slate-100" />}
+                        {s.photo && <img src={s.photo} alt="" loading="lazy" className="w-14 h-14 rounded-xl object-cover shrink-0 bg-slate-100" />}
                         <span className="min-w-0 flex-1">
                           <span className="block text-[15px] font-semibold text-slate-900">{s.name}</span>
                           {s.description && <span className="block text-[13px] text-slate-600 line-clamp-2">{s.description}</span>}
@@ -428,6 +444,7 @@ export default function BookingPage({ slug, info, preview = false, slotsUrl }: {
                             </span>
                             {b.showPrices && <span className="font-semibold text-slate-900">{money(s.price)}</span>}
                           </span>
+                          {soon && <span className="mt-1 block text-[13px] text-slate-600">{soon[s.id] ? <>Cupo <span className="font-medium text-emerald-700">{soonText(soon[s.id])}</span></> : 'Sin cupos por ahora'}</span>}
                         </span>
                         <span className="shrink-0 h-9 px-3.5 rounded-full bg-[var(--bk)] text-[var(--bk-ink)] text-[13px] font-semibold inline-flex items-center">Reservar</span>
                       </button>
@@ -437,6 +454,69 @@ export default function BookingPage({ slug, info, preview = false, slotsUrl }: {
               ))}
               {!services.length && <p className="text-sm text-slate-600">{person ? `${person.name} no tiene servicios en esta lista.` : 'Este negocio aún no tiene servicios para agendar.'}</p>}
             </section>
+            {info.staff.length > 1 && info.staff.some((p) => p.photo || p.role) && (
+              <section className="space-y-3">
+                <h2 className="text-lg font-semibold text-slate-900">Equipo</h2>
+                <div className="flex gap-4 overflow-x-auto -mx-5 px-5 py-1">
+                  {info.staff.map((p) => (
+                    <button key={p.id} type="button" aria-pressed={staffId === p.id} onClick={() => (setStaffId(staffId === p.id ? '' : p.id), toServices())} className="shrink-0 w-20 flex flex-col items-center text-center gap-1">
+                      <span className={`rounded-full p-0.5 ring-2 ${staffId === p.id ? 'ring-[var(--bk)]' : 'ring-transparent'}`}>
+                        <Avatar name={p.name} photo={p.photo} size="w-16 h-16 text-xl" />
+                      </span>
+                      <span className="w-full text-[13px] leading-tight font-medium text-slate-900 line-clamp-2 break-words">{p.name}</span>
+                      {p.role && <span className="w-full text-[12px] text-slate-500 truncate">{p.role}</span>}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+            {b.photos.length > 0 && (
+              <section className="space-y-3">
+                <h2 className="text-lg font-semibold text-slate-900">Fotos</h2>
+                <div className={`flex gap-2 overflow-x-auto -mx-5 px-5 pb-1 ${wide ? 'lg:mx-0 lg:px-0 lg:grid lg:grid-cols-4 lg:overflow-visible' : ''}`}>
+                  {b.photos.map((p, i) => (
+                    <button key={p} type="button" onClick={() => setPhoto(p)} className="shrink-0" aria-label={`Ver foto ${i + 1}`}>
+                      <img src={p} alt="" loading="lazy" className={`w-36 h-36 rounded-2xl object-cover bg-slate-200 ${wide ? 'lg:w-full lg:h-auto lg:aspect-square' : ''}`} />
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+            {info.reviews && (
+              <section id="opiniones" className="space-y-3 scroll-mt-4">
+                <h2 className="text-lg font-semibold text-slate-900">Opiniones</h2>
+                <div className="flex items-center gap-3">
+                  <span className="text-3xl font-bold text-slate-900">{info.reviews.average.toLocaleString('es-CO', { minimumFractionDigits: 1 })}</span>
+                  <span className="text-[13px] text-slate-600">
+                    <Stars value={info.reviews.average} />
+                    <span className="block">
+                      {info.reviews.count} {info.reviews.count === 1 ? 'cliente que asistió' : 'clientes que asistieron'}
+                    </span>
+                  </span>
+                </div>
+                {info.reviews.list.length > 0 && (
+                  <div className={`${box} divide-y divide-slate-100`}>
+                    {info.reviews.list.slice(0, allReviews ? undefined : 3).map((x, i) => (
+                      <div key={i} className="p-4 space-y-1">
+                        <div className="flex items-center justify-between gap-3">
+                          <p className="text-[14px] font-semibold text-slate-900 truncate">{x.name}</p>
+                          <Stars value={x.stars} />
+                        </div>
+                        <p className="text-[14px] text-slate-700 whitespace-pre-line break-words">{x.text}</p>
+                        <p className="text-[12px] text-slate-500">
+                          {[x.service, new Intl.DateTimeFormat('es-CO', { timeZone: b.timezone, month: 'long', year: 'numeric' }).format(new Date(x.at))].filter(Boolean).join(' · ')}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {!allReviews && info.reviews.list.length > 3 && (
+                  <button type="button" onClick={() => setAllReviews(true)} className={chip}>
+                    Ver más opiniones
+                  </button>
+                )}
+              </section>
+            )}
           </div>
 
           <aside className="space-y-4">
@@ -482,6 +562,13 @@ export default function BookingPage({ slug, info, preview = false, slotsUrl }: {
           </a>
         </p>
       </div>
+      {bar && (
+        <div className="lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white border-t border-slate-200 px-5 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))]">
+          <button type="button" onClick={toServices} className={`${cta} max-w-xl mx-auto`}>
+            <CalendarCheck2 className="w-5 h-5" /> Reservar cita
+          </button>
+        </div>
+      )}
       {photo && (
         <button type="button" onClick={() => setPhoto('')} className={`${preview ? 'absolute' : 'fixed'} inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-4`} aria-label="Cerrar foto">
           <img src={photo} alt="" className="max-w-full max-h-full rounded-2xl" />

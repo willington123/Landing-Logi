@@ -15,6 +15,7 @@ import {
   formatWhen,
   freeSlots,
   localParts,
+  time12,
   zonedToUtc,
   type AgendaSettings,
   type Appointment,
@@ -67,6 +68,8 @@ function fromRow(r: any): Appointment {
     source: d.source || undefined,
     reminders: d.reminders || undefined,
     createdAt: r.created_at,
+    review: d.review || undefined,
+    reviewAsked: d.reviewAsked || undefined,
   };
 }
 
@@ -98,6 +101,13 @@ export async function appointmentsForPhone(phone: string, includePast = false): 
   return (data || []).map(fromRow);
 }
 
+// Appointments the customer gave an opinion about, newest first.
+export async function listReviewed(): Promise<Appointment[]> {
+  const { data, error } = await (await db()).from('appointments').select('*').not('data->review', 'is', null).order('start_at', { ascending: false }).limit(PAGE);
+  if (error) throw new Error(error.message);
+  return (data || []).map(fromRow);
+}
+
 // Appointments that block time (not cancelled) between two instants.
 async function busyBetween(fromIso: string, toIso: string, exceptId?: string) {
   const rows: any[] = [];
@@ -124,14 +134,34 @@ export async function availability(a: AgendaSettings, serviceId: string, date: s
   return freeSlots(a, serviceId, date, await busyBetween(from, to, exceptId), { staffId, panel });
 }
 
-// Every day that still has free times, from today to the last day that can be booked (one read for all).
-export async function openDays(a: AgendaSettings, serviceId: string, staffId?: string, exceptId?: string): Promise<{ date: string; free: number }[]> {
+// Busy times by local day, from now to the last day that can be booked (one read).
+async function busyByDay(a: AgendaSettings, exceptId?: string) {
   const today = localParts(new Date(), a.timezone).date;
   const busy = await busyBetween(new Date().toISOString(), zonedToUtc(addDays(today, a.maxDaysAhead + 1), '00:00', a.timezone).toISOString(), exceptId);
   const byDay = new Map<string, typeof busy>();
   for (const b of busy) {
     for (const d of Array.from(new Set([localParts(new Date(b.start), a.timezone).date, localParts(new Date(b.end), a.timezone).date]))) byDay.set(d, [...(byDay.get(d) || []), b]);
   }
+  return { today, byDay };
+}
+
+// The first free time of every active service.
+export async function nextSlots(a: AgendaSettings, staffId?: string): Promise<Record<string, { date: string; time: string }>> {
+  const { today, byDay } = await busyByDay(a);
+  const out: Record<string, { date: string; time: string }> = {};
+  for (const s of a.services.filter((x) => x.active)) {
+    for (let i = 0; i <= a.maxDaysAhead && !out[s.id]; i++) {
+      const date = addDays(today, i);
+      const first = freeSlots(a, s.id, date, byDay.get(date) || [], { staffId })[0];
+      if (first) out[s.id] = { date, time: first.time };
+    }
+  }
+  return out;
+}
+
+// Every day that still has free times, from today to the last day that can be booked (one read for all).
+export async function openDays(a: AgendaSettings, serviceId: string, staffId?: string, exceptId?: string): Promise<{ date: string; free: number }[]> {
+  const { today, byDay } = await busyByDay(a, exceptId);
   const out: { date: string; free: number }[] = [];
   for (let i = 0; i <= a.maxDaysAhead; i++) {
     const date = addDays(today, i);
@@ -176,7 +206,7 @@ export async function bookAppointment(input: BookInput, a?: AgendaSettings): Pro
   const slots = await availability(agenda, service.id, input.date, input.staffId || undefined, undefined, input.source === 'panel');
   const slot = slots.find((s) => s.time === input.time);
   if (!slot) {
-    const near = slots.slice(0, 6).map((s) => s.time);
+    const near = slots.slice(0, 6).map((s) => time12(s.time));
     throw new AgendaError(near.length ? `Ese horario ya no está libre. Horarios libres ese día: ${near.join(', ')}.` : 'Ese día ya no hay horarios libres para ese servicio.');
   }
   const now = new Date().toISOString();
@@ -245,7 +275,7 @@ export async function rescheduleAppointment(id: string, date: string, time: stri
   const slots = await availability(agenda, cur.serviceId, date, staffId || undefined, cur.id, panel);
   const slot = slots.find((s) => s.time === time);
   if (!slot) {
-    const near = slots.slice(0, 6).map((s) => s.time);
+    const near = slots.slice(0, 6).map((s) => time12(s.time));
     throw new AgendaError(near.length ? `Ese horario no está libre. Horarios libres ese día: ${near.join(', ')}.` : 'Ese día no hay horarios libres para ese servicio.');
   }
   const { data: row } = await (await db()).from('appointments').select('data').eq('id', id).maybeSingle();
@@ -289,14 +319,19 @@ export async function findBookingPage(slug: string): Promise<{ orgId: string; ag
 // What the page needs to paint itself.
 export function bookingPageInfo(page: { orgId: string; agenda: AgendaSettings }): Promise<BookingInfo> {
   return runWithOrg(page.orgId, async () => {
-    const [settings, wa] = await Promise.all([getSettings<{ storeName?: string }>().catch(() => null), waConfig().catch(() => null)]);
-    return bookingInfo(page.agenda, settings?.storeName?.trim() || '', (wa?.displayPhone || '').replace(/\D/g, '') || null);
+    const [settings, wa, reviewed] = await Promise.all([getSettings<{ storeName?: string }>().catch(() => null), waConfig().catch(() => null), page.agenda.bookingShowReviews ? listReviewed().catch(() => []) : []]);
+    return bookingInfo(page.agenda, settings?.storeName?.trim() || '', (wa?.displayPhone || '').replace(/\D/g, '') || null, reviewed);
   });
 }
 
 // The customer's private link to one appointment: konnexa.lat/citas/<slug>/cita?c=<id>.<signature>
 const sameText = (x: string, y: string) => x.length === y.length && timingSafeEqual(Buffer.from(x), Buffer.from(y));
 export const appointmentToken = (id: string) => `${id}.${signText('appointment', id)}`;
+// Where a customer who attended gives their opinion (works even if they can't move appointments by themselves).
+export function reviewLink(a: AgendaSettings, id: string): string {
+  const base = publicBaseUrl();
+  return base && a.bookingEnabled && a.bookingSlug ? `${base}/citas/${a.bookingSlug}/cita?c=${appointmentToken(id)}` : '';
+}
 export function appointmentLink(a: AgendaSettings, id: string): string {
   const base = publicBaseUrl();
   return base && a.selfManage && a.bookingEnabled && a.bookingSlug ? `${base}/citas/${a.bookingSlug}/cita?c=${appointmentToken(id)}` : '';
