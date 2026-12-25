@@ -5,9 +5,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Skeleton } from '@/components/layout/Loading';
 import Link from 'next/link';
-import QRCode from 'qrcode';
-import { CalendarDays, Check, Copy, Download, ExternalLink, ImagePlus, Loader2, MessageCircle, X } from 'lucide-react';
+import { CalendarDays, Check, Copy, ExternalLink, ImagePlus, Loader2, MessageCircle, X } from 'lucide-react';
 import { bookingInfo, slugify, type AgendaSettings, type Appointment } from '@/lib/agenda';
+import QrDesigner from '@/components/agenda/QrDesigner';
 import ReviewsCard from '@/components/agenda/ReviewsCard';
 import BookingPage from '@/components/agenda/BookingPage';
 import { card, input, primary } from '@/components/agenda/AgendaSetup';
@@ -37,7 +37,6 @@ export default function BookingEditor() {
   const [copied, setCopied] = useState('');
   const [direct, setDirect] = useState(''); // direct link: "servicio=…" or "profesional=…"
   const [reviewed, setReviewed] = useState<Appointment[]>([]);
-  const [qr, setQr] = useState('');
   const [showPreview, setShowPreview] = useState(false); // phone: full-screen preview
 
   useEffect(() => {
@@ -61,13 +60,6 @@ export default function BookingEditor() {
   const link = draft?.bookingSlug ? `${origin}/citas/${draft.bookingSlug}` : '';
   const published = Boolean(agenda?.bookingEnabled && agenda.bookingSlug);
   const liveLink = published ? `${origin}/citas/${agenda!.bookingSlug}` : '';
-
-  useEffect(() => {
-    if (!liveLink) return setQr('');
-    QRCode.toDataURL(liveLink, { width: 640, margin: 2, color: { dark: '#0f172a', light: '#ffffff' } })
-      .then(setQr)
-      .catch(() => setQr(''));
-  }, [liveLink]);
 
   const preview = useMemo(() => (draft ? bookingInfo(draft, storeName || 'Tu negocio', null, reviewed) : null), [draft, storeName, reviewed]);
 
@@ -177,23 +169,15 @@ export default function BookingEditor() {
                 <a href={liveLink} target="_blank" rel="noreferrer" className="h-9 px-3 rounded-lg border border-slate-200 text-[13px] font-semibold text-slate-700 inline-flex items-center gap-1.5 hover:bg-slate-50">
                   <ExternalLink className="w-4 h-4" /> Abrir
                 </a>
-                {qr && (
-                  <a href={qr} download={`qr-${agenda.bookingSlug}.png`} className="h-9 px-3 rounded-lg border border-slate-200 text-[13px] font-semibold text-slate-700 inline-flex items-center gap-1.5 hover:bg-slate-50">
-                    <Download className="w-4 h-4" /> Descargar QR
-                  </a>
-                )}
               </>
             )}
           </div>
           {published && (
-            <div className="flex items-center gap-4">
-              {qr && <img src={qr} alt="Código QR de la página de reservas" className="w-24 h-24 rounded-lg border border-slate-200" />}
-              <div className="text-xs text-slate-600 space-y-1 min-w-0">
-                <p className="font-mono text-slate-800 break-all">{liveLink}</p>
-                <button onClick={() => save({ bookingEnabled: false })} className="text-slate-500 hover:text-red-600">
-                  Despublicar
-                </button>
-              </div>
+            <div className="text-xs text-slate-600 space-y-1 min-w-0">
+              <p className="font-mono text-slate-800 break-all">{liveLink}</p>
+              <button onClick={() => save({ bookingEnabled: false })} className="text-slate-500 hover:text-red-600">
+                Despublicar
+              </button>
             </div>
           )}
           {published && (
@@ -231,6 +215,8 @@ export default function BookingEditor() {
             </div>
           )}
         </div>
+
+        {published && <QrDesigner agenda={{ ...draft, bookingSlug: agenda.bookingSlug }} name={preview.business.name} link={liveLink} />}
 
         {/* look */}
         <div className={`${card} p-5 space-y-4`}>
