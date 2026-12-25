@@ -72,7 +72,7 @@ function ChatRow({ c, now, multi }: { c: HomeChat; now: number; multi: boolean }
           <div className="min-w-0">
             <p className="flex items-baseline gap-2 min-w-0">
               <span className="text-[15px] font-semibold text-slate-900 truncate">{c.name}</span>
-              <span className="text-xs text-slate-400 shrink-0">hace {ago(c.since, now)}</span>
+              <span className="text-xs text-slate-400 shrink-0">{`hace ${ago(c.since, now)}`.replace('hace ahora', 'ahora')}</span>
             </p>
             <div className="mt-1 flex flex-wrap gap-1">
               {c.waiting ? (

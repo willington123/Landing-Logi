@@ -6,6 +6,7 @@ import { adFromReferral, type AdRef } from '@/lib/ads';
 import { createHmac, timingSafeEqual } from 'crypto';
 import { waConfig, type WaConfig } from '@/lib/server/integrations';
 import { guessVars } from '@/lib/broadcast';
+import { UNREADABLE_TEXT } from '@/lib/wa-unreadable';
 
 export const GRAPH_VERSION = process.env.META_GRAPH_VERSION || 'v26.0';
 const GRAPH = `https://graph.facebook.com/${GRAPH_VERSION}`;
@@ -488,6 +489,10 @@ export function messageText(m: any): { text: string; payload: string; isButton: 
       break;
     case 'location': // shared location: readable for the team, the assistant and the order
       text = locationText(m.location) || '[location]';
+      break;
+    case 'unsupported':
+    case 'errors':
+      text = UNREADABLE_TEXT;
       break;
     default:
       text = m[m.type]?.caption ? `[${m.type}] ${m[m.type].caption}` : `[${m.type}]`;
