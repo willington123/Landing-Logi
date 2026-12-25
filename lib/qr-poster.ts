@@ -93,15 +93,15 @@ function drawCode(c: Ctx, url: string, x: number, y: number, size: number, color
     }
   }
   c.fill();
+  // The three big squares stay almost square: with rounder corners, stricter readers stop finding the code.
   for (const [ex, ey] of [[0, 0], [n - 7, 0], [0, n - 7]]) {
     const px = x + ex * u;
     const py = y + ey * u;
     c.fillStyle = color;
-    rounded(c, px, py, 7 * u, 7 * u, 1.6 * u);
+    rounded(c, px, py, 7 * u, 7 * u, 0.5 * u);
     c.fill();
     c.fillStyle = '#ffffff';
-    rounded(c, px + u, py + u, 5 * u, 5 * u, 0.9 * u);
-    c.fill();
+    c.fillRect(px + u, py + u, 5 * u, 5 * u);
     c.fillStyle = color;
     rounded(c, px + 2 * u, py + 2 * u, 3 * u, 3 * u, 0.6 * u);
     c.fill();
