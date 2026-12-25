@@ -9,6 +9,7 @@ import { processDailySummary } from '@/lib/server/daily-summary';
 import { processFollowUps } from '@/lib/server/followup';
 import { processAppointmentReminders, processComeBack } from '@/lib/server/agenda-reminders';
 import { integrationsOrg, runWithOrg } from '@/lib/server/tenant';
+import { rawDb } from '@/lib/server/supabase';
 import { orgsWithConnections } from '@/lib/server/integrations';
 import { orgsWithFlows, processFlows } from '@/lib/server/flows';
 import { processBilling, runBillingNotices } from '@/lib/server/billing';
@@ -71,28 +72,61 @@ async function noteDeniedForOrg() {
   }
 }
 
-// Runs the pending work of every store with WhatsApp or Vapi connected (each inside its own store).
+const PARALLEL = 5; // stores looked after at the same time
+const PER_STORE_MS = 40_000; // one busy store can't use up everybody's time
+const JUST_RAN_MS = 60_000; // another run is with this store, or just was
+const CRON_MS = 200_000; // the scheduled task may take 300 s (maxDuration); no store starts after this
+const VISIT_MS = 40_000; // started by a visit or the panel: short
+
+// The main store first (its lastRunAt tells everyone that a run started), then those that have waited longest: if the
+// time runs out, the stores left behind are the first ones next time.
+async function storesInOrder(): Promise<string[]> {
+  const main = integrationsOrg();
+  const [connected, flows, runs] = await Promise.all([
+    orgsWithConnections().catch(() => [main]),
+    orgsWithFlows().catch(() => [] as string[]),
+    rawDb()
+      .from('settings')
+      .select('org_id, at:data->>lastRunAt')
+      .eq('id', 'scheduler')
+      .then((r: any) => new Map<string, string>((r.data || []).map((x: any) => [x.org_id, x.at || '']))),
+  ]);
+  const last = (org: string) => runs.get(org) || '';
+  const fresh = new Date(Date.now() - JUST_RAN_MS).toISOString();
+  const rest = Array.from(new Set([...connected, ...flows])).filter((o) => o !== main && last(o) < fresh);
+  return [main, ...rest.sort((a, b) => (last(a) < last(b) ? -1 : last(a) > last(b) ? 1 : 0))];
+}
+
+// Runs the pending work of every store with WhatsApp or Vapi connected (each inside its own store), a few at a time.
 // Returns the main store's result plus how many stores ran.
 export async function runScheduled(origin?: string, source: RunSource = 'cron') {
-  const orgs = cloudEnabled()
-    ? Array.from(new Set([...(await orgsWithConnections().catch(() => [integrationsOrg()])), ...(await orgsWithFlows().catch(() => [] as string[]))]))
-    : [integrationsOrg()];
-  const deadline = Date.now() + 40000; // follow-ups (Claude) stop here; the next run continues
+  const orgs = cloudEnabled() ? await storesInOrder() : [integrationsOrg()];
+  const started = Date.now();
+  const end = started + (source === 'cron' ? CRON_MS : VISIT_MS);
   let main: Awaited<ReturnType<typeof runScheduledForOrg>> = { calls: null, whatsapp: null, followUps: null, reminders: null, comeBack: null };
-  for (const org of orgs) {
-    const r = await runWithOrg(org, () => runScheduledForOrg(origin, source, deadline)).catch((e) => {
-      console.error('Tareas programadas:', org, e);
-      return { calls: null, whatsapp: null, followUps: null, reminders: null, comeBack: null };
-    });
-    if (org === integrationsOrg()) main = r;
-  }
+  let next = 0;
+  const worker = async () => {
+    while (next < orgs.length && Date.now() < end) {
+      const org = orgs[next++];
+      // Mass sends go on after the answer, within what is left of the function's 300 s.
+      const sendMs = source === 'cron' ? Math.min(240_000, started + 280_000 - Date.now()) : 40_000;
+      const r = await runWithOrg(org, () => runScheduledForOrg(origin, source, Math.min(end, Date.now() + PER_STORE_MS), sendMs)).catch((e) => {
+        console.error('Tareas programadas:', org, e);
+        return null;
+      });
+      if (r && org === integrationsOrg()) main = r;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PARALLEL, orgs.length) }, worker));
+  const waiting = orgs.length - next;
+  if (waiting) console.warn(`Tareas programadas: ${waiting} de ${orgs.length} tiendas quedan de primeras en la próxima revisión`);
   // Plans: automatic monthly charges and payments Wompi hasn't confirmed yet (platform-wide).
   const billing = cloudEnabled() ? await processBilling().catch((e) => ({ error: String(e?.message || e) })) : null;
   const notices = cloudEnabled() ? await runBillingNotices().catch((e) => ({ error: String(e?.message || e) })) : null;
-  return { ...main, stores: orgs.length, billing, notices };
+  return { ...main, stores: next, waiting, ms: Date.now() - started, billing, notices };
 }
 
-async function runScheduledForOrg(origin: string | undefined, source: RunSource, deadline = Date.now() + 40000) {
+async function runScheduledForOrg(origin: string | undefined, source: RunSource, deadline: number, sendMs: number) {
   if (!cloudEnabled()) return { calls: null, whatsapp: null, followUps: null, reminders: null, comeBack: null };
   const info = await noteRun(source).catch(() => null);
   if (info && !info.shipSweptAt)
@@ -112,7 +146,7 @@ async function runScheduledForOrg(origin: string | undefined, source: RunSource,
   // The store's own flows: waits that ended and chats that went quiet.
   await processFlows(new Date(), deadline).catch((e) => console.error('Flujos:', e));
   // Mass sends whose time came, or left halfway: they go on after this run answers.
-  await (await import('@/lib/server/broadcasts')).processBroadcasts(source === 'cron' ? 240_000 : 40_000).catch((e) => console.error('Envíos masivos:', e));
+  await (await import('@/lib/server/broadcasts')).processBroadcasts(sendMs).catch((e) => console.error('Envíos masivos:', e));
   // Shopify abandoned carts whose wait ended.
   await (await import('@/lib/server/shopify-carts')).processCarts(new Date()).catch((e) => console.error('Carritos Shopify:', e));
   // Products running out.
