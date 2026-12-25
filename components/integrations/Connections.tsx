@@ -156,6 +156,7 @@ function EmbeddedSignup({ info, onDone }: { info: IntegrationsInfo['embedded']; 
   // phone = the number stays in the WhatsApp Business app too (the store scans a QR); new = a number only for Konnexa.
   const [kind, setKind] = useState<'phone' | 'new'>('phone');
   const [busy, setBusy] = useState(false);
+  const [finishing, setFinishing] = useState(false); // the popup is done; Meta is turning the number on
   const [error, setError] = useState<string | null>(null);
   const start = async () => {
     const onPhone = kind === 'phone';
@@ -188,6 +189,7 @@ function EmbeddedSignup({ info, onDone }: { info: IntegrationsInfo['embedded']; 
         }),
       );
       if (!code) throw new Error(fbError || 'Se canceló la conexión con Facebook.');
+      setFinishing(true);
       // The session message (account and number) can arrive a bit after the login callback.
       for (let i = 0; i < 20 && !session.phoneNumberId && !session.coexist; i++) await new Promise((r) => setTimeout(r, 250));
       // Without it, the server finds the account and number from what was shared in the popup.
@@ -197,6 +199,7 @@ function EmbeddedSignup({ info, onDone }: { info: IntegrationsInfo['embedded']; 
       setError(e.message);
     } finally {
       window.removeEventListener('message', onMessage);
+      setFinishing(false);
       setBusy(false);
     }
   };
@@ -243,6 +246,7 @@ function EmbeddedSignup({ info, onDone }: { info: IntegrationsInfo['embedded']; 
       </button>
       <p className="text-[11px] text-slate-500">{kind === 'phone' ? 'En la ventana de Facebook escribes tu número y escaneas el QR con WhatsApp Business. Si aceptas compartir tus chats, llegan los de los últimos 6 meses.' : 'Eliges tu portafolio y tu número de WhatsApp en una ventana de Facebook. Sin copiar claves.'}
       </p>
+      {finishing && <p role="status" className="text-xs font-semibold text-slate-700">Meta está activando tu número. Puede tardar hasta un minuto: no cierres esta página.</p>}
       {error && <p className="text-xs text-red-600">{error}</p>}
     </div>
   );
