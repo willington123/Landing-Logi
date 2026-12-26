@@ -93,12 +93,16 @@ export function LateModal({ agenda, staffId, onClose, onDone }: { agenda: Agenda
         </p>
         {done.failed.length > 0 && (
           <div className="text-[13px] text-amber-900 bg-amber-50 rounded-lg px-3 py-2 space-y-1">
-            <p>No pudimos avisarles. Escríbeles tú:</p>
+            <p>No pudimos avisarles. Hazlo tú:</p>
             {done.failed.map((f) => (
               <p key={f.phone + f.name}>
-                <Link href={`/crm?c=${f.phone}`} className="font-semibold underline">
-                  {f.name}
-                </Link>
+                {f.phone ? (
+                  <Link href={`/crm?c=${f.phone}`} className="font-semibold underline">
+                    {f.name}
+                  </Link>
+                ) : (
+                  f.name
+                )}
                 : {f.error}
               </p>
             ))}

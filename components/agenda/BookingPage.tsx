@@ -2,7 +2,7 @@
 
 // Public booking page (konnexa.lat/citas/<slug>): the business and its services → who, day and time → name and WhatsApp.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, CalendarCheck2, Check, ChevronRight, Clock, Instagram, Loader2, MapPin, MessageCircle, Star, Users, X } from 'lucide-react';
+import { ArrowLeft, CalendarCheck2, Check, ChevronRight, Clock, Gift, Instagram, Loader2, MapPin, MessageCircle, Star, Users, X } from 'lucide-react';
 import { addDays, DAY_NAMES, formatWhen, localParts, time12, type BookingInfo } from '@/lib/agenda';
 import SlotChooser, { dayText, type Pick } from '@/components/agenda/SlotChooser';
 import { Avatar, CalendarButtons, Stars, duration, mapsLink, money, theme } from '@/components/agenda/booking-ui';
@@ -377,6 +377,11 @@ export default function BookingPage({ slug, info, preview = false, slotsUrl, nex
               </a>
             )}
             {b.intro && <p className="text-[15px] text-slate-700 max-w-prose">{b.intro}</p>}
+            {b.loyalty && (
+              <p className="text-[14px] font-medium text-slate-800 flex items-start gap-2">
+                <Gift className="w-4 h-4 mt-0.5 shrink-0" /> {b.loyalty}
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
             {b.address && (

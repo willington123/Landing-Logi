@@ -14,14 +14,17 @@ import {
   bookingInfo,
   formatWhen,
   freeSlots,
+  loyaltyCard,
   localParts,
   planDelay,
   time12,
+  walkInStart,
   zonedToUtc,
   type AgendaSettings,
   type Appointment,
   type BookingInfo,
   type DelayPlan,
+  type LoyaltyCard,
   type AppointmentStatus,
   type Slot,
 } from '@/lib/agenda';
@@ -72,6 +75,7 @@ function fromRow(r: any): Appointment {
     createdAt: r.created_at,
     review: d.review || undefined,
     reviewAsked: d.reviewAsked || undefined,
+    reward: d.reward || undefined,
   };
 }
 
@@ -225,6 +229,14 @@ export async function bookAppointment(input: BookInput, a?: AgendaSettings): Pro
     created_at: now,
     updated_at: now,
   };
+  await insertKeepingFirst(row, agenda, slot);
+  const appt = fromRow(row);
+  await (await import('@/lib/server/flows')).emitFlowEvent({ type: 'appointment_created', appt });
+  if (input.source !== 'panel') await tellTeam('📅 Nueva cita', appt, agenda);
+  return appt;
+}
+
+async function insertKeepingFirst(row: { id: string } & Record<string, unknown>, agenda: AgendaSettings, slot: Slot) {
   const { error } = await (await db()).from('appointments').insert(row);
   if (error) throw new Error(error.message);
   // Two people booking the same minute: keep the first one.
@@ -233,10 +245,102 @@ export async function bookAppointment(input: BookInput, a?: AgendaSettings): Pro
     await (await db()).from('appointments').delete().eq('id', row.id);
     throw new AgendaError('Ese horario se acaba de ocupar. Elige otro, por favor.');
   }
-  const appt = fromRow(row);
-  await (await import('@/lib/server/flows')).emitFlowEvent({ type: 'appointment_created', appt });
-  if (input.source !== 'panel') await tellTeam('📅 Nueva cita', appt, agenda);
-  return appt;
+}
+
+// Somebody came in without an appointment: when each professional can take them today.
+export async function walkInOptions(serviceId: string, a?: AgendaSettings): Promise<{ staffId: string; start: string }[]> {
+  const agenda = a || (await getAgenda());
+  const now = new Date();
+  const { date } = localParts(now, agenda.timezone);
+  const busy = await busyBetween(zonedToUtc(date, '00:00', agenda.timezone).toISOString(), zonedToUtc(addDays(date, 1), '00:00', agenda.timezone).toISOString());
+  return agenda.staff.flatMap((p) => {
+    const start = walkInStart(agenda, serviceId, p.id, busy, now);
+    return start ? [{ staffId: p.id, start }] : [];
+  });
+}
+
+// Adds them to the agenda, confirmed. The phone is optional and no message goes out: the customer is standing there.
+export async function addWalkIn(input: { serviceId: string; staffId: string; start: string; customerName: string; phone: string }): Promise<Appointment> {
+  const agenda = await getAgenda();
+  const service = agenda.services.find((s) => s.id === input.serviceId && s.active);
+  if (!service) throw new AgendaError('Ese servicio no existe o no está activo.');
+  const phone = input.phone.trim() ? normalizePhone(input.phone) : '';
+  if (phone && phone.length < 8) throw new AgendaError('Revisa el celular, o déjalo vacío.');
+  const start = (await walkInOptions(service.id, agenda)).find((o) => o.staffId === input.staffId)?.start;
+  // A few minutes may have gone by since they saw the time; more than that means someone took it.
+  if (!start || new Date(start).getTime() - new Date(input.start).getTime() > 10 * 60000 || !(new Date(input.start).getTime() > 0)) throw new AgendaError('Ese espacio se acaba de ocupar. Mira los horarios otra vez.');
+  const slot = { start, end: new Date(new Date(start).getTime() + service.durationMin * 60000).toISOString(), staffId: input.staffId, time: '' };
+  const now = new Date().toISOString();
+  const row = {
+    id: `apt-${randomUUID().slice(0, 12)}`,
+    service_id: service.id,
+    staff_id: slot.staffId,
+    start_at: slot.start,
+    end_at: slot.end,
+    status: 'confirmed',
+    customer_name: input.customerName.trim().slice(0, 80) || 'Cliente sin cita',
+    phone,
+    data: { source: 'walkin', reminders: { r24: now, r2: now } },
+    created_at: now,
+    updated_at: now,
+  };
+  await insertKeepingFirst(row, agenda, slot);
+  return fromRow(row);
+}
+
+// ---------- frequent customers ----------
+
+const cardAppointments = async (a: AgendaSettings, phone?: string): Promise<Appointment[]> => {
+  const rows: any[] = [];
+  for (;;) {
+    let q = (await db()).from('appointments').select('*').in('status', ['pending', 'confirmed', 'completed']);
+    q = phone ? q.eq('phone', phone) : q.neq('phone', '');
+    if (a.loyalty.from) q = q.gte('start_at', zonedToUtc(a.loyalty.from, '00:00', a.timezone).toISOString());
+    const { data, error } = await q.order('start_at', { ascending: true }).order('id', { ascending: true }).range(rows.length, rows.length + PAGE - 1);
+    if (error) throw new Error(error.message);
+    rows.push(...(data || []));
+    if ((data || []).length < PAGE) return rows.map(fromRow);
+  }
+};
+
+// exceptId: the card as it is without that appointment, to know if it can be paid with a reward.
+export async function customerCard(a: AgendaSettings, phone: string, exceptId?: string): Promise<LoyaltyCard | null> {
+  if (!a.loyalty.enabled || !phone) return null;
+  return loyaltyCard(a.loyalty, a.timezone, (await cardAppointments(a, phone)).filter((x) => x.id !== exceptId));
+}
+
+// Everybody with visits, the ones with rewards waiting first.
+export async function frequentCustomers(a: AgendaSettings) {
+  const by = new Map<string, Appointment[]>();
+  for (const x of await cardAppointments(a)) by.set(x.phone, [...(by.get(x.phone) || []), x]);
+  return Array.from(by.entries())
+    .map(([phone, list]) => ({ phone, name: list[list.length - 1].customerName, attended: list.filter((x) => x.status === 'completed').length, card: loyaltyCard(a.loyalty, a.timezone, list) }))
+    .filter((c) => c.attended)
+    .sort((x, y) => y.card.available - x.card.available || y.attended - x.attended);
+}
+
+// Uses a reward in an appointment, or takes it back.
+export async function setReward(id: string, on: boolean): Promise<Appointment> {
+  const a = await getAgenda();
+  const x = await getAppointment(id);
+  if (!x) throw new AgendaError('Cita no encontrada.');
+  if (!on) {
+    await patchAppointmentData(id, { reward: null });
+    return { ...x, reward: undefined };
+  }
+  if (x.reward) return x;
+  if (x.status === 'cancelled' || x.status === 'no_show') throw new AgendaError('Esa cita no se atendió.');
+  if (!(await customerCard(a, x.phone, id))?.available) throw new AgendaError('Este cliente no tiene bonos por usar.');
+  const reward = { text: a.loyalty.reward, discount: a.loyalty.discount, cost: a.loyalty.every, at: new Date().toISOString() };
+  await patchAppointmentData(id, { reward });
+  // The same reward used in two appointments at once: neither keeps it, and they try again.
+  const all = await cardAppointments(a, x.phone);
+  const spent = all.reduce((n, y) => n + (y.reward?.cost || 0), 0);
+  if (spent > all.filter((y) => y.status === 'completed' && !y.reward).length) {
+    await patchAppointmentData(id, { reward: null });
+    throw new AgendaError('Ese bono se acaba de usar en otra cita.');
+  }
+  return { ...x, reward };
 }
 
 // Notice on the team's phones: something changed in the agenda without them. Never throws.
@@ -258,7 +362,7 @@ export async function setAppointmentStatus(id: string, status: AppointmentStatus
   const { error } = await (await db()).from('appointments').update({ status, updated_at: new Date().toISOString() }).eq('id', id);
   if (error) throw new Error(error.message);
   const appt = { ...cur, status };
-  await (await import('@/lib/server/flows')).emitFlowEvent({ type: 'appointment_status', appt, from: cur.status });
+  if (appt.phone) await (await import('@/lib/server/flows')).emitFlowEvent({ type: 'appointment_status', appt, from: cur.status });
   return appt;
 }
 

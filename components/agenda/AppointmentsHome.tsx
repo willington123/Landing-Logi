@@ -5,7 +5,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { CalendarCheck2, CalendarDays, Check, Clock, Copy, Globe, TrendingUp } from 'lucide-react';
-import { addDays, localParts, STATUS_LABEL, type AgendaSettings, type Appointment } from '@/lib/agenda';
+import { addDays, chargedFor, localParts, STATUS_LABEL, type AgendaSettings, type Appointment } from '@/lib/agenda';
 
 const card = 'bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.04)]';
 const money = (v: number) => `$${Math.round(v).toLocaleString('es-CO')}`;
@@ -42,7 +42,7 @@ export default function AppointmentsHome() {
   const active = (x: Appointment) => x.status !== 'cancelled';
   const todays = week.filter((x) => localParts(new Date(x.start), tz).date === today && active(x)).sort((a, b) => a.start.localeCompare(b.start));
   const toConfirm = week.filter((x) => x.status === 'pending' && new Date(x.start).getTime() > Date.now());
-  const income = month.filter((x) => x.status === 'completed').reduce((s, x) => s + (agenda.services.find((v) => v.id === x.serviceId)?.price || 0), 0);
+  const income = month.filter((x) => x.status === 'completed').reduce((s, x) => s + chargedFor(agenda, x), 0);
   const link = agenda.bookingEnabled && agenda.bookingSlug ? `${window.location.origin}/citas/${agenda.bookingSlug}` : '';
   const stats = [
     { label: 'Citas hoy', value: String(todays.length), Icon: CalendarDays, tone: 'text-brand-navy bg-brand-navy/[0.07]' },

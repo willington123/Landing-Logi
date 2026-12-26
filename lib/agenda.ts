@@ -75,6 +75,17 @@ export interface AgendaSettings {
   blocks: AgendaBlock[]; // written only by /api/agenda/blocks
   comeBackEnabled: boolean; // "vuelve pronto" messages (marketing template)
   comeBackTemplate: string;
+  loyalty: Loyalty;
+}
+
+// Card for frequent customers: every so many attended appointments they win something.
+export interface Loyalty {
+  enabled: boolean;
+  every: number; // attended appointments per reward
+  reward: string; // "Corte gratis"
+  discount: number; // % taken off the appointment where it's used (100 = free), for the income in Reportes
+  from: string; // count from this local date; '' = all of them
+  tell: boolean; // free message when it's won
 }
 
 export type AppointmentStatus = 'pending' | 'confirmed' | 'cancelled' | 'completed' | 'no_show';
@@ -97,11 +108,12 @@ export interface Appointment {
   customerName: string;
   phone: string;
   notes?: string;
-  source?: 'whatsapp_bot' | 'panel' | 'page';
+  source?: 'whatsapp_bot' | 'panel' | 'page' | 'walkin'; // walkin: came in without an appointment
   reminders?: { r24?: string; r2?: string }; // when each reminder went out
   createdAt?: string;
   review?: Review;
   reviewAsked?: string;
+  reward?: { text: string; discount: number; cost: number; at: string }; // reward used here, and the visits it cost
 }
 
 // The customer's opinion, given from the private link of an appointment they attended.
@@ -175,6 +187,7 @@ export const DEFAULT_AGENDA: AgendaSettings = {
   blocks: [],
   comeBackEnabled: false,
   comeBackTemplate: 'volver_cita',
+  loyalty: { enabled: false, every: 10, reward: '', discount: 100, from: '', tell: true },
 };
 
 export const newStaffSchedule = (): Record<string, TimeRange[]> => JSON.parse(JSON.stringify(WEEK));
@@ -244,6 +257,7 @@ export function cleanAgenda(input: any): AgendaSettings | string {
     };
   });
   if (staff.some((p) => !p.name)) return 'Cada profesional necesita un nombre.';
+  if (input?.loyalty?.enabled && !str(input.loyalty.reward, 60)) return 'Escribe qué gana el cliente frecuente.';
   if (input?.bookingEnabled && slugify(str(input?.bookingSlug, 60)).length < 3) return 'Elige la dirección de tu página de reservas (mínimo 3 letras).';
   const tz = str(input?.timezone, 60) || DEFAULT_AGENDA.timezone;
   try {
@@ -284,6 +298,14 @@ export function cleanAgenda(input: any): AgendaSettings | string {
     askReview: Boolean(input?.askReview),
     comeBackEnabled: Boolean(input?.comeBackEnabled),
     comeBackTemplate: str(input?.comeBackTemplate, 120).replace(/[^a-z0-9_]/g, '') || DEFAULT_AGENDA.comeBackTemplate,
+    loyalty: {
+      enabled: Boolean(input?.loyalty?.enabled),
+      every: int(input?.loyalty?.every, 2, 50, 10),
+      reward: str(input?.loyalty?.reward, 60),
+      discount: int(input?.loyalty?.discount, 1, 100, 100),
+      from: DATE.test(String(input?.loyalty?.from || '')) ? String(input.loyalty.from) : '',
+      tell: input?.loyalty?.tell !== false,
+    },
   };
 }
 
@@ -379,6 +401,7 @@ export interface BookingInfo {
     closedDates: string[]; // days nobody attends
     selfManage: boolean;
     cancelNoticeMin: number;
+    loyalty: string; // "Cada 10 visitas: Corte gratis"
   };
   services: { id: string; name: string; durationMin: number; price: number; description: string; category: string; photo: string }[];
   staff: { id: string; name: string; role: string; photo: string; serviceIds: string[] }[];
@@ -418,6 +441,7 @@ export function bookingInfo(a: AgendaSettings, storeName: string, whatsapp: stri
       closedDates: Array.from(new Set([...a.closedDays.filter((d) => d >= today), ...(staff[0]?.daysOff || []).filter((d) => d >= today && staff.every((p) => p.daysOff.includes(d)))])),
       selfManage: a.selfManage,
       cancelNoticeMin: a.cancelNoticeMin,
+      loyalty: a.loyalty.enabled ? `Cada ${a.loyalty.every} visitas: ${a.loyalty.reward}` : '',
     },
     services: a.services.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name, durationMin: s.durationMin, price: s.price, description: s.description || '', category: s.category || '', photo: s.photo || '' })),
     staff: staff.map((p) => ({ id: p.id, name: p.name, role: p.role || '', photo: p.photo || '', serviceIds: p.serviceIds })),
@@ -474,6 +498,54 @@ export function freeSlots(
     }
   }
   return Array.from(byTime.values()).sort((x, y) => x.start.localeCompare(y.start));
+}
+
+// ---------- frequent customers ----------
+
+export interface LoyaltyCard {
+  visits: number; // toward the next reward
+  every: number;
+  available: number; // rewards won and not used
+  reward: string;
+}
+
+// The card comes from one customer's appointments, nothing is stored: attended ones add a visit, and one with a reward
+// takes away what it cost instead. A cancelled appointment gives its reward back.
+export function loyaltyCard(l: Loyalty, tz: string, appts: Appointment[]): LoyaltyCard {
+  let points = 0;
+  for (const x of appts) {
+    if (l.from && localParts(new Date(x.start), tz).date < l.from) continue;
+    if (x.reward) points -= x.status === 'cancelled' || x.status === 'no_show' ? 0 : x.reward.cost;
+    else if (x.status === 'completed') points++;
+  }
+  points = Math.max(0, points);
+  return { visits: points % l.every, every: l.every, available: Math.floor(points / l.every), reward: l.reward };
+}
+
+// What an appointment brings in, with its reward taken off.
+export const chargedFor = (a: AgendaSettings, x: Appointment) => ((a.services.find((s) => s.id === x.serviceId)?.price || 0) * (100 - (x.reward?.discount || 0))) / 100;
+
+// ---------- without an appointment ----------
+
+// When a professional can take someone who has just come in: now (to the last five minutes) or their first gap today
+// where the service fits. Doesn't use the grid of freeSlots(): the customer is already here.
+export function walkInStart(a: AgendaSettings, serviceId: string, staffId: string, busy: { staffId: string; start: string; end: string }[], now: Date): string | null {
+  const service = a.services.find((s) => s.id === serviceId && s.active);
+  const p = staffForService(a, serviceId).find((x) => x.id === staffId);
+  if (!service || !p) return null;
+  const { date, hhmm } = localParts(now, a.timezone);
+  const midnight = zonedToUtc(date, '00:00', a.timezone).getTime();
+  const min = (iso: string) => (new Date(iso).getTime() - midnight) / MIN_MS;
+  const taken = [
+    ...busy.filter((b) => b.staffId === staffId).map((b) => [min(b.start) - a.bufferMin, min(b.end) + a.bufferMin]),
+    ...a.blocks.filter((b) => b.date === date && (!b.staffId || b.staffId === staffId)).map((b) => [toMin(b.start), toMin(b.end)]),
+  ].sort((x, y) => x[0] - y[0]);
+  for (const r of workRanges(a, p, date)) {
+    let at = Math.max(Math.floor(toMin(hhmm) / 5) * 5, toMin(r.start));
+    for (const [s, e] of taken) if (at + service.durationMin > s && at < e) at = Math.ceil(e / 5) * 5;
+    if (at + service.durationMin <= toMin(r.end)) return zonedToUtc(date, fromMin(at), a.timezone).toISOString();
+  }
+  return null;
 }
 
 // ---------- "Voy atrasado" ----------

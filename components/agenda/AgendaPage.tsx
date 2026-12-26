@@ -10,6 +10,7 @@ import { addDays, canReview, localParts, STATUS_LABEL, time12, toMin, type Agend
 import { card, input, primary, SaveBar, ServicesEditor, SettingsEditor, StaffEditor } from '@/components/agenda/AgendaSetup';
 import { DayView, MonthView, STATUS_STYLE, WeekView } from '@/components/agenda/CalendarViews';
 import { call, Modal, NotifyBox } from '@/components/agenda/agenda-ui';
+import { LoyaltyBox, WalkInForm } from '@/components/agenda/Loyalty';
 import { LateModal, MyDay } from '@/components/agenda/MyDay';
 import AgendaReports from '@/components/agenda/AgendaReports';
 
@@ -324,6 +325,7 @@ export default function AgendaPage() {
           agenda={agenda}
           date={date}
           preset={creating}
+          focus={focus}
           onClose={() => setCreating(null)}
           list={list}
           onBlocks={(blocks) => {
@@ -422,18 +424,18 @@ function SlotPicker({ agenda, serviceId, staffId, date, except, value, onPick }:
   );
 }
 
-function NewAppointmentModal(p: { agenda: AgendaSettings; date: string; list: Appointment[]; preset: { time?: string; staffId?: string; block?: boolean }; onClose: () => void; onCreated: () => void; onBlocks: (b: AgendaBlock[]) => void }) {
-  const [block, setBlock] = useState(Boolean(p.preset.block));
+function NewAppointmentModal(p: { agenda: AgendaSettings; focus: string; date: string; list: Appointment[]; preset: { time?: string; staffId?: string; block?: boolean }; onClose: () => void; onCreated: () => void; onBlocks: (b: AgendaBlock[]) => void }) {
+  const [mode, setMode] = useState<'book' | 'now' | 'block'>(p.preset.block ? 'block' : 'book');
   return (
-    <Modal title={block ? 'Bloquear horario' : 'Nueva cita'} onClose={p.onClose}>
+    <Modal title={mode === 'block' ? 'Bloquear horario' : mode === 'now' ? 'Llegó sin cita' : 'Nueva cita'} onClose={p.onClose}>
       <div className="flex rounded-lg border border-slate-200 overflow-hidden">
-        {([[false, 'Cita'], [true, 'Bloqueo']] as const).map(([v, label]) => (
-          <button key={label} type="button" aria-pressed={block === v} onClick={() => setBlock(v)} className={`flex-1 h-9 text-[13px] font-medium ${block === v ? 'bg-slate-900 text-white' : 'bg-white text-slate-600'}`}>
+        {([['book', 'Agendar'], ['now', 'Llegó sin cita'], ['block', 'Bloqueo']] as const).map(([v, label]) => (
+          <button key={label} type="button" aria-pressed={mode === v} onClick={() => setMode(v)} className={`flex-1 h-9 text-[13px] font-medium ${mode === v ? 'bg-slate-900 text-white' : 'bg-white text-slate-600'}`}>
             {label}
           </button>
         ))}
       </div>
-      {block ? <BlockForm {...p} /> : <AppointmentForm {...p} />}
+      {mode === 'block' ? <BlockForm {...p} /> : mode === 'now' ? <WalkInForm agenda={p.agenda} staffId={p.preset.staffId || p.focus} onCreated={p.onCreated} /> : <AppointmentForm {...p} />}
     </Modal>
   );
 }
@@ -568,7 +570,7 @@ function MoveModal({ agenda, appt, date, time, staffId, onClose, onMoved }: { ag
         )}
         .
       </p>
-      <NotifyBox checked={notify} onChange={setNotify} />
+      {appt.phone && <NotifyBox checked={notify} onChange={setNotify} />}
       {err && <p className="text-xs text-red-600">{err}</p>}
       <button
         disabled={busy}
@@ -576,7 +578,7 @@ function MoveModal({ agenda, appt, date, time, staffId, onClose, onMoved }: { ag
           setBusy(true);
           setErr('');
           try {
-            const d = await call(`/api/agenda/appointments/${appt.id}`, 'PATCH', { date, time, staffId, notify });
+            const d = await call(`/api/agenda/appointments/${appt.id}`, 'PATCH', { date, time, staffId, notify: notify && Boolean(appt.phone) });
             if (d.notice && !d.notice.ok) setFailed(d.notice.error);
             else onMoved();
           } catch (e: any) {
@@ -764,10 +766,10 @@ function AppointmentModal({ agenda, appt, onClose, onChanged }: { agenda: Agenda
         <p>
           {dateLabel(lp.date)}, {time12(lp.hhmm)} {staff && <span>· con {staff.name}</span>}
         </p>
-        <p>+{appt.phone}</p>
+        {appt.phone && <p>+{appt.phone}</p>}
         {appt.notes && <p className="text-slate-500">Notas: {appt.notes}</p>}
         <p className="text-[11px] text-slate-400">
-          {appt.source === 'whatsapp_bot' ? 'Agendada por el asistente de WhatsApp' : appt.source === 'panel' ? 'Agendada desde el panel' : appt.source === 'page' ? 'Agendada desde tu página de reservas' : ''}
+          {appt.source === 'whatsapp_bot' ? 'Agendada por el asistente de WhatsApp' : appt.source === 'panel' ? 'Agendada desde el panel' : appt.source === 'page' ? 'Agendada desde tu página de reservas' : appt.source === 'walkin' ? 'Llegó sin cita' : ''}
           {appt.reminders?.r24 ? ' · Recordatorio de 24 h enviado' : ''}
           {appt.reminders?.r2 ? ' · Recordatorio de 2 h enviado' : ''}
         </p>
@@ -803,10 +805,13 @@ function AppointmentModal({ agenda, appt, onClose, onChanged }: { agenda: Agenda
             Corregir: volver a confirmada
           </button>
         )}
-        <Link href={`/crm?c=${appt.phone}`} className={`${btn} border-slate-200 text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5`}>
-          <MessageSquare className="w-4 h-4" /> Abrir chat
-        </Link>
+        {appt.phone && (
+          <Link href={`/crm?c=${appt.phone}`} className={`${btn} border-slate-200 text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5`}>
+            <MessageSquare className="w-4 h-4" /> Abrir chat
+          </Link>
+        )}
       </div>
+      {appt.phone && agenda.loyalty.enabled && <LoyaltyBox key={appt.id + appt.status} appt={appt} onChanged={onChanged} />}
       {moving && (
         <div className="rounded-xl border border-slate-200 p-3 space-y-2">
           <div className="grid grid-cols-2 gap-2">
@@ -823,13 +828,13 @@ function AppointmentModal({ agenda, appt, onClose, onChanged }: { agenda: Agenda
             </select>
           </div>
           <SlotPicker agenda={agenda} serviceId={appt.serviceId} staffId={mv.staffId} date={mv.date} except={appt.id} value={mv.time} onPick={(time, staffId) => setMv({ ...mv, time, staffId: mv.staffId || staffId })} />
-          <NotifyBox checked={notify} onChange={setNotify} />
-          <button disabled={!mv.time || !!busy} onClick={() => act('m', { ...mv, notify })} className={primary}>
+          {appt.phone && <NotifyBox checked={notify} onChange={setNotify} />}
+          <button disabled={!mv.time || !!busy} onClick={() => act('m', { ...mv, notify: notify && Boolean(appt.phone) })} className={primary}>
             {busy === 'm' ? <Loader2 className="w-4 h-4 animate-spin" /> : null} Mover{mv.time ? ` a las ${time12(mv.time)}` : ''}
           </button>
         </div>
       )}
-      {appt.status === 'completed' && <ReviewBox key={appt.id} appt={appt} />}
+      {appt.status === 'completed' && (appt.phone || appt.review) && <ReviewBox key={appt.id} appt={appt} />}
       {failed && <NoticeFailed phone={appt.phone} reason={failed} />}
       {err && <p className="text-xs text-red-600">{err}</p>}
     </Modal>

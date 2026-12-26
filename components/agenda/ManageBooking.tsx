@@ -2,8 +2,8 @@
 
 // "Tu cita" (konnexa.lat/citas/<slug>/cita?c=…): the customer confirms, moves or cancels their own appointment.
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, CalendarClock, Check, Loader2, MapPin, MessageCircle, Star, X } from 'lucide-react';
-import { formatWhen, time12, type AppointmentStatus, type BookingInfo } from '@/lib/agenda';
+import { ArrowLeft, CalendarClock, Check, Gift, Loader2, MapPin, MessageCircle, Star, X } from 'lucide-react';
+import { formatWhen, time12, type AppointmentStatus, type BookingInfo, type LoyaltyCard } from '@/lib/agenda';
 import SlotChooser, { dayText, type Pick } from '@/components/agenda/SlotChooser';
 import { CalendarButtons, Stars, mapsLink, theme } from '@/components/agenda/booking-ui';
 
@@ -32,6 +32,7 @@ const second = 'h-12 w-full rounded-xl border border-slate-200 bg-white text-sla
 export default function ManageBooking({ slug, token }: { slug: string; token: string }) {
   const [info, setInfo] = useState<BookingInfo | null>(null);
   const [x, setX] = useState<Mine | null>(null);
+  const [card, setCard] = useState<LoyaltyCard | null>(null);
   const [mode, setMode] = useState<'view' | 'move' | 'cancel'>('view');
   const [pick, setPick] = useState<Pick | null>(null);
   const [reload, setReload] = useState(0);
@@ -45,7 +46,7 @@ export default function ManageBooking({ slug, token }: { slug: string; token: st
   useEffect(() => {
     fetch(`${api}?c=${c}`, { cache: 'no-store' })
       .then((r) => r.json())
-      .then((d) => (d.success ? (setInfo(d.info), setX(d.appointment)) : setError(d.error)))
+      .then((d) => (d.success ? (setInfo(d.info), setX(d.appointment), setCard(d.card)) : setError(d.error)))
       .catch(() => setError('No pudimos cargar tu cita. Revisa tu conexión.'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -155,6 +156,21 @@ export default function ManageBooking({ slug, token }: { slug: string; token: st
               )}
             </div>
             {error && <p className="rounded-xl bg-red-50 text-red-700 text-sm px-4 py-3">{error}</p>}
+            {card && (
+              <section aria-label="Cliente frecuente" className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+                <h2 className="text-[16px] font-semibold text-slate-900">{card.available > 0 ? `Tienes ${card.available === 1 ? 'un bono' : `${card.available} bonos`}: ${card.reward}` : `Llevas ${card.visits} de ${card.every} visitas`}</h2>
+                {card.every <= 12 && (
+                  <div className="flex flex-wrap gap-2" aria-hidden="true">
+                    {Array.from({ length: card.every }, (_, i) => (
+                      <span key={i} className={`w-8 h-8 rounded-full flex items-center justify-center ${card.available > 0 || i < card.visits ? 'bg-[var(--bk)] text-[var(--bk-ink)]' : 'border border-slate-300 text-slate-400'}`}>
+                        {i === card.every - 1 ? <Gift className="w-4 h-4" /> : (card.available > 0 || i < card.visits) && <Check className="w-4 h-4" />}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <p className="text-[14px] text-slate-600">{card.available > 0 ? 'Pídelo al llegar a tu cita.' : `Al completar ${card.every} ganas: ${card.reward}.`}</p>
+              </section>
+            )}
             {x.review ? (
               <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-2">
                 <p className="text-[14px] text-slate-600">Tu opinión</p>
