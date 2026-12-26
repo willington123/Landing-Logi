@@ -4,7 +4,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Skeleton } from '@/components/layout/Loading';
 import { Loader2 } from 'lucide-react';
-import { addDays, localParts, type AgendaSettings, type Appointment } from '@/lib/agenda';
+import { FrequentCustomers } from '@/components/agenda/Loyalty';
+import { addDays, chargedFor, localParts, type AgendaSettings, type Appointment } from '@/lib/agenda';
 import { card } from '@/components/agenda/AgendaSetup';
 
 type Period = 'month' | 'last' | '30d';
@@ -40,12 +41,11 @@ export default function AgendaReports({ agenda }: { agenda: AgendaSettings }) {
     Promise.all([fetchRange(r.from, r.to), fetchRange(addDays(r.from, -365), addDays(r.from, -1))])
       .then(([cur, prev]) => {
         setList(cur);
-        setBefore(new Set(prev.filter((x) => x.status === 'completed').map((x) => x.phone)));
+        setBefore(new Set(prev.filter((x) => x.status === 'completed' && x.phone).map((x) => x.phone)));
       })
       .catch((e) => setError(e.message));
   }, [r]);
 
-  const price = (x: Appointment) => agenda.services.find((s) => s.id === x.serviceId)?.price || 0;
   const now = Date.now();
   const stats = useMemo(() => {
     const l = list || [];
@@ -57,11 +57,11 @@ export default function AgendaReports({ agenda }: { agenda: AgendaSettings }) {
         done: done.length,
         noShow,
         cancelled: xs.filter((x) => x.status === 'cancelled').length,
-        revenue: done.reduce((a, x) => a + price(x), 0),
+        revenue: done.reduce((a, x) => a + chargedFor(agenda, x), 0),
         unmarked: xs.filter((x) => (x.status === 'pending' || x.status === 'confirmed') && new Date(x.end).getTime() < now).length,
       };
     };
-    const phones = new Set(l.filter((x) => x.status !== 'cancelled').map((x) => x.phone));
+    const phones = new Set(l.filter((x) => x.status !== 'cancelled' && x.phone).map((x) => x.phone));
     return {
       all: of(l),
       byStaff: agenda.staff.map((p) => ({ name: p.name, ...of(l.filter((x) => x.staffId === p.id)) })).filter((x) => x.total || x.cancelled),
@@ -69,6 +69,7 @@ export default function AgendaReports({ agenda }: { agenda: AgendaSettings }) {
       sources: [
         ['Asistente de WhatsApp', l.filter((x) => x.source === 'whatsapp_bot').length],
         ['Página de reservas', l.filter((x) => x.source === 'page').length],
+        ['Llegaron sin cita', l.filter((x) => x.source === 'walkin').length],
         ['Panel', l.filter((x) => x.source === 'panel' || !x.source).length],
       ] as [string, number][],
       customers: phones.size,
@@ -119,6 +120,7 @@ export default function AgendaReports({ agenda }: { agenda: AgendaSettings }) {
               {stats.all.unmarked} {stats.all.unmarked === 1 ? 'cita ya pasó y no está marcada' : 'citas ya pasaron y no están marcadas'} como "Asistió" o "No llegó". Márcalas en el calendario para que los reportes y el mensaje "vuelve pronto" sean exactos.
             </p>
           )}
+          {agenda.loyalty.enabled && <FrequentCustomers box={card} />}
           <div className={`${card} overflow-x-auto`}>
             <p className="px-3 pt-3 text-[13px] font-semibold text-slate-900">Por profesional</p>
             <table className="w-full min-w-[520px]">

@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { cloudEnabled } from '@/lib/server/db';
 import { runWithOrg } from '@/lib/server/tenant';
-import { AgendaError, appointmentFromToken, appointmentLink, bookingPageInfo, canSelfManage, findBookingPage, patchAppointmentData, rescheduleAppointment, setAppointmentStatus, tellTeam } from '@/lib/server/agenda';
+import { AgendaError, appointmentFromToken, appointmentLink, bookingPageInfo, customerCard, canSelfManage, findBookingPage, patchAppointmentData, rescheduleAppointment, setAppointmentStatus, tellTeam } from '@/lib/server/agenda';
 import { addNote } from '@/lib/server/crm-store';
 import { canReview, formatWhen, type AgendaSettings, type Appointment } from '@/lib/agenda';
 import { fail, failFrom, ok } from '@/lib/server/http';
@@ -36,7 +36,11 @@ export async function GET(req: NextRequest, { params }: { params: { slug: string
       const x = await appointmentFromToken(req.nextUrl.searchParams.get('c') || '');
       if (!x) return gone();
       const info = await bookingPageInfo(page);
-      if (!req.nextUrl.searchParams.get('ics')) return ok({ appointment: view(a, x), info });
+      if (!req.nextUrl.searchParams.get('ics')) {
+        // Anybody can book on the page with someone else's number: their card shows only once they have come.
+        const card = x.source !== 'page' || x.status === 'completed' ? await customerCard(a, x.phone) : null;
+        return ok({ appointment: view(a, x), info, card });
+      }
       const v = view(a, x);
       const link = appointmentLink(a, x.id);
       const lines = [

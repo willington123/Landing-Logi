@@ -289,6 +289,50 @@ function ClosedDays({ agenda, onChange }: { agenda: AgendaSettings; onChange: (a
   );
 }
 
+function LoyaltySettings({ agenda, onChange }: { agenda: AgendaSettings; onChange: (l: AgendaSettings['loyalty']) => void }) {
+  const l = agenda.loyalty;
+  const set = (patch: Partial<AgendaSettings['loyalty']>) => onChange({ ...l, ...patch });
+  return (
+    <div className="md:col-span-2 rounded-xl border border-slate-200 p-3 space-y-3">
+      <label className="flex items-center gap-2 text-[13px] font-semibold text-slate-900">
+        <input
+          type="checkbox"
+          className="accent-[#0A6CF0]"
+          checked={l.enabled}
+          onChange={(e) => set({ enabled: e.target.checked, ...(e.target.checked && !l.reward ? { from: localParts(new Date(), agenda.timezone).date } : {}) })}
+        />{' '}
+        Bonos para clientes frecuentes
+      </label>
+      <p className="text-[12px] text-slate-600">Cada cita marcada como «Asistió» suma una visita, por el celular del cliente. Al completar las visitas gana un bono, y el equipo lo aplica desde la cita.</p>
+      {l.enabled && (
+        <div className="grid sm:grid-cols-2 gap-3">
+          <label className="block">
+            <span className="text-xs font-medium text-slate-600">Qué gana</span>
+            <input className={input} maxLength={60} placeholder="Corte gratis" value={l.reward} onChange={(e) => set({ reward: e.target.value })} />
+          </label>
+          <label className="block">
+            <span className="text-xs font-medium text-slate-600">Cada cuántas visitas</span>
+            <input className={input} type="number" min={2} max={50} value={l.every || ''} onChange={(e) => set({ every: Number(e.target.value) })} />
+          </label>
+          <label className="block">
+            <span className="text-xs font-medium text-slate-600">Cuánto le descuentas (%)</span>
+            <input className={input} type="number" min={1} max={100} value={l.discount || ''} onChange={(e) => set({ discount: Number(e.target.value) })} />
+            <span className="text-[11px] text-slate-500">100 = gratis. Es lo que se resta de tus ingresos en Reportes.</span>
+          </label>
+          <label className="block">
+            <span className="text-xs font-medium text-slate-600">Contar visitas desde</span>
+            <input className={input} type="date" value={l.from} onChange={(e) => set({ from: e.target.value })} />
+            <span className="text-[11px] text-slate-500">Vacío cuenta todas las citas anteriores.</span>
+          </label>
+          <label className="sm:col-span-2 flex items-center gap-2 text-[13px] text-slate-700">
+            <input type="checkbox" className="accent-[#0A6CF0]" checked={l.tell} onChange={(e) => set({ tell: e.target.checked })} /> Avisarle por WhatsApp cuando lo gane (solo si escribió en las últimas 24 horas, gratis)
+          </label>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function SettingsEditor({ agenda, onChange }: { agenda: AgendaSettings; onChange: (a: AgendaSettings) => void }) {
   const set = (patch: Partial<AgendaSettings>) => onChange({ ...agenda, ...patch });
   return (
@@ -368,6 +412,7 @@ export function SettingsEditor({ agenda, onChange }: { agenda: AgendaSettings; o
         <p className="text-[13px] font-semibold text-slate-900">Página de reservas →</p>
         <p className="text-[11px] text-slate-600">Se edita, publica y comparte en el menú <strong>Página de reservas</strong>.</p>
       </a>
+      <LoyaltySettings agenda={agenda} onChange={(loyalty) => set({ loyalty })} />
       <div className="md:col-span-2 rounded-xl border border-violet-200 bg-violet-50/40 p-3 space-y-2">
         <label className="flex items-center gap-2 text-[13px] font-semibold text-slate-900">
           <input type="checkbox" className="accent-[#0A6CF0]" checked={agenda.comeBackEnabled} onChange={(e) => set({ comeBackEnabled: e.target.checked })} /> Mensaje "vuelve pronto"

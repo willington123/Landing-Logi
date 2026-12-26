@@ -3,7 +3,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { handoffRulesText, type BotSettings } from '@/lib/bot';
 import { addDays, formatWhen, localParts, STATUS_LABEL, type AgendaSettings, type Appointment } from '@/lib/agenda';
-import { AgendaError, appointmentLink, appointmentsForPhone, availability, bookAppointment, getAppointment, nextAvailability, rescheduleAppointment, setAppointmentStatus } from '@/lib/server/agenda';
+import { AgendaError, appointmentLink, appointmentsForPhone, availability, bookAppointment, customerCard, getAppointment, nextAvailability, rescheduleAppointment, setAppointmentStatus } from '@/lib/server/agenda';
 
 const money = (v: number) => (v > 0 ? `$${Math.round(v).toLocaleString('es-CO')}` : 'precio a consultar');
 
@@ -74,7 +74,10 @@ ${a.address || '(No indicada: si la piden, pasa a una persona.)'}
 # Políticas
 ${a.policies || '(Sin políticas indicadas.)'}
 
-# Información del negocio (escrita por el negocio)
+${a.loyalty.enabled ? `# Clientes frecuentes
+Cada ${a.loyalty.every} visitas atendidas, el cliente gana: ${a.loyalty.reward}. Con mis_citas ves cuántas lleva y si tiene bonos por usar. El bono lo aplica el equipo en el local cuando el cliente llega: dile que lo pida ahí. No prometas otros premios ni sumes visitas.
+
+` : ''}# Información del negocio (escrita por el negocio)
 ${s.businessInfo || '(Sin información adicional.)'}`;
 }
 
@@ -117,7 +120,7 @@ export const AGENDA_TOOLS: Anthropic.Beta.BetaTool[] = [
   },
   {
     name: 'mis_citas',
-    description: 'Devuelve las próximas citas de este cliente (por su número de WhatsApp), con su cita_id.',
+    description: 'Devuelve las próximas citas de este cliente (por su número de WhatsApp), con su cita_id, y sus visitas y bonos de cliente frecuente si el negocio los tiene.',
     input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false },
     strict: true,
   },
@@ -207,7 +210,9 @@ export async function runAgendaTool(
     }
     if (name === 'mis_citas') {
       const list = (await appointmentsForPhone(phone)).filter((x) => x.status === 'pending' || x.status === 'confirmed');
-      return { result: list.length ? { citas: list.map((x) => describe(a, x)) } : { citas: [], nota: 'Este número no tiene citas próximas.' } };
+      const card = await customerCard(a, phone);
+      const cliente_frecuente = card ? { visitas: card.visits, de: card.every, bonos_por_usar: card.available, bono: card.reward } : undefined;
+      return { result: list.length ? { citas: list.map((x) => describe(a, x)), cliente_frecuente } : { citas: [], nota: 'Este número no tiene citas próximas.', cliente_frecuente } };
     }
     const mine = async (id: string) => {
       const x = await getAppointment(String(id));
