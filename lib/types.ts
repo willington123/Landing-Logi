@@ -316,7 +316,7 @@ export interface OrderItem {
   shippedAt?: string; // address before the customer corrected it on the call
   whatsapp?: { ok: boolean; to?: string; messageId?: string; error?: string; at: string }; // confirmation template result
   waFallbackAt?: string | null; // when to send the template if the customer hasn't written (mode "customer writes first")
-  dropi?: { orderId?: number | string | null; sentAt?: string; error?: string | null; at?: string; sending?: string; exportedAt?: string }; // order sent to Dropi
+  dropi?: { orderId?: number | string | null; sentAt?: string; error?: string | null; at?: string; sending?: string; exportedAt?: string; follow?: boolean; state?: string; guide?: string | null; stateAt?: string }; // order sent to Dropi; state/guide: Dropi's last answer
   document?: string; // cédula of who receives (optional; sent to Pregona when present)
   neighborhood?: string; // barrio, when typed apart from the address
   pregona?: { idExterno?: string; id?: string | null; estado?: string; repetida?: boolean; problemas?: string[]; sentAt?: string; error?: string | null; at?: string; sending?: string; storeId?: number; cancel?: { at: string; cancelled: boolean; reason?: string | null } }; // order sent to Pregona

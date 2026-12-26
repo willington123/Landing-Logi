@@ -31,6 +31,7 @@ interface Info {
   autoSend: boolean;
   domain: string | null;
   suggestedDomain: string;
+  sync?: { lastAt?: string; checked?: number; moved?: number; failed?: number; error?: string | null } | null;
   landings: {
     id: string;
     name: string;
@@ -307,6 +308,31 @@ export default function DropiConnection() {
                   </span>
                 </span>
               </label>
+              <div className="rounded-xl bg-slate-50 p-3 text-[13px]">
+                <b className="text-slate-900">Guía y estado, solos</b>
+                <span className="block text-[12px] text-slate-600">
+                  Cada hora, Konnexa le pregunta a Dropi por los pedidos que
+                  envió: guarda la guía y mueve el pedido a Enviado, Admitido,
+                  Entregado o Devuelto. Con un flujo de «La transportadora actualiza el envío», el
+                  cliente recibe su aviso.
+                </span>
+                {info.sync?.error ? (
+                  <span className="block mt-1 text-[12px] text-red-700">
+                    {info.sync.error}
+                  </span>
+                ) : info.sync?.lastAt ? (
+                  <span className="block mt-1 text-[12px] text-slate-600">
+                    Última revisión:{" "}
+                    {new Date(info.sync.lastAt).toLocaleString("es-CO", {
+                      dateStyle: "short",
+                      timeStyle: "short",
+                    })}{" "}
+                    · {info.sync.checked || 0} revisados · {info.sync.moved || 0}{" "}
+                    con cambios
+                    {info.sync.failed ? ` · ${info.sync.failed} sin respuesta` : ""}
+                  </span>
+                ) : null}
+              </div>
             </>
           )}
 

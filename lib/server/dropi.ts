@@ -47,6 +47,7 @@ export async function dropiConfig(orgId?: string | null): Promise<DropiConfig | 
 
 export class DropiError extends Error {
   denied = false; // Dropi said the token (or the store) is not allowed
+  busy = false; // Dropi isn't answering, or asked to slow down: try later
 }
 
 async function dropi<T = any>(auth: DropiAuth, path: string, body?: unknown): Promise<T> {
@@ -65,13 +66,14 @@ async function dropi<T = any>(auth: DropiAuth, path: string, body?: unknown): Pr
       cache: 'no-store',
     });
   } catch (e: any) {
-    throw new DropiError(e?.name === 'TimeoutError' ? 'Dropi no respondió a tiempo. Intenta de nuevo.' : 'No pudimos conectar con Dropi.');
+    throw Object.assign(new DropiError(e?.name === 'TimeoutError' ? 'Dropi no respondió a tiempo. Intenta de nuevo.' : 'No pudimos conectar con Dropi.'), { busy: true });
   }
   const d: any = await res.json().catch(() => null);
   if (res.status === 401 || res.status === 403) {
     const said = [d?.message, d?.status ? `código ${d.status}` : `HTTP ${res.status}`].filter(Boolean).join(', ');
     throw Object.assign(new DropiError(`Dropi no aceptó el token (respondió: ${said}).`), { denied: true });
   }
+  if (res.status === 429 || res.status >= 500) throw Object.assign(new DropiError(res.status === 429 ? 'Dropi pidió esperar un momento antes de seguir consultando.' : `Dropi está fallando en este momento (HTTP ${res.status}).`), { busy: true });
   if (!d || d.isSuccess === false || !res.ok) {
     const msg = d?.message || d?.error || d?.status || `HTTP ${res.status}`;
     throw new DropiError(typeof msg === 'string' ? msg : JSON.stringify(msg).slice(0, 200));
@@ -211,6 +213,10 @@ export interface DropiOrderState {
   at?: string;
   sending?: string; // while being sent (avoids sending twice)
   exportedAt?: string; // downloaded in the bulk Excel
+  follow?: boolean; // sent since Konnexa asks Dropi for its guide and status
+  state?: string; // Dropi's status and guide, the last time they changed
+  guide?: string | null;
+  stateAt?: string;
 }
 
 export function buildOrderPayload(order: OrderItem, link: DropiLink) {
@@ -252,4 +258,35 @@ export function buildOrderPayload(order: OrderItem, link: DropiLink) {
 export async function createDropiOrder(auth: DropiAuth, order: OrderItem, link: DropiLink): Promise<number | string | null> {
   const d = await dropi<{ objects?: { id?: number | string } }>(auth, 'orders/myorders', buildOrderPayload(order, link));
   return d.objects?.id ?? null;
+}
+
+export interface DropiOrderView {
+  status: string;
+  guide: string | null;
+  carrier: string | null;
+  guideUrl: string | null;
+}
+
+// One order as Dropi has it. The documentation shows { id, guide_number, status }; other Dropi answers come inside
+// "objects" and call the guide "shipping_guide", so both are read.
+export function readDropiOrder(d: any): DropiOrderView | null {
+  const o = [d?.objects, d?.data, d].map((x) => (Array.isArray(x) ? x[0] : x)).find((x) => x && typeof x === 'object' && typeof x.status === 'string' && x.status.trim());
+  if (!o) return null;
+  const text = (...v: unknown[]) => {
+    const hit = v.find((x) => (typeof x === 'string' || typeof x === 'number') && String(x).trim() && !/^(null|0|n\/a)$/i.test(String(x).trim()));
+    return hit === undefined ? null : String(hit).replace(/[\u0000-\u001f]+/g, ' ').trim();
+  };
+  const url = text(o.guide_url, o.tracking_url);
+  return {
+    status: String(o.status).trim().slice(0, 120),
+    guide: text(o.guide_number, o.shipping_guide)?.slice(0, 60) || null,
+    carrier: text(o.shipping_company, o.distribution_company?.name)?.slice(0, 60) || null,
+    guideUrl: url && /^https:\/\//i.test(url) ? url.slice(0, 500) : null,
+  };
+}
+
+export async function getDropiOrder(auth: DropiAuth, id: number | string): Promise<DropiOrderView> {
+  const v = readDropiOrder(await dropi(auth, `orders/myorders/${encodeURIComponent(String(id))}`));
+  if (!v) throw new DropiError('Dropi no mostró el estado de este pedido.');
+  return v;
 }

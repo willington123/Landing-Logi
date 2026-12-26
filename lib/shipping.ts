@@ -52,6 +52,15 @@ export function shipStageOf(estado: string, novelty?: string | null): ShipStage 
   return null;
 }
 
+// Dropi's words. Its own warehouse comes before the carrier; "pendiente", "cancelado" and "rechazado" say nothing about a
+// shipment. newGuide: the guide wasn't known until now, so at least that is news.
+export function dropiStage(status: string, newGuide: boolean): ShipStage | null {
+  const t = plainWords(status);
+  if (/ (cancelad[ao]|rechazad[ao]|anulad[ao]) /.test(t)) return null;
+  const early = / (pendiente|bodega dropi|preparado para|procesamiento|por recolectar) /.test(t);
+  return (early ? null : shipStageOf(status)) || (newGuide ? 'guide' : null);
+}
+
 // "Archivada", "Digitalizada" (Interrapidísimo): the carrier closed the guide's papers. It comes after "Entregada", but
 // also after a return, and says nothing by itself.
 // ("Entregada digitalizada", Envía, does say it: that's delivered.)

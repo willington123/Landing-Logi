@@ -153,6 +153,8 @@ async function runScheduledForOrg(origin: string | undefined, source: RunSource,
   await (await import('@/lib/server/inventory')).processStockAlerts().catch((e) => console.error('Inventario:', e));
   // Guides whose notice from LogiGho never came (every 12 hours, only stores that saved its API keys).
   if (source === 'cron') await (await import('@/lib/server/logigho-api')).processLogiGhoSync().catch((e) => console.error('LogiGho:', e));
+  // Guide and status of the orders sent to Dropi (every hour).
+  if (source === 'cron') await (await import('@/lib/server/dropi-sync')).processDropiSync().catch((e) => console.error('Dropi:', e));
   // Keep what happened so the panel can explain it.
   const now = new Date().toISOString();
   const patch: Partial<SchedulerInfo> = {};
