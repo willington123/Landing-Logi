@@ -1713,7 +1713,7 @@ export default function OmnichannelInbox() {
                 {notConnected ? (
                   <p className="text-xs text-amber-800 bg-amber-50 rounded-xl px-3 py-2.5">
                     WhatsApp{multi ? ` de ${storeName(active.org)}` : ''} no está conectado: no se pueden enviar respuestas.{' '}
-                    <Link href="/integrations" className="font-semibold underline">
+                    <Link href="/integrations?tab=whatsapp" className="font-semibold underline">
                       Ver cómo conectarlo
                     </Link>
                   </p>

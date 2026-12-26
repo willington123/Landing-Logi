@@ -186,7 +186,7 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'claude',
-    go: card('ia', 'IA (Claude)'),
+    go: card('ia', 'Asistente con IA'),
     title: 'Claude (la IA que responde los chats)',
     short: 'Claude',
     what: 'Es el asistente que contesta en WhatsApp, toma pedidos y ayuda a crear landings y plantillas.',
@@ -262,7 +262,7 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'shopify',
-    go: card('tiendas', 'Shopify'),
+    go: card('shopify', 'Shopify'),
     rev: 2,
     title: 'Shopify: pedidos y carritos abandonados',
     short: 'Shopify',
@@ -292,7 +292,7 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'dropi',
-    go: card('envios', 'Envíos'),
+    go: card('dropi', 'Dropi'),
     title: 'Dropi',
     short: 'Dropi',
     what: 'Pasa tus pedidos confirmados a Dropi con pago contraentrega, sin copiarlos a mano.',
@@ -306,7 +306,7 @@ const SECTIONS: Section[] = [
     steps: [
       { text: <>En Dropi → menú <b>Mis Integraciones</b> → crea una tienda. En <b>Nombre de tienda</b> escribe exactamente el dominio que te muestra Konnexa.</>, ui: { kind: 'type', app: 'dropi', fields: [{ label: 'Nombre de tienda', value: 'mitienda.com' }], button: 'Crear tienda' } },
       { text: <>Abre esa tienda en la lista y copia el <b>token de integración</b> completo.</>, ui: { kind: 'copy', app: 'dropi', rows: [{ label: 'Token de integración', value: 'eyJ0eXAi••••••••••' }] } },
-      { text: <>En Konnexa → <b>Integraciones → Envíos → Dropi</b>, escribe el dominio, pega el token y toca <b>Conectar</b>.</>, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'Dominio', value: 'mitienda.com' }, { label: 'Token de integración de Dropi', value: 'xxxxxxxxxxxx', secret: true }], button: 'Conectar' } },
+      { text: <>En Konnexa → <b>Integraciones → Dropi</b>, escribe el dominio, pega el token y toca <b>Conectar</b>.</>, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'Dominio', value: 'mitienda.com' }, { label: 'Token de integración de Dropi', value: 'xxxxxxxxxxxx', secret: true }], button: 'Conectar' } },
       { text: <>En cada producto toca <b>Vincular producto</b> y elige el de Dropi, con su variante si tiene tallas o colores.</>, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'Nombre del producto o su ID en Dropi', value: 'Crema facial' }], button: 'Vincular' } },
       { text: <>Deja activo <b>Enviar a Dropi apenas el pedido se confirme</b>. Si lo apagas, envías cada uno con el botón <b>Enviar a Dropi</b> del pedido.</>, ui: { kind: 'toggle', app: 'konnexa', items: ['Enviar a Dropi apenas el pedido se confirme'] } },
       { text: <>Cuando Dropi genere la guía, Konnexa la trae sola cada hora, junto con el estado del envío. Si no quieres esperar, abre el pedido y toca <b>Actualizar</b>.</>, ui: { kind: 'copy', app: 'konnexa', rows: [{ label: 'Dropi dice: GUIA GENERADA', value: '240012345678' }] } },
@@ -320,7 +320,7 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'hoko',
-    go: card('envios', 'Envíos'),
+    go: card('hoko', 'Hoko'),
     title: 'Hoko',
     short: 'Hoko',
     what: 'Pasa tus pedidos confirmados a Hoko con pago contraentrega, y trae la guía y su estado.',
@@ -332,7 +332,7 @@ const SECTIONS: Section[] = [
     ],
     need: ['El correo y la contraseña de tu cuenta de Hoko.'],
     steps: [
-      { text: <>En Konnexa → <b>Integraciones → Envíos → Hoko</b>, escribe tu correo y contraseña de Hoko. Se guardan cifrados.</>, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'Correo de Hoko', value: 'tu@correo.com' }, { label: 'Contraseña de Hoko', value: 'xxxxxxxx', secret: true }], button: 'Conectar' } },
+      { text: <>En Konnexa → <b>Integraciones → Hoko</b>, escribe tu correo y contraseña de Hoko. Se guardan cifrados.</>, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'Correo de Hoko', value: 'tu@correo.com' }, { label: 'Contraseña de Hoko', value: 'xxxxxxxx', secret: true }], button: 'Conectar' } },
       { text: <>En cada producto toca <b>Vincular</b>, busca y elige su stock en Hoko. El mismo producto puede estar en varias bodegas.</>, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'Nombre del producto en Hoko o ID del stock', value: 'Crema facial' }], button: 'Buscar' } },
       { text: <>Copia la <b>dirección del webhook</b> que muestra la tarjeta. En Hoko → <b>Tienda</b> → abajo, <b>WebHooks → Crear webhook</b> (cambio de estado de la guía) y pégala.</>, ui: { kind: 'path', app: 'hoko', items: ['Tienda', 'WebHooks', 'Crear webhook', 'Pegar dirección'] } },
       { text: <>Activa <b>Enviar solos a Hoko</b> y elige la <b>transportadora</b>. Si la elegida no llega a ese destino, se usa la más barata.</>, ui: { kind: 'toggle', app: 'konnexa', items: ['Enviar solos a Hoko'] } },
@@ -342,7 +342,7 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'pregona',
-    go: card('envios', 'Envíos'),
+    go: card('pregona', 'Pregona'),
     title: 'Pregona',
     short: 'Pregona',
     what: 'Pasa a Pregona los pedidos creados en Konnexa como una venta digitada a mano. Pregona la aprueba, sale con guía y le avisa a Konnexa cómo va el envío.',
@@ -354,7 +354,7 @@ const SECTIONS: Section[] = [
     ],
     need: ['La llave que te da Pregona por un medio privado (nunca por chat).', 'El Excel de Pregona «Tiendas y productos».'],
     steps: [
-      { text: <>En Konnexa → <b>Integraciones → Envíos → Pregona</b>, pega la <b>llave</b> y revisa la <b>fuente</b> (el nombre de tu página en el manual de Pregona). Toca <b>Conectar</b>.</>, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'Llave de Pregona', value: 'xxxxxxxxxxxx', secret: true }, { label: 'Fuente', value: 'SECRET_PREGONA_ALL' }], button: 'Conectar' } },
+      { text: <>En Konnexa → <b>Integraciones → Pregona</b>, pega la <b>llave</b> y revisa la <b>fuente</b> (el nombre de tu página en el manual de Pregona). Toca <b>Conectar</b>.</>, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'Llave de Pregona', value: 'xxxxxxxxxxxx', secret: true }, { label: 'Fuente', value: 'SECRET_PREGONA_ALL' }], button: 'Conectar' } },
       { text: <>Elige cuándo pasa cada pedido: <b>cuando queda confirmado</b> (recomendado), apenas entra, o con el botón.</>, ui: { kind: 'choice', app: 'konnexa', options: ['Cuando el pedido queda confirmado', 'Apenas entra el pedido', 'Yo los envío con el botón'], pick: 0 } },
       { text: <>Toca <b>Subir Excel</b> y elige el Excel de tiendas y productos que te mandó Pregona.</>, ui: { kind: 'tap', app: 'konnexa', label: 'Subir Excel' } },
       { text: <>En cada producto toca <b>Vincular</b>, busca su nombre y elige la talla y la tienda correctas.</>, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'Busca por producto, talla, tienda o ID', value: 'Horse Boost' }], button: 'Vincular' } },
@@ -407,7 +407,7 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'vapi',
-    go: card('voz', 'Llamadas'),
+    go: card('vapi', 'Llamadas con IA'),
     title: 'Llamadas con IA (Vapi)',
     short: 'Llamadas IA',
     what: 'Una voz con IA llama a los clientes para confirmar pedidos.',
@@ -421,7 +421,7 @@ const SECTIONS: Section[] = [
     steps: [
       { text: <>En Vapi → <b>API Keys</b>, copia la <b>Private API Key</b>.</>, link: { label: 'vapi.ai', href: 'https://dashboard.vapi.ai' }, ui: { kind: 'copy', app: 'vapi', rows: [{ label: 'Private API Key', value: '••••••••-••••-••••' }] } },
       { text: <>En Vapi → <b>Phone Numbers</b>, abre tu número y copia su <b>ID</b>.</>, ui: { kind: 'copy', app: 'vapi', rows: [{ label: 'ID del número', value: 'a1b2c3d4-…' }] } },
-      { text: <>En Konnexa → <b>Integraciones → Llamadas</b>, en la tarjeta <b>Vapi AI</b>, pega los dos y toca <b>Conectar</b>.</>, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'Private API Key', value: 'xxxxxxxxxxxx', secret: true }, { label: 'ID del número', value: 'a1b2c3d4' }], button: 'Conectar' } },
+      { text: <>En Konnexa → <b>Integraciones → Llamadas con IA</b>, pega los dos y toca <b>Conectar</b>.</>, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'Private API Key', value: 'xxxxxxxxxxxx', secret: true }, { label: 'ID del número', value: 'a1b2c3d4' }], button: 'Conectar' } },
       { text: <>En <b>Llamadas IA</b> revisa el horario y decide si activas <b>Llamar automáticamente a cada pedido nuevo</b>. Guarda.</>, ui: { kind: 'toggle', app: 'konnexa', items: ['Llamar automáticamente a cada pedido nuevo'] } },
     ],
     check: ['En Llamadas IA → «Llamada de prueba», escribe tu celular y toca «Llamarme ahora». No cambia ningún pedido.'],
@@ -472,7 +472,7 @@ const SECTIONS: Section[] = [
     ],
     need: ['Una cuenta de Claude (claude.ai o Claude Desktop) que permita agregar conectores.', 'Ser dueño o administrador de la tienda en Konnexa.'],
     steps: [
-      { text: <>En Konnexa → <b>Integraciones → Claude MCP</b> toca <b>Activar conector</b>.</>, ui: { kind: 'tap', app: 'konnexa', label: 'Activar conector' } },
+      { text: <>En Konnexa → <b>Integraciones → Konnexa en Claude</b> toca <b>Activar conector</b>.</>, ui: { kind: 'tap', app: 'konnexa', label: 'Activar conector' } },
       { text: <>Copia la <b>dirección del conector</b>. Es privada, porque lleva la llave adentro: no la compartas.</>, ui: { kind: 'copy', app: 'konnexa', rows: [{ label: 'Dirección del conector', value: 'https://…/api/mcp/…?k=••••••••' }] } },
       { text: <>En Claude entra a <b>Configuración → Conectores</b> y toca <b>Agregar conector personalizado</b>.</>, ui: { kind: 'path', app: 'claude', items: ['Configuración', 'Conectores', 'Agregar conector personalizado'] } },
       { text: <>Nombre: <b>Konnexa</b>. En URL pega la dirección. Toca <b>Agregar</b>.</>, ui: { kind: 'type', app: 'claude', fields: [{ label: 'Nombre', value: 'Konnexa' }, { label: 'URL', value: 'https://…/api/mcp/…', secret: true }], button: 'Agregar' } },
@@ -484,7 +484,7 @@ const SECTIONS: Section[] = [
       ['Claude no usa los datos de la tienda', 'Revisa que Konnexa esté activado en el menú de herramientas de ese chat.'],
       ['Tengo varias tiendas', 'Cada tienda tiene su propia dirección. Agrega un conector por tienda, con nombres distintos.'],
     ],
-    go: card('mcp', 'Claude MCP'),
+    go: card('mcp', 'Konnexa en Claude'),
   },
 ];
 

@@ -21,7 +21,7 @@ async function caller(req: NextRequest, orgId: string): Promise<{ ok: true; name
   const { storedIntegrations } = await import('@/lib/server/integrations');
   const s = (await storedIntegrations(orgId)).mcp;
   const given = (/^Bearer\s+(\S+)$/i.exec(req.headers.get('authorization') || '')?.[1] || req.nextUrl.searchParams.get('k') || '').trim();
-  if (!s?.key) return { ok: false, status: 403, error: 'El conector MCP no está activo en esta tienda (Integraciones → Claude MCP).' };
+  if (!s?.key) return { ok: false, status: 403, error: 'El conector MCP no está activo en esta tienda (Integraciones → Konnexa en Claude).' };
   if (!hookKeyOk(given, s.key)) return { ok: false, status: 403, error: 'llave no válida' };
   return { ok: true, name: String(data.name || 'Mi tienda') };
 }

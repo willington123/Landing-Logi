@@ -299,7 +299,7 @@ export default function CreativesPage() {
           Konnexa junta el gasto de cada anuncio con los pedidos que realmente se confirmaron, para mostrarte qué creativos venden y cuáles gastan sin vender. Solo lectura: no
           puede cambiar ni gastar en tus anuncios.
         </p>
-        <Link href="/integrations" className="mt-5 inline-flex h-11 px-5 items-center rounded-xl bg-brand-gradient text-white text-sm font-semibold">
+        <Link href="/integrations?tab=meta" className="mt-5 inline-flex h-11 px-5 items-center rounded-xl bg-brand-gradient text-white text-sm font-semibold">
           Ir a Integraciones
         </Link>
       </div>

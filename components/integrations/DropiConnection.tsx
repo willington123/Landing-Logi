@@ -176,12 +176,8 @@ export default function DropiConnection() {
     <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4 md:col-span-2">
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
-            <Truck className="w-5 h-5" />
-          </div>
           <div>
-            <h3 className="text-[15px] font-semibold text-slate-900">Dropi</h3>
-            <p className="text-xs text-slate-500">
+            <p className="text-sm text-slate-600">
               Tus pedidos confirmados pasan a Dropi con pago contraentrega, sin
               copiarlos a mano.
             </p>

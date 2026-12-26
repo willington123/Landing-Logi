@@ -11,14 +11,14 @@ const APPOINTMENT_STEPS: { id: StepId; title: string; text: string; cta: string;
   { id: 'services', title: 'Crea tus servicios', text: 'Lo que ofreces, con su duración y precio.', cta: 'Ir a Agenda', href: '/agenda', Icon: Layers },
   { id: 'staff', title: 'Agrega quién atiende y su horario', text: 'Si eres solo tú, agrégate a ti. Así se calculan las horas libres.', cta: 'Ir a Agenda', href: '/agenda', Icon: CalendarDays },
   { id: 'booking', title: 'Publica tu página de reservas', text: 'Un enlace y un QR para que tus clientes agenden solos.', cta: 'Publicar', href: '/reservas', Icon: Globe },
-  { id: 'whatsapp', title: 'Conecta tu WhatsApp', text: 'Para los recordatorios y para que el asistente agende por chat.', cta: 'Conectar', href: '/integrations', Icon: MessageCircle },
+  { id: 'whatsapp', title: 'Conecta tu WhatsApp', text: 'Para los recordatorios y para que el asistente agende por chat.', cta: 'Conectar', href: '/integrations?tab=whatsapp', Icon: MessageCircle },
   { id: 'assistant', title: 'Enciende el asistente con IA', text: 'Agenda, reprograma y cancela citas por WhatsApp, incluso de noche.', cta: 'Configurar', href: '/automations', Icon: Bot },
   { id: 'appointment', title: 'Recibe tu primera cita', text: 'Comparte tu página de reservas en tu Instagram y tu WhatsApp.', cta: 'Ver la agenda', href: '/agenda', Icon: Check },
 ];
 
 const STORE_STEPS: { id: StepId; title: string; text: string; cta: string; href?: string; Icon: typeof Layers }[] = [
   { id: 'landing', title: 'Crea tu primera landing', text: 'Sube la foto de tu producto y la IA arma la página en minutos.', cta: 'Crear landing', Icon: Layers },
-  { id: 'whatsapp', title: 'Conecta tu WhatsApp', text: 'Para confirmar pedidos y responder a tus clientes desde el panel.', cta: 'Conectar', href: '/integrations', Icon: MessageCircle },
+  { id: 'whatsapp', title: 'Conecta tu WhatsApp', text: 'Para confirmar pedidos y responder a tus clientes desde el panel.', cta: 'Conectar', href: '/integrations?tab=whatsapp', Icon: MessageCircle },
   { id: 'confirmation', title: 'Activa la confirmación de pedidos', text: 'Crea la plantilla con botones Confirmar / Cancelar. Meta la aprueba en minutos.', cta: 'Ir a Plantillas', href: '/plantillas', Icon: FileCheck2 },
   { id: 'assistant', title: 'Enciende el asistente con IA', text: 'Responde dudas y toma pedidos por WhatsApp, incluso de noche.', cta: 'Configurar', href: '/automations', Icon: Bot },
   { id: 'order', title: 'Recibe tu primer pedido', text: 'Pon el enlace de tu landing en tus anuncios o compártelo por WhatsApp.', cta: 'Ver mis landings', href: '/landings', Icon: ShoppingBag },

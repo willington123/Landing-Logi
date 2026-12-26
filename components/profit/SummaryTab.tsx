@@ -29,7 +29,7 @@ export default function SummaryTab({ data, goTo }: { data: ProfitData; goTo: (t:
           <ul className="list-disc pl-5 space-y-0.5">
             {!meta.connected && (
               <li>
-                Conecta tu cuenta publicitaria de Meta en <Link href="/integrations" className="underline font-medium">Integraciones</Link> para traer la pauta sola, o cárgala en{' '}
+                Conecta tu cuenta publicitaria de Meta en <Link href="/integrations?tab=meta" className="underline font-medium">Integraciones</Link> para traer la pauta sola, o cárgala en{' '}
                 <button onClick={() => goTo('expenses')} className="underline font-medium">Gastos</button>.
               </li>
             )}

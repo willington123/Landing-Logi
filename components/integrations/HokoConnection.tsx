@@ -95,9 +95,6 @@ export default function HokoConnection() {
     <div className={card}>
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
-            <Truck className="w-4 h-4 text-[#E4002B]" /> Hoko
-          </h3>
           <p className="text-sm text-slate-500 mt-1">Tus pedidos confirmados pasan a Hoko con pago contraentrega, y la guía y su estado vuelven solos a Konnexa.</p>
         </div>
         <span className={`shrink-0 text-[12px] font-semibold rounded-full px-2 py-0.5 ${info.connected ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
