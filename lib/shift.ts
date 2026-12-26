@@ -1,6 +1,8 @@
 // Modo turno: everything that needs a person now, one card at a time, the most urgent first. It adds no rules of its
 // own about what is pending: calls come from lib/call-queue.ts and novelties from lib/novelty.ts.
 import { queueTab } from '@/lib/call-queue';
+import { asksToStop } from '@/lib/broadcast';
+import { isClosingMessage } from '@/lib/crm';
 import { WINDOW_MS } from '@/lib/home';
 import { daysOpen, LATE_DAYS, type NoveltyItem, type OpenNovelty } from '@/lib/novelty';
 import { normalizePhone } from '@/lib/phone';
@@ -63,6 +65,41 @@ const ms = (iso?: string | null) => (iso ? new Date(iso).getTime() || 0 : 0);
 
 // The carrier left it at one of its offices for the customer to collect.
 export const atOffice = (text?: string | null) => / (reclam[a-z]*|disponible|retir[aeo][a-z]*|recoger|recoge|esper[a-z]*)( [a-z]+){0,3} oficina /.test(plainWords(text || '')) && !/ (no|sin) (reclam|retir|recog)/.test(plainWords(text || ''));
+
+// What a store's own automatic greeting says ("Gracias por comunicarte con…"): another business, not a customer asking.
+const AUTO_GREETING = / gracias por (comunicar|contactar|escribir)[a-z]* | (en este momento|por el momento) no (podemos|puedo|estamos|nos) .*(responder|atender|disponib)/;
+
+export interface ShiftMsg {
+  direction: 'in' | 'out';
+  type: string;
+  body: string | null;
+  status?: string | null;
+}
+// Of the chat's messages (newest first): what the customer wrote since somebody last answered really asks for an
+// answer. An automatic notice (tracking number, mass send) after "ok gracias" doesn't make the chat wait again. null = there is nothing from the customer to judge by.
+export function asksSomething(messages: ShiftMsg[]): boolean | null {
+  let seen = false;
+  let noticed = false; // something of ours went out after it
+  for (const m of messages) {
+    if (m.direction === 'out') {
+      if (seen && m.type !== 'auto' && m.status !== 'failed') break;
+      if (m.status !== 'failed') noticed = true;
+      continue;
+    }
+    seen = true;
+    const text = m.body || '';
+    const button = m.type === 'button' || m.type === 'interactive';
+    const nothing =
+      m.type === 'reaction' ||
+      m.type === 'sticker' ||
+      isClosingMessage(text) ||
+      asksToStop(text) ||
+      AUTO_GREETING.test(plainWords(text)) ||
+      (button && noticed && /^ (confirm|cancel)/.test(plainWords(text))); // already done by the button
+    if (!nothing) return true;
+  }
+  return seen ? false : null;
+}
 
 export const orderChat = (o: OrderItem) => (o.whatsapp?.to || o.whatsappFrom || normalizePhone(o.phone || '')).replace(/\D/g, '');
 
