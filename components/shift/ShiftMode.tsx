@@ -5,6 +5,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Clock, Loader2, MessageCircle, PackageX, Phone, Store, Zap } from 'lucide-react';
+import Confetti from '@/components/shift/Confetti';
+import { GoalBoard, GoalLine, useGoals } from '@/components/shift/ShiftGoal';
 import ShiftCardView, { type CardResult } from '@/components/shift/ShiftCardView';
 import StorePicker, { useInboxStores } from '@/components/crm/StorePicker';
 import { isCloud } from '@/lib/cloud';
@@ -42,6 +44,7 @@ export default function ShiftMode() {
   const [leaving, setLeaving] = useState<'solved' | 'aside' | null>(null);
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
   const [tally, setTally] = useState<ShiftTally>(() => newTally(''));
+  const { goals, load: loadGoals, put: putGoal } = useGoals(cloud, stores, chosen);
   const seq = useRef(0);
   const top = useRef<HTMLDivElement>(null);
 
@@ -94,15 +97,19 @@ export default function ShiftMode() {
   }, [cloud, chosen, stores]);
 
   useEffect(() => {
-    load();
-    const again = () => document.visibilityState === 'visible' && load();
+    const all = () => {
+      load();
+      loadGoals();
+    };
+    all();
+    const again = () => document.visibilityState === 'visible' && all();
     const t = setInterval(again, POLL_MS);
     document.addEventListener('visibilitychange', again);
     return () => {
       clearInterval(t);
       document.removeEventListener('visibilitychange', again);
     };
-  }, [load]);
+  }, [load, loadGoals]);
 
   const left = useMemo(() => (cards || []).filter((c) => !gone.includes(c.pin)), [cards, gone]);
   const queue = useMemo(() => left.filter((c) => !later.includes(c.pin)), [left, later]);
@@ -141,6 +148,7 @@ export default function ShiftMode() {
           return next;
         });
       load();
+      if (card.kind === 'call') loadGoals();
     });
   };
   const skip = (card: ShiftCard) => {
@@ -195,6 +203,7 @@ export default function ShiftMode() {
           </button>
         </section>
         {done > 0 && <p className="text-sm text-slate-600">Hoy ya resolviste {done}.</p>}
+        <GoalBoard goals={goals} onSaved={putGoal} />
       </div>
     );
 
@@ -214,6 +223,7 @@ export default function ShiftMode() {
             setStage('on');
           }}
         />
+        <GoalBoard goals={goals} onSaved={putGoal} />
       </div>
     );
 
@@ -235,6 +245,7 @@ export default function ShiftMode() {
         <div role="progressbar" aria-label="Avance del turno" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} className="h-2 rounded-full bg-slate-200 overflow-hidden">
           <div className="h-full rounded-full bg-emerald-500 transition-[width] duration-500" style={{ width: `${total ? Math.max(done ? 3 : 0, (done / total) * 100) : 0}%` }} />
         </div>
+        <GoalLine goals={goals} />
       </div>
 
       <p role="status" className={`min-h-[20px] text-[13px] font-semibold ${said?.ok === false ? 'text-amber-800' : 'text-emerald-700'}`}>
@@ -260,26 +271,6 @@ export default function ShiftMode() {
         </button>
       </div>
     </div>
-  );
-}
-
-const COLORS = ['#10C569', '#0A6CF0', '#F59E0B', '#F43F5E', '#0F172A'];
-function Confetti() {
-  const bits = useMemo(
-    () =>
-      Array.from({ length: 36 }, (_, i) => {
-        const a = (Math.PI * (i + 0.5)) / 36;
-        const far = 120 + ((i * 53) % 130);
-        return { x: Math.cos(a) * far * 1.4, y: 60 - Math.sin(a) * far, r: (i * 97) % 540, c: COLORS[i % COLORS.length], d: (i % 6) * 0.03 };
-      }),
-    [],
-  );
-  return (
-    <span aria-hidden className="absolute left-1/2 top-16 pointer-events-none">
-      {bits.map((b, i) => (
-        <span key={i} className="kx-confetti absolute block w-2 h-3 rounded-[2px]" style={{ background: b.c, animationDelay: `${b.d}s`, ['--x' as string]: `${b.x}px`, ['--y' as string]: `${b.y}px`, ['--r' as string]: `${b.r}deg` }} />
-      ))}
-    </span>
   );
 }
 
