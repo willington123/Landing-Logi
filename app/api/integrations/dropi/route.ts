@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { seal, storedIntegrations, updateIntegrations } from '@/lib/server/integrations';
 import { Forbidden, requireManager } from '@/lib/server/integrations-api';
 import { DropiError, checkToken, cleanDomain, cleanToken } from '@/lib/server/dropi';
+import { getDropiSync } from '@/lib/server/dropi-sync';
 import { publicBaseUrl } from '@/lib/server/vapi';
 import { listLandings } from '@/lib/server/db';
 import { getProducts } from '@/lib/server/products';
@@ -29,6 +30,7 @@ export async function GET(req: NextRequest) {
       token: token ? mask(token) : null,
       autoSend: Boolean(s?.autoSend),
       domain: s?.domain || null,
+      sync: token ? await getDropiSync().then(({ after, ...x }) => x).catch(() => null) : null,
       suggestedDomain: hostOf(req),
       landings: [
         ...landings.map((l) => ({ id: l.id, name: l.productName || l.title, image: l.mainImage || null, kind: 'landing', link: s?.links?.[l.id] || null })),

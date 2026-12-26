@@ -38,7 +38,7 @@ export async function sendOrderToDropi(orderId: string, opts: { force?: boolean 
   await patchDropi(orderId, { ...(prev || {}), sending: new Date().toISOString() });
   try {
     const id = await createDropiOrder(cfg, order, link);
-    await patchDropi(orderId, { orderId: id, sentAt: new Date().toISOString(), error: null });
+    await patchDropi(orderId, { orderId: id, sentAt: new Date().toISOString(), error: null, follow: true });
     return { ok: true, dropiOrderId: id };
   } catch (e: any) {
     return fail(e instanceof DropiError ? `Dropi: ${e.message}` : 'No pudimos enviar el pedido a Dropi.');

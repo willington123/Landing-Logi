@@ -309,11 +309,12 @@ const SECTIONS: Section[] = [
       { text: <>En Konnexa → <b>Integraciones → Envíos → Dropi</b>, escribe el dominio, pega el token y toca <b>Conectar</b>.</>, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'Dominio', value: 'mitienda.com' }, { label: 'Token de integración de Dropi', value: 'xxxxxxxxxxxx', secret: true }], button: 'Conectar' } },
       { text: <>En cada producto toca <b>Vincular producto</b> y elige el de Dropi, con su variante si tiene tallas o colores.</>, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'Nombre del producto o su ID en Dropi', value: 'Crema facial' }], button: 'Vincular' } },
       { text: <>Deja activo <b>Enviar a Dropi apenas el pedido se confirme</b>. Si lo apagas, envías cada uno con el botón <b>Enviar a Dropi</b> del pedido.</>, ui: { kind: 'toggle', app: 'konnexa', items: ['Enviar a Dropi apenas el pedido se confirme'] } },
-      { text: <>Cuando Dropi genere la guía, escríbela en el pedido, en la parte <b>Guía</b>: desde ahí se la envías al cliente por WhatsApp. Dropi no se la manda sola a Konnexa.</>, ui: { kind: 'type', app: 'konnexa', fields: [{ label: 'Número de guía', value: '240012345678' }] } },
+      { text: <>Cuando Dropi genere la guía, Konnexa la trae sola cada hora, junto con el estado del envío. Si no quieres esperar, abre el pedido y toca <b>Actualizar</b>.</>, ui: { kind: 'copy', app: 'konnexa', rows: [{ label: 'Dropi dice: GUIA GENERADA', value: '240012345678' }] } },
     ],
     check: ['Confirma un pedido de prueba: aparece en Dropi como pendiente de confirmación. Luego cancélalo allá también.'],
     problems: [
       ['«El producto no está vinculado»', 'Falta vincular ese producto con el de Dropi en la tarjeta. Después toca «Reintentar» en el pedido.'],
+      ['El pedido lo subí con el Excel', 'Konnexa no conoce el número que le dio Dropi, así que no trae su guía sola: escríbela en el pedido, en la parte Guía.'],
       ['Dropi todavía no me habilita la API', 'Usa el Excel: vincula cada producto con su ID de Dropi, descarga el archivo en Pedidos → Para Dropi y súbelo en Dropi → Mis Pedidos → Carga masiva de órdenes.'],
     ],
   },
