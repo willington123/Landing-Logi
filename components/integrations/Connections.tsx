@@ -28,6 +28,8 @@ export interface IntegrationsInfo {
   vapi: { connected: boolean; source?: 'env' | 'store'; phoneNumberId?: string; apiKey?: string | null };
   capi: { connected: boolean; source?: 'env' | 'store'; token?: string | null; testCode?: string | null };
   tiktok?: { connected: boolean; source?: 'env' | 'store'; token?: string | null; testCode?: string | null };
+  // The connections with their own card: only whether they're on, for the first screen.
+  apps?: { dropi: boolean; hoko: boolean; pregona: boolean; logigho: boolean; shopify: boolean; mcp: boolean; pixels: number } & Partial<Record<string, boolean | number>>;
   anthropic: { connected: boolean; left?: number | null; usedUp?: boolean; saver?: boolean };
   metaAds: {
     connected: boolean;
@@ -615,7 +617,6 @@ export function AiIncluded({ state }: { state: IntegrationsInfo['anthropic'] }) 
     <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h3 className="text-[15px] font-semibold text-slate-900">IA (Claude)</h3>
           <p className="text-xs text-slate-500">La IA que responde los chats y vende por ti. Viene con Konnexa: no tienes que conectar nada.</p>
         </div>
         <span className={`shrink-0 inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full border ${connected ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
@@ -835,7 +836,6 @@ export function MetaAdsConnection({ info, onChanged }: { info: IntegrationsInfo;
     <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h3 className="text-[15px] font-semibold text-slate-900">Meta Ads (anuncios)</h3>
           <p className="text-xs text-slate-500">Solo lectura: trae el gasto y la imagen de cada anuncio para ver en Creativos cuáles venden y cuáles gastan sin vender.</p>
         </div>
         {st.connected ? (

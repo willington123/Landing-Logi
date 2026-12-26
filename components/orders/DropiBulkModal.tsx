@@ -115,7 +115,7 @@ export default function DropiBulkModal({ orders, risks, onClose, onDone }: { ord
                 <p className="text-[12px] text-slate-500">
                   {withProblems === 1 ? '1 pedido tiene' : `${withProblems} pedidos tienen`} avisos: Dropi podría rechazarlos al subir el archivo. Corrige la ciudad en el pedido, o vincula el
                   producto en{' '}
-                  <Link href="/integrations" className="font-semibold text-brand-navy hover:underline">
+                  <Link href="/integrations?tab=dropi" className="font-semibold text-brand-navy hover:underline">
                     Integraciones → Dropi
                   </Link>
                   .

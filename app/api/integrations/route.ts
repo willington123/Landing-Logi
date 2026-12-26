@@ -6,6 +6,7 @@ import { currentOrgId, currentRole } from '@/lib/server/tenant';
 import { mask } from '@/lib/server/secrets';
 import { getWebhookHealth } from '@/lib/server/wa-store';
 import { coexistState } from '@/lib/server/wa-coexist';
+import { getShopifySettings } from '@/lib/server/shopify-carts';
 import { publicBaseUrl } from '@/lib/server/vapi';
 import { failFrom, ok } from '@/lib/server/http';
 
@@ -20,7 +21,7 @@ export async function GET(req: NextRequest) {
     const role = await currentRole();
     const manager = role === 'owner' || role === 'admin';
     const base = publicBaseUrl(req.nextUrl.origin);
-    const [s, wa, vapi, capi, claude, health, ads, tiktok] = await Promise.all([
+    const [s, wa, vapi, capi, claude, health, ads, tiktok, shopify] = await Promise.all([
       storedIntegrations(orgId),
       waConfig(orgId),
       vapiConfig(orgId),
@@ -29,6 +30,7 @@ export async function GET(req: NextRequest) {
       getWebhookHealth().catch(() => null),
       adsConfig(orgId),
       tiktokConfig(orgId),
+      getShopifySettings().catch(() => null),
     ]);
     const manual = wa?.mode === 'manual';
     return ok({
@@ -79,6 +81,15 @@ export async function GET(req: NextRequest) {
       anthropic: claude
         ? { connected: true, left: claude.source === 'plan' && (claude.left || 0) < UNLIMITED_AI / 2 ? Math.floor(claude.left || 0) : null, saver: Boolean(claude.saver) }
         : { connected: false, usedUp: Boolean(await platformClaudeKey()) },
+      apps: {
+        dropi: Boolean(s.dropi?.token),
+        hoko: Boolean(s.hoko?.password),
+        pregona: Boolean(s.pregona?.key),
+        logigho: Boolean(s.logigho?.secret),
+        shopify: Boolean(shopify?.secret && (shopify.enabled || shopify.importOrders)),
+        mcp: Boolean(s.mcp?.key),
+        pixels: s.pixels?.length || 0,
+      },
       saved: { whatsapp: Boolean(s.whatsapp), vapi: Boolean(s.vapi), capi: Boolean(s.capi), tiktok: Boolean(s.tiktok) },
     });
   } catch (e) {

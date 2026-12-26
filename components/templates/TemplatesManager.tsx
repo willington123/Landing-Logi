@@ -118,7 +118,7 @@ function LimitsCard() {
     return (
       <div className={`${card} p-5 text-sm text-slate-600`}>
         Conecta tu WhatsApp en{' '}
-        <Link href="/integrations" className="font-semibold text-brand-navy hover:underline">
+        <Link href="/integrations?tab=whatsapp" className="font-semibold text-brand-navy hover:underline">
           Integraciones
         </Link>{' '}
         para ver tus límites y administrar plantillas.

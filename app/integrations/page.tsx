@@ -1,7 +1,7 @@
 'use client';
 
 import { ManagerFields, ManagersNote } from '@/components/account/ManagersOnly';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import WhatsAppReady from '@/components/integrations/WhatsAppReady';
 import WhatsAppProfile from '@/components/integrations/WhatsAppProfile';
 import DropiConnection from '@/components/integrations/DropiConnection';
@@ -17,10 +17,12 @@ import Sidebar from '@/components/layout/Sidebar';
 import Header from '@/components/layout/Header';
 import LandingWizardModal from '@/components/landings/LandingWizardModal';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import BrandLogo from '@/components/integrations/BrandLogo';
+import IntegrationsHome, { MODULES, moduleOf } from '@/components/integrations/IntegrationsHome';
 import {
-  ChevronRight,
-  Target,
-  Plug,
+  ArrowLeft,
+  BookOpen,
   Loader2,
   CheckCircle2,
   AlertCircle,
@@ -420,9 +422,6 @@ function WhatsAppCard({ status, integ, onChanged }: { status: WaStatus | null | 
     <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col space-y-4 md:col-span-2">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-xl bg-emerald-500 text-white flex items-center justify-center shadow-md">
-            <MessageSquare className="w-5 h-5" />
-          </div>
           <div>
             <h3 className="text-[15px] font-semibold text-slate-900">WhatsApp Business Cloud API (Oficial)</h3>
             <span className="text-[11px] text-slate-400">Confirmación de pedidos y bandeja de Mensajes</span>
@@ -506,9 +505,6 @@ function VapiCard({ status, integ, onChanged }: { status: VapiStatus | null | un
     <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col space-y-4">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-xl bg-brand-navy text-white flex items-center justify-center shadow-md">
-            <PhoneCall className="w-5 h-5" />
-          </div>
           <div>
             <h3 className="text-[15px] font-semibold text-slate-900">Vapi AI (llamadas de confirmación)</h3>
             <span className="text-[11px] text-slate-400">Agente de voz con IA</span>
@@ -547,23 +543,34 @@ function VapiCard({ status, integ, onChanged }: { status: VapiStatus | null | un
   );
 }
 
-const CATEGORIES: [string, string][] = [
-  ['all', 'Todas'],
-  ['whatsapp', 'WhatsApp'],
-  ['ia', 'IA (Claude)'],
-  ['mcp', 'Claude MCP'],
-  ['meta', 'Meta: anuncios y conversiones'],
-  ['tiktok', 'TikTok'],
-  ['envios', 'Envíos: Dropi, Hoko y Pregona'],
-  ['logigho', 'LogiGho'],
-  ['tiendas', 'Shopify'],
-  ['voz', 'Llamadas'],
-];
-
 export default function IntegrationsPage() {
+  const [isWizardOpen, setIsWizardOpen] = useState(false);
+  return (
+    <div className="flex min-h-screen bg-slate-50">
+      <Sidebar onOpenWizard={() => setIsWizardOpen(true)} />
+      <div className="flex-1 flex flex-col min-w-0">
+        <Header onOpenWizard={() => setIsWizardOpen(true)} title="Integraciones" />
+        <main className="px-4 sm:px-6 lg:px-8 py-6 lg:py-8 max-w-[1280px] mx-auto w-full">
+          <Suspense fallback={null}>
+            <Integrations />
+          </Suspense>
+        </main>
+      </div>
+      <LandingWizardModal isOpen={isWizardOpen} onClose={() => setIsWizardOpen(false)} />
+    </div>
+  );
+}
+
+// /integrations: every connection. /integrations?tab=dropi: only that one.
+function Integrations() {
+  const params = useSearchParams();
+  // Back from Facebook (?ads=…): the notice is in the Meta Ads card.
+  const open = params.has('ads') ? 'meta' : moduleOf(params.get('tab'));
+  const isNew = params.has('nueva');
   const [vapiStatus, setVapiStatus] = useState<VapiStatus | null | undefined>(undefined);
   const [waStatus, setWaStatus] = useState<WaStatus | null | undefined>(undefined);
   const [integ, setInteg] = useState<IntegrationsInfo | null>(null);
+  const [failed, setFailed] = useState(false);
   const reload = useCallback(() => {
     fetch('/api/status', { cache: 'no-store' })
       .then((r) => r.json())
@@ -575,91 +582,75 @@ export default function IntegrationsPage() {
         setWaStatus(null);
         setVapiStatus(null);
       });
-    loadIntegrations().then(setInteg);
+    loadIntegrations().then((d) => {
+      if (d) setInteg(d);
+      setFailed(!d);
+    });
   }, []);
-  useEffect(() => reload(), [reload]);
-
-  const [isWizardOpen, setIsWizardOpen] = useState(false);
-  const [isNew, setIsNew] = useState(false);
-  useEffect(() => setIsNew(new URLSearchParams(window.location.search).has('nueva')), []);
-  const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  // A link can open one tab: /integrations?tab=logigho
+  // Also on the way back to the list: what was just connected shows as connected.
   useEffect(() => {
-    const tab = new URLSearchParams(window.location.search).get('tab');
-    if (tab && CATEGORIES.some(([id]) => id === tab)) setSelectedCategory(tab);
-  }, []);
+    reload();
+    window.scrollTo(0, 0);
+  }, [reload, open]);
 
-  const show = (cat: string) => selectedCategory === 'all' || selectedCategory === cat;
+  if (!integ)
+    return failed ? (
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-700">
+        No pudimos cargar tus conexiones.{' '}
+        <button type="button" onClick={reload} className="font-semibold text-brand-navy underline">
+          Intentar de nuevo
+        </button>
+      </div>
+    ) : (
+      <div className="py-16 flex justify-center" role="status" aria-label="Cargando">
+        <Loader2 className="w-6 h-6 animate-spin text-slate-400" />
+      </div>
+    );
 
-  return (
-    <div className="flex min-h-screen bg-slate-50">
-      <Sidebar onOpenWizard={() => setIsWizardOpen(true)} />
-
-      <div className="flex-1 flex flex-col min-w-0">
-        <Header onOpenWizard={() => setIsWizardOpen(true)} title="Integraciones" />
-
-        <main className="px-4 sm:px-6 lg:px-8 py-6 lg:py-8 space-y-6 max-w-[1280px] mx-auto w-full">
-          {/* Header Description */}
-          <div className="flex flex-col gap-3">
-            <div>
-              <p className="text-sm text-slate-500 max-w-3xl">
-                Conecta las cuentas de tu tienda: WhatsApp, Meta, Dropi, Hoko, Pregona, LogiGho, Shopify y llamadas. Las claves se guardan cifradas. Los píxeles de Facebook y TikTok están en Píxeles.
-              </p>
-              <a href="/integrations/guia" className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-[13px] font-semibold text-sky-900 hover:bg-sky-100">
-                📘 Guía paso a paso para conectar todo
-              </a>
-            </div>
-
-            {/* Filter tabs: every card belongs to one group */}
-            <div className="flex flex-wrap items-center gap-1 bg-slate-200/60 p-1 rounded-xl text-[13px] font-medium text-slate-600 self-start max-w-full">
-              {CATEGORIES.map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setSelectedCategory(id)}
-                  className={`px-3 py-1.5 rounded-lg transition ${selectedCategory === id ? 'bg-white text-slate-900 shadow-sm' : 'hover:text-slate-900'}`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+  if (!open)
+    return (
+      <div className="space-y-6">
+        {isNew && (
+          <div className="rounded-2xl border border-sky-200 bg-sky-50 px-5 py-4 text-sm text-sky-900">
+            <p className="font-semibold">Tienda creada. Conecta lo que le pertenece a esta tienda:</p>
+            <ol className="mt-1 list-decimal pl-5 space-y-0.5 text-[13px]">
+              <li>
+                <b>WhatsApp:</b> su número. Si es del mismo portafolio que otra de tus tiendas, usa “Usar un número del mismo portafolio”.
+              </li>
+              <li>
+                <b>Meta Ads:</b> sus cuentas publicitarias (solo las de este producto).
+              </li>
+              <li>
+                Luego, en <b>Automatizaciones</b>, la información del negocio para el asistente, y crea sus landings.
+              </li>
+            </ol>
           </div>
+        )}
+        <IntegrationsHome info={integ} />
+      </div>
+    );
 
-          {isNew && (
-            <div className="rounded-2xl border border-sky-200 bg-sky-50 px-5 py-4 text-sm text-sky-900">
-              <p className="font-semibold">Tienda creada. Conecta lo que le pertenece a esta tienda:</p>
-              <ol className="mt-1 list-decimal pl-5 space-y-0.5 text-[13px]">
-                <li>
-                  <b>WhatsApp:</b> su número. Si es del mismo portafolio que otra de tus tiendas, usa “Usar un número del mismo portafolio”.
-                </li>
-                <li>
-                  <b>Meta Ads:</b> sus cuentas publicitarias (solo las de este producto).
-                </li>
-                <li>
-                  Luego, en <b>Automatizaciones</b>, la información del negocio para el asistente, y crea sus landings.
-                </li>
-              </ol>
-            </div>
-          )}
-
-          {integ && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {show('whatsapp') && <WhatsAppCard status={waStatus} integ={integ} onChanged={reload} />}
-              {show('ia') && <AiIncluded state={integ.anthropic} />}
-              {(show('meta') || show('tiktok')) && (
-                <Link href="/pixeles" className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex items-center gap-3 hover:border-slate-300">
-                  <span className="w-10 h-10 rounded-xl bg-brand-navy text-white flex items-center justify-center shrink-0">
-                    <Target className="w-5 h-5" />
-                  </span>
-                  <span className="min-w-0">
-                    <strong className="block text-[15px] font-semibold text-slate-900">Píxeles de Facebook y TikTok</strong>
-                    <span className="block text-xs text-slate-500">Agrega tus píxeles, elige en qué landings funcionan y cuándo cuenta una venta. Todo en un solo lugar.</span>
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-slate-400 ml-auto shrink-0" />
-                </Link>
-              )}
-              {/* Store-wide tokens from before /pixeles: shown only while connected. */}
-              {show('meta') && integ.capi.connected && (
+  const m = MODULES[open];
+  return (
+    <div className="max-w-4xl space-y-5">
+      <Link href="/integrations" className="inline-flex items-center gap-1.5 min-h-10 text-[13px] font-semibold text-slate-600 hover:text-slate-900">
+        <ArrowLeft className="w-4 h-4" /> Todas las integraciones
+      </Link>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <BrandLogo brand={open} className="w-14 h-14" />
+        <h1 className="flex-1 min-w-[12rem] text-[20px] font-semibold text-slate-900">{m.name}</h1>
+        {m.guide && (
+          <Link href={`/integrations/guia#${m.guide}`} className="inline-flex items-center gap-1.5 min-h-10 rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-semibold text-slate-800 hover:border-slate-300">
+            <BookOpen className="w-4 h-4" /> Ver cómo se conecta
+          </Link>
+        )}
+      </div>
+      {open === 'whatsapp' && <WhatsAppCard status={waStatus} integ={integ} onChanged={reload} />}
+      {open === 'ia' && <AiIncluded state={integ.anthropic} />}
+      {open === 'mcp' && <McpConnection />}
+      {open === 'meta' && <MetaAdsConnection info={integ} onChanged={reload} />}
+      {/* Store-wide tokens from before /pixeles: shown only while connected. */}
+      {open === 'meta' && integ.capi.connected && (
                 <KeyConnection
                   kind="capi"
                   title="Meta: token general de conversiones"
@@ -672,7 +663,7 @@ export default function IntegrationsPage() {
                   extra={{ placeholder: 'Código de prueba (opcional)', field: 'testCode' }}
                 />
               )}
-              {show('tiktok') && integ.tiktok?.connected && (
+      {open === 'tiktok' && (
                 <KeyConnection
                   kind="tiktok"
                   title="TikTok: token general de eventos"
@@ -685,27 +676,14 @@ export default function IntegrationsPage() {
                   extra={{ placeholder: 'Código de prueba (opcional)', field: 'testCode' }}
                 />
               )}
-              {show('mcp') && <McpConnection />}
-              {show('meta') && <MetaAdsConnection info={integ} onChanged={reload} />}
-              {show('envios') && <DropiConnection />}
-              {show('envios') && <HokoConnection />}
-              {show('envios') && <PregonaConnection />}
-              {show('logigho') && <LogiGhoConnection />}
-              {show('tiendas') && <ShopifyOrders />}
-              {show('tiendas') && <ShopifyCarts />}
-              {show('voz') && <VapiCard status={vapiStatus} integ={integ} onChanged={reload} />}
-              {show('voz') && <PhoneCallsCard />}
-            </div>
-          )}
-
-
-        </main>
-      </div>
-
-      <LandingWizardModal
-        isOpen={isWizardOpen}
-        onClose={() => setIsWizardOpen(false)}
-      />
+      {open === 'dropi' && <DropiConnection />}
+      {open === 'hoko' && <HokoConnection />}
+      {open === 'pregona' && <PregonaConnection />}
+      {open === 'logigho' && <LogiGhoConnection />}
+      {open === 'shopify' && <ShopifyOrders />}
+      {open === 'shopify' && <ShopifyCarts />}
+      {open === 'vapi' && <VapiCard status={vapiStatus} integ={integ} onChanged={reload} />}
+      {open === 'celular' && <PhoneCallsCard />}
     </div>
   );
 }

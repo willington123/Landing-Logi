@@ -150,7 +150,7 @@ export default function ProductsPage() {
       </div>
       <p className="text-xs text-slate-400">
         Para mandarlos a Dropi, vincúlalos con su ID en{' '}
-        <Link href="/integrations" className="font-semibold text-brand-navy hover:underline">
+        <Link href="/integrations?tab=dropi" className="font-semibold text-brand-navy hover:underline">
           Integraciones → Dropi
         </Link>
         .

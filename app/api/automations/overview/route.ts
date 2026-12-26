@@ -201,7 +201,7 @@ export async function GET() {
           state: capi ? 'on' : 'off',
           detail: capi ? `Ventas de landings${conv.whatsapp ? ' y de chats de anuncios' : ''}.` : 'Falta un píxel con su token de acceso en Píxeles.',
           count: capi ? n(orders.filter((o) => o.sale?.ok).length, 'venta reportada', 'ventas reportadas') : undefined,
-          href: '/integrations',
+          href: '/pixeles',
         },
         socialItem,
         {

@@ -10,11 +10,7 @@ export default function PhoneCallsCard() {
   return (
     <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 text-sm">
       <div className="flex items-start gap-3">
-        <span className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-          <Phone className="w-5 h-5" />
-        </span>
         <div className="flex-1 min-w-0">
-          <p className="font-semibold text-slate-900">Llamadas desde tu celular</p>
           <p className="text-[13px] text-slate-500">
             El botón «Llamar» de cada chat y pedido llama con tu propio celular y tu SIM: es una llamada normal, sin costo extra en Konnexa. Al colgar, eliges cómo te fue y queda en las notas del chat.
           </p>
