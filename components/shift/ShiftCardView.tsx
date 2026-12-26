@@ -3,7 +3,7 @@
 // One card of Modo turno: what happened, what is needed to decide, and the buttons that solve it.
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Check, Loader2, MapPin, Package, Send, SkipForward, Truck } from 'lucide-react';
+import { ArrowRight, Check, Loader2, MapPin, Package, Send, SkipForward, Sparkles, Truck } from 'lucide-react';
 import CallButton from '@/components/calls/CallButton';
 import { BigCall } from '@/components/calls/CallQueue';
 import { ChatBubbles, type Msg } from '@/components/orders/ChatPeek';
@@ -186,12 +186,17 @@ function useAct(onSolved: (r: CardResult) => void) {
   return { busy, run, note: error ? <p role="alert" className="text-[13px] text-red-700">{error}</p> : null };
 }
 
-function Reply({ value, onChange, onSend, busy, label, social }: { value: string; onChange: (v: string) => void; onSend: () => void; busy: boolean; label: string; social?: boolean }) {
+// A piece of data the AI didn't have: it's for the person to fill in, never for the customer to read.
+const MISSING = /\[falta[^\]]*\]/i;
+
+function Reply({ value, onChange, onSend, busy, label, social, children }: { value: string; onChange: (v: string) => void; onSend: () => void; busy: boolean; label: string; social?: boolean; children?: React.ReactNode }) {
+  const missing = MISSING.exec(value)?.[0];
+  const ready = Boolean(value.trim()) && !missing;
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (value.trim()) onSend();
+        if (ready) onSend();
       }}
       className="space-y-2"
     >
@@ -199,7 +204,7 @@ function Reply({ value, onChange, onSend, busy, label, social }: { value: string
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && value.trim()) onSend();
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && ready) onSend();
         }}
         rows={value.length > 120 ? 5 : 3}
         maxLength={4096}
@@ -207,11 +212,57 @@ function Reply({ value, onChange, onSend, busy, label, social }: { value: string
         placeholder={label}
         className="block w-full resize-y rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-[16px] sm:text-[14px] text-slate-900 placeholder:text-slate-500"
       />
-      <button type="submit" disabled={busy || !value.trim()} className={`${dark} w-full sm:w-auto`}>
+      {children}
+      {missing && <p className="text-[13px] font-semibold text-amber-800">Completa {missing} antes de enviar.</p>}
+      <button type="submit" disabled={busy || !ready} className={`${dark} w-full sm:w-auto`}>
         {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} {social ? 'Enviar' : 'Enviar por WhatsApp'}
       </button>
     </form>
   );
+}
+
+// The AI's reply for the card on screen. Asked for once the person has stayed on it a moment (a card passed over costs
+// nothing) and kept while the page is open. Can be turned off in this browser.
+const TIPS_OFF = 'kx_shift_tips_off';
+const TIP_WAIT_MS = 900;
+const tips = new Map<string, string>();
+
+function useTip(card: ShiftCard, ready: boolean) {
+  const [on, setOn] = useState(() => localStorage.getItem(TIPS_OFF) !== '1');
+  const [tip, setTip] = useState('');
+  const [state, setState] = useState<'' | 'writing' | 'failed' | 'off'>('');
+  useEffect(() => {
+    setTip(tips.get(card.pin) || '');
+    setState('');
+    if (!on || !ready || tips.has(card.pin)) return;
+    let live = true;
+    setState('writing');
+    const t = setTimeout(async () => {
+      try {
+        const d = await send('/api/shift/suggest', card.org, 'POST', { chatId: card.chatId });
+        if (!d.off) tips.set(card.pin, d.text || '');
+        if (!live) return;
+        setTip(d.text || '');
+        setState(d.off ? 'off' : '');
+      } catch {
+        if (live) setState('failed');
+      }
+    }, TIP_WAIT_MS);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [card.pin, on, ready]);
+  return {
+    on,
+    tip: on ? tip : '',
+    state,
+    toggle: () => {
+      localStorage.setItem(TIPS_OFF, on ? '1' : '0');
+      setOn(!on);
+    },
+  };
 }
 
 function ChatActions({ card, onSolved }: Act) {
@@ -242,6 +293,13 @@ function ChatActions({ card, onSolved }: Act) {
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [messages]);
   const canText = Boolean(lastIn && Date.now() - new Date(lastIn).getTime() < WINDOW_MS);
+  const { on, tip, state, toggle } = useTip(card, canText && messages !== null);
+  // It goes into the box by itself only if the person hasn't written anything of their own.
+  const placed = useRef('');
+  useEffect(() => {
+    setText((old) => (old === '' || old === placed.current ? tip : old));
+    placed.current = tip;
+  }, [tip]);
   // A person has it now: it stops showing as "necesita tu ayuda".
   const taken = () => (c.handoff ? send(chatUrl(card, 'bot'), card.org, 'POST', { action: 'pause' }).catch(() => {}) : Promise.resolve());
 
@@ -283,7 +341,39 @@ function ChatActions({ card, onSolved }: Act) {
               return { text: `Le respondiste a ${card.name}.` };
             })
           }
-        />
+        >
+          <div data-still className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[13px] text-slate-600">
+            <p role="status" className="inline-flex items-center gap-1.5">
+              {state === 'writing' ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> La IA está escribiendo una respuesta…
+                </>
+              ) : state === 'failed' ? (
+                'La IA no pudo sugerir una respuesta esta vez.'
+              ) : state === 'off' ? (
+                'La IA no está disponible ahora, o se acabaron las respuestas de tu plan.'
+              ) : tip && text === tip ? (
+                <>
+                  <Sparkles className="w-3.5 h-3.5 text-brand-blue" /> Sugerida por la IA. Revísala antes de enviar.
+                </>
+              ) : tip ? (
+                <button type="button" onClick={() => setText(tip)} className="min-h-8 font-semibold text-brand-navy hover:underline">
+                  Usar la respuesta sugerida
+                </button>
+              ) : null}
+            </p>
+            <span className="inline-flex gap-4 ml-auto">
+              {tip && text === tip && (
+                <button type="button" onClick={() => setText('')} className="min-h-8 font-semibold text-slate-700 hover:underline">
+                  Borrar
+                </button>
+              )}
+              <button type="button" onClick={toggle} className="min-h-8 text-slate-600 hover:text-slate-900 hover:underline">
+                {on ? 'No sugerir más' : 'Sugerir con IA'}
+              </button>
+            </span>
+          </div>
+        </Reply>
       )}
       {note}
       <div className="flex flex-wrap gap-2">
