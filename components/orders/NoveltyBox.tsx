@@ -55,7 +55,7 @@ const FIELDS: { k: keyof NoveltyFields; label: string; placeholder: string; wide
   { k: 'novelty', label: 'Novedad (como la dice la transportadora)', placeholder: 'COORDINAR LA ENTREGA' },
 ];
 
-export default function NoveltyBox({ order, onChanged, startOpen = false, onClose }: { order: OrderItem; onChanged?: () => void; startOpen?: boolean; onClose?: () => void }) {
+export default function NoveltyBox({ order, onChanged, onSent, startOpen = false, onClose }: { order: OrderItem; onChanged?: () => void; onSent?: () => void; startOpen?: boolean; onClose?: () => void }) {
   const [open, setOpen] = useState(startOpen);
   const [f, setF] = useState<NoveltyFields>(() => empty(order));
   const [paste, setPaste] = useState('');
@@ -122,6 +122,7 @@ export default function NoveltyBox({ order, onChanged, startOpen = false, onClos
         setF(empty(order));
         setPaste('');
         setEdited(false);
+        onSent?.();
       } else setError(d.error || 'No se pudo enviar.');
       onChanged?.();
     } catch (e: any) {

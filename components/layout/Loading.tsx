@@ -173,6 +173,7 @@ const PAGES: Record<string, [string, Shape]> = {
   '/orders': ['Pedidos', 'table'],
   '/agenda': ['Agenda', 'table'],
   '/reservas': ['Página de reservas', 'form'],
+  '/turno': ['Modo turno', 'form'],
   '/llamadas': ['Llamadas', 'form'],
   '/voice-ai': ['Llamadas IA', 'table'],
   '/crm': ['Mensajes', 'chat'],

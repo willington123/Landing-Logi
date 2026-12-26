@@ -328,6 +328,7 @@ export interface OrderItem {
   guidePhoto?: string | null; // photo of the shipping label (public URL)
   novelty?: { reason: string; detail?: string; fields?: Record<string, string>; text: string; at: string; since?: string; by?: string | null; sent?: boolean; error?: string | null } | null; // last delivery problem: from the carrier, or noted / told to the customer by the team. Is it still open? lib/novelty.ts
   noveltyResolved?: { at: string; by?: string | null; note?: string | null } | null; // solved by hand; a later novelty opens it again
+  officeTold?: { at: string; by?: string | null } | null; // Modo turno: the customer was told the package waits at the carrier's office
   guidePhotoPending?: boolean; // the photo couldn't go yet (24 h window closed): it goes when the customer writes
   _org?: string; // panel only: the order's store when Pedidos shows several (not saved)
   _store?: string;
