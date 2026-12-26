@@ -4,23 +4,17 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Skeleton } from '@/components/layout/Loading';
 import Link from 'next/link';
-import { CalendarDays, Ban, ChevronLeft, ChevronRight, Loader2, MessageSquare, Star, Plus, X } from 'lucide-react';
+import { CalendarDays, Ban, ChevronLeft, ChevronRight, Loader2, MessageSquare, Star, Plus, Timer } from 'lucide-react';
 import { Stars } from '@/components/agenda/booking-ui';
 import { addDays, canReview, localParts, STATUS_LABEL, time12, toMin, type AgendaBlock, type AgendaSettings, type Appointment, type AppointmentStatus } from '@/lib/agenda';
 import { card, input, primary, SaveBar, ServicesEditor, SettingsEditor, StaffEditor } from '@/components/agenda/AgendaSetup';
 import { DayView, MonthView, STATUS_STYLE, WeekView } from '@/components/agenda/CalendarViews';
+import { call, Modal, NotifyBox } from '@/components/agenda/agenda-ui';
+import { LateModal, MyDay } from '@/components/agenda/MyDay';
 import AgendaReports from '@/components/agenda/AgendaReports';
 
 type Tab = 'calendar' | 'reports' | 'services' | 'staff' | 'settings';
 type View = 'day' | 'week' | 'month';
-
-
-async function call(url: string, method = 'GET', body?: unknown) {
-  const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
-  const d = await res.json().catch(() => ({}));
-  if (!res.ok || !d.success) throw new Error(d.error || `HTTP ${res.status}`);
-  return d;
-}
 
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 // "Lunes, 2 de noviembre"
@@ -44,6 +38,8 @@ export default function AgendaPage() {
   const [view, setView] = useState<View>('day');
   const [date, setDate] = useState('');
   const [staffFilter, setStaffFilter] = useState('');
+  const [me, setMe] = useState(''); // the professional using this account
+  const [late, setLate] = useState<string | null>(null); // "Voy atrasado", with the professional already chosen or ''
   // Phone: the day view shows one professional at a time.
   const [phone, setPhone] = useState(false);
   const [phoneStaff, setPhoneStaff] = useState('');
@@ -72,7 +68,11 @@ export default function AgendaPage() {
       .then((d) => {
         setAgenda(d.agenda);
         setDraft(d.agenda);
-        const wanted = new URLSearchParams(window.location.search).get('d') || ''; // from a notice on the phone
+        const query = new URLSearchParams(window.location.search);
+        const wanted = query.get('d') || ''; // from a notice on the phone, with whose appointment it is
+        const whose = query.get('p') || d.me;
+        if (d.agenda.staff.some((p: { id: string; active: boolean }) => p.id === whose && p.active)) setStaffFilter(whose);
+        setMe(d.me);
         setDate(/^\d{4}-\d{2}-\d{2}$/.test(wanted) ? wanted : localParts(new Date(), d.agenda.timezone).date);
         if (d.agenda.businessType === 'appointments' && (!d.agenda.services.length || !d.agenda.staff.length)) setTab(d.agenda.services.length ? 'staff' : 'services');
       })
@@ -105,6 +105,12 @@ export default function AgendaPage() {
   }, [date, range]);
   useEffect(() => {
     if (agenda?.businessType === 'appointments') load();
+  }, [agenda?.businessType, load]);
+  // Back to the phone after a while: what was booked meanwhile.
+  useEffect(() => {
+    const back = () => document.visibilityState === 'visible' && agenda?.businessType === 'appointments' && load();
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
   }, [agenda?.businessType, load]);
 
   const save = async (patch?: Partial<AgendaSettings>) => {
@@ -153,6 +159,8 @@ export default function AgendaPage() {
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(agenda);
   const staff = agenda.staff.filter((p) => p.active && (!staffFilter || p.id === staffFilter));
+  // Whose day it is: the one chosen, or the only one in view.
+  const focus = staffFilter || (staff.length === 1 ? staff[0].id : phone && view === 'day' ? (staff.some((p) => p.id === phoneStaff) ? phoneStaff : staff[0]?.id || '') : '');
   const ready = agenda.services.some((s) => s.active) && agenda.staff.some((p) => p.active);
   const TABS: [Tab, string][] = [
     ['calendar', 'Calendario'],
@@ -241,7 +249,7 @@ export default function AgendaPage() {
                 <option value="">Todos los profesionales</option>
                 {agenda.staff.filter((p) => p.active).map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name}
+                    {p.id === me ? `${p.name} (tú)` : p.name}
                   </option>
                 ))}
               </select>
@@ -252,6 +260,9 @@ export default function AgendaPage() {
                   </button>
                 ))}
               </div>
+              <button onClick={() => setLate(focus)} className="h-9 px-3 rounded-lg border border-slate-200 text-[13px] font-medium text-slate-700 inline-flex items-center gap-1.5 hover:bg-slate-50">
+                <Timer className="w-4 h-4" /> Voy atrasado
+              </button>
               <button onClick={() => setCreating({ block: true })} className="h-9 px-3 rounded-lg border border-slate-200 text-[13px] font-medium text-slate-700 inline-flex items-center gap-1.5 hover:bg-slate-50">
                 <Ban className="w-4 h-4" /> Bloquear
               </button>
@@ -260,6 +271,7 @@ export default function AgendaPage() {
               </button>
             </div>
           </div>
+          {view === 'day' && focus && !agenda.closedDays.includes(date) && <MyDay agenda={agenda} staffId={focus} mine={focus === me} date={date} list={list} onOpen={setOpen} />}
           <Summary list={list.filter((x) => (!staffFilter || x.staffId === staffFilter) && (view !== 'month' || localParts(new Date(x.start), agenda.timezone).date.slice(0, 7) === date.slice(0, 7)))} />
           {view === 'day' ? (
             <>
@@ -324,6 +336,7 @@ export default function AgendaPage() {
           }}
         />
       )}
+      {late !== null && <LateModal agenda={agenda} staffId={late} onClose={() => setLate(null)} onDone={load} />}
       {moving && (
         <MoveModal
           agenda={agenda}
@@ -369,27 +382,6 @@ function Summary({ list }: { list: Appointment[] }) {
           <p className={`text-lg font-semibold ${color}`}>{v}</p>
         </div>
       ))}
-    </div>
-  );
-}
-
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-  return (
-    <div className="fixed inset-0 !mt-0 z-50 bg-slate-900/40 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
-      <div className="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between">
-          <h3 className="text-[16px] font-semibold text-slate-900">{title}</h3>
-          <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-700" aria-label="Cerrar">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-        {children}
-      </div>
     </div>
   );
 }
@@ -599,16 +591,6 @@ function MoveModal({ agenda, appt, date, time, staffId, onClose, onMoved }: { ag
     </Modal>
   );
 }
-
-const NotifyBox = ({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) => (
-  <label className="flex items-start gap-2 text-[13px] text-slate-700">
-    <input type="checkbox" className="accent-[#0A6CF0] mt-0.5" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-    <span>
-      Avisarle por WhatsApp
-      <span className="block text-[11px] text-slate-500">Si no te ha escrito en las últimas 24 horas, sale con la plantilla de recordatorio, que Meta cobra.</span>
-    </span>
-  </label>
-);
 
 const NoticeFailed = ({ phone, reason }: { phone: string; reason: string }) => (
   <p className="text-xs text-amber-900 bg-amber-50 rounded-lg px-3 py-2">

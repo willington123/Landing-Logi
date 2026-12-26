@@ -29,6 +29,7 @@ export interface AgendaStaff {
   schedule: Record<string, TimeRange[]>; // "0" (domingo) … "6" (sábado)
   daysOff: string[]; // "2026-12-24"
   active: boolean;
+  userId?: string; // the team member who is this professional: their agenda opens on their own day
 }
 
 // Time nobody can book: lunch, an errand, a meeting.
@@ -239,6 +240,7 @@ export function cleanAgenda(input: any): AgendaSettings | string {
       schedule,
       daysOff: (Array.isArray(p?.daysOff) ? p.daysOff : []).map(String).filter((x: string) => DATE.test(x)).slice(0, 200),
       active: p?.active !== false,
+      userId: str(p?.userId, 60) || undefined,
     };
   });
   if (staff.some((p) => !p.name)) return 'Cada profesional necesita un nombre.';
@@ -472,6 +474,104 @@ export function freeSlots(
     }
   }
   return Array.from(byTime.values()).sort((x, y) => x.start.localeCompare(y.start));
+}
+
+// ---------- "Voy atrasado" ----------
+
+const MIN_MS = 60000;
+const live = (x: Appointment) => x.status === 'pending' || x.status === 'confirmed';
+const workRanges = (a: AgendaSettings, p: AgendaStaff, date: string) =>
+  a.closedDays.includes(date) || p.daysOff.includes(date) ? [] : p.schedule[String(new Date(`${date}T12:00:00Z`).getUTCDay())] || [];
+
+export interface DelayMove {
+  id: string;
+  name: string;
+  from: string; // ISO
+  to: string;
+  end: string; // the new end
+  note?: string; // "Termina después de tu hora de salida"
+}
+export interface DelayPlan {
+  now: string;
+  current: { id: string; name: string; until: string } | null; // with the customer until then
+  ended: string; // name of someone whose time is over but isn't closed: are they still in the chair?
+  moves: DelayMove[];
+}
+
+// What a delay does to a professional's day. The customer being served ends `minutes` later than planned; with nobody
+// in the chair, the next one starts `minutes` later. The rest move only as much as they would overlap, so a free gap
+// absorbs the delay. Lunch and closing time don't stop anybody: they come as a note and the professional decides.
+export function planDelay(a: AgendaSettings, staffId: string, minutes: number, appts: Appointment[], now: Date, still = true): DelayPlan {
+  const t = now.getTime();
+  const ms = (iso: string) => new Date(iso).getTime();
+  const date = localParts(now, a.timezone).date;
+  const day = appts.filter((x) => x.staffId === staffId && live(x) && localParts(new Date(x.start), a.timezone).date === date).sort((x, y) => x.start.localeCompare(y.start));
+  const started = day.filter((x) => ms(x.start) <= t).pop();
+  const inTime = started && ms(started.end) > t;
+  const ended = started && !inTime && t - ms(started.end) <= 2 * 60 * MIN_MS ? started : undefined;
+  const current = inTime ? started : ended && still ? ended : undefined;
+  const rest = day.filter((x) => ms(x.start) > t);
+
+  // Past their time, the minutes count from now (on the next multiple of five).
+  const until = current ? (inTime ? ms(current.end) : Math.ceil(t / (5 * MIN_MS)) * 5 * MIN_MS) + minutes * MIN_MS : 0;
+  let oldEnd = current ? ms(current.end) : 0;
+  let newEnd = current ? until : rest.length ? ms(rest[0].start) + minutes * MIN_MS : 0;
+  const p = a.staff.find((x) => x.id === staffId);
+  const ranges = p ? workRanges(a, p, date).map((r) => [toMin(r.start), toMin(r.end)]) : [];
+  const closing = Math.max(0, ...ranges.map((r) => r[1]));
+  const blocks = a.blocks.filter((b) => b.date === date && (!b.staffId || b.staffId === staffId));
+  const note = (start: number, end: number) => {
+    const s = toMin(localParts(new Date(start), a.timezone).hhmm);
+    const e = s + (end - start) / MIN_MS;
+    if (closing && e > closing) return `Termina después de la hora de salida (${time12(fromMin(closing))})`;
+    const block = blocks.find((b) => s < toMin(b.end) && e > toMin(b.start));
+    if (block) return `Se cruza con ${block.reason ? `«${block.reason}»` : 'un horario bloqueado'}`;
+    return ranges.length && !ranges.some((r) => s >= r[0] && e <= r[1]) ? 'Se cruza con el descanso' : undefined;
+  };
+
+  const moves: DelayMove[] = [];
+  for (const x of rest) {
+    const start = ms(x.start);
+    // The time between appointments is kept, unless they were already closer than that.
+    const gap = current || moves.length ? Math.min(a.bufferMin * MIN_MS, Math.max(0, start - oldEnd)) : 0;
+    const to = Math.max(start, newEnd + gap);
+    if (to === start) break;
+    const end = to + ms(x.end) - start;
+    moves.push({ id: x.id, name: x.customerName, from: x.start, to: new Date(to).toISOString(), end: new Date(end).toISOString(), note: note(to, end) });
+    oldEnd = ms(x.end);
+    newEnd = end;
+  }
+  return {
+    now: now.toISOString(),
+    current: current ? { id: current.id, name: current.customerName, until: new Date(until).toISOString() } : null,
+    ended: ended?.customerName || '',
+    moves,
+  };
+}
+
+// The professional's day from now on: who is in the chair, who is next and the free time left (15 minutes or more).
+export function dayAhead(a: AgendaSettings, staffId: string, appts: Appointment[], now: Date) {
+  const { date, hhmm } = localParts(now, a.timezone);
+  const from = toMin(hhmm);
+  const min = (iso: string) => toMin(localParts(new Date(iso), a.timezone).hhmm);
+  const day = appts.filter((x) => x.staffId === staffId && live(x) && localParts(new Date(x.start), a.timezone).date === date).sort((x, y) => x.start.localeCompare(y.start));
+  const current = day.filter((x) => new Date(x.start) <= now && new Date(x.end) > now).pop() || null;
+  const next = day.filter((x) => new Date(x.start) > now);
+  const p = a.staff.find((x) => x.id === staffId);
+  const busy = [
+    ...day.map((x) => [min(x.start), min(x.start) + (new Date(x.end).getTime() - new Date(x.start).getTime()) / MIN_MS]),
+    ...a.blocks.filter((b) => b.date === date && (!b.staffId || b.staffId === staffId)).map((b) => [toMin(b.start), toMin(b.end)]),
+  ].sort((x, y) => x[0] - y[0]);
+  const free: { start: string; end: string }[] = [];
+  for (const r of p ? workRanges(a, p, date) : []) {
+    let at = Math.max(from, toMin(r.start));
+    for (const [s, e] of [...busy, [toMin(r.end), toMin(r.end)]]) {
+      const stop = Math.min(s, toMin(r.end));
+      if (stop - at >= 15) free.push({ start: fromMin(at), end: fromMin(stop) });
+      at = Math.max(at, e);
+    }
+  }
+  return { current, next: next[0] || null, left: next.length, free };
 }
 
 // ---------- Colombian public holidays ----------
