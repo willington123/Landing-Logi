@@ -307,10 +307,10 @@ export function matchRule(rules: AutoRule[], text: string): AutoRule | null {
 // reply, so the chat isn't shown as waiting. A question or anything else (an order detail, a doubt) still is.
 
 const CLOSING_KEY = new Set(
-  'ok okay oki okis okey okk vale listo lista listos perfecto perfecta gracias graciass grax thanks thx bueno buena dale genial excelente entendido entendida recibido recibida enterado enterada bendiciones igualmente super chevere bacano nada'.split(' '),
+  'ok okay oki okis okey okk vale listo lista listos perfecto perfecta gracias graciass grax thanks thx bueno buena dale genial excelente entendido entendida recibido recibida enterado enterada bendiciones igualmente super chevere bacano nada amen okas'.split(' '),
 );
 const CLOSING_FILL = new Set(
-  'muchas muchisimas mil muy bien de a ti usted ustedes ud tu te le les lo la dios bendiga bendecido bendecida amable amables quedo atento atenta pendiente saludos feliz buen buenos buenas dia dias tarde tardes noche noches y si ya claro ah ahh jaja jajaja jeje q que hasta luego pronto'.split(' '),
+  'muchas muchisimas mil muy bien de a ti usted ustedes ud tu te le les lo la dios bendiga bendecido bendecida amable amables quedo atento atenta pendiente saludos feliz buen buenos buenas dia dias tarde tardes noche noches y si ya claro ah ahh jaja jajaja jeje q que hasta luego pronto senor senora senorita sr sra srta doña don amigo amiga mi amor reina corazon linda lindo gentil todo toda por su atencion ayuda informacion info aqui estare estoy espero esperare esperando'.split(' '),
 );
 const THANKS_EMOJI = new Set(Array.from('👍👌🙏❤😊🙂😁🤗✅💯🫶😀😃😄☺👏💪🙌🥰😍😘♥💚💙💜'));
 

@@ -296,11 +296,11 @@ function ChatActions({ card, onSolved }: Act) {
             run('done', async () => {
               await send(chatUrl(card, 'done'), card.org, 'PUT', { done: true });
               await taken();
-              return { text: `${card.name}: chat atendido.` };
+              return { text: `${card.name}: listo.` };
             })
           }
         >
-          {busy === 'done' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Ya está atendido
+          {busy === 'done' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} {c.waiting && !c.handoff ? 'No necesita respuesta' : 'Ya está atendido'}
         </button>
       </div>
     </div>

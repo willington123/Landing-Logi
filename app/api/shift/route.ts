@@ -8,7 +8,7 @@ import { latestOrdersFor } from '@/lib/server/wa-store';
 import { insideServiceWindow } from '@/lib/server/whatsapp';
 import { whoIsIt } from '@/lib/server/who';
 import { waitsForReply } from '@/lib/crm';
-import { AI_SLOW_MS, atOffice, CHAT_DAYS, OFFICE_AGAIN_MS, orderChat, type ShiftChat, type ShiftOffice } from '@/lib/shift';
+import { AI_SLOW_MS, asksSomething, atOffice, CHAT_DAYS, OFFICE_AGAIN_MS, orderChat, type ShiftChat, type ShiftMsg, type ShiftOffice } from '@/lib/shift';
 import type { OrderItem } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -38,10 +38,20 @@ async function chatsWaiting(now: number): Promise<ShiftChat[]> {
     if (more.error) throw new Error(more.error.message);
     rows.push(...(more.data || []));
   }
-  const list = rows
-    .filter((c) => mine(c.id))
-    .map((c) => ({ c, waiting: waitsForReply({ ...c, doneAt: done[c.id] }), handoff: asked(c.id) }))
+  const seen = rows.filter((c) => mine(c.id)).map((c) => ({ c, waiting: waitsForReply({ ...c, doneAt: done[c.id] }), handoff: asked(c.id) }));
+  // The chat's last line may be an automatic notice of ours: what the customer said is in the messages.
+  const said: Record<string, ShiftMsg[]> = {};
+  await Promise.all(
+    chunks(seen.filter((x) => x.waiting).map((x) => x.c.id as string), 50).map(async (ids) => {
+      const r = await d.from('wa_messages').select('conversation_id, direction, type, body, status, created_at').in('conversation_id', ids).gte('created_at', from).order('created_at', { ascending: false }).limit(1000);
+      if (r.error) throw new Error(r.error.message);
+      for (const m of (r.data || []) as any[]) (said[m.conversation_id] ||= []).push(m);
+    }),
+  );
+  const list = seen
+    .map((x) => ({ ...x, waiting: x.waiting && asksSomething(said[x.c.id] || []) !== false }))
     .filter(({ c, waiting, handoff }) => {
+      if (handoff && states[c.id]?.reason === 'limit' && !waiting) return false; // the AI ran out, but nothing was asked
       if (handoff) return waiting || !(done[c.id] && done[c.id] >= (c.last_inbound_at || ''));
       return waiting && c.last_inbound_at >= from && (!aiOn || Boolean(states[c.id]?.paused) || now - new Date(c.last_inbound_at).getTime() > AI_SLOW_MS);
     })
