@@ -109,6 +109,7 @@ export default function DashboardPage() {
           ) : bizType === 'store' ? (
             <>
           <AttentionHome
+            shift
             name={userName}
             fallback={
               <>

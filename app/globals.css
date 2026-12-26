@@ -143,7 +143,17 @@ body {
 }
 .kx-breathe { animation: kxBreathe 1.8s ease-in-out infinite; }
 .kx-scan { animation: kxScan 2.6s ease-in-out infinite; }
+/* Modo turno: a card arrives, is solved (up) or left for later (to the side), and the end of the shift. */
+@keyframes kxDeal { from { opacity: 0; transform: translateY(18px) scale(.97); } }
+@keyframes kxSolved { to { opacity: 0; transform: translateY(-46px) scale(.96); } }
+@keyframes kxAside { to { opacity: 0; transform: translateX(var(--kx-aside, 70%)) rotate(var(--kx-tilt, 5deg)); } }
+@keyframes kxConfetti { 0% { opacity: 1; transform: translate(0, 0) rotate(0); } 100% { opacity: 0; transform: translate(var(--x), var(--y)) rotate(var(--r)); } }
+.kx-deal { animation: kxDeal .32s cubic-bezier(.2, .8, .2, 1); }
+.kx-solved { animation: kxSolved .26s ease-in forwards; }
+.kx-aside { animation: kxAside .26s ease-in forwards; }
+.kx-confetti { animation: kxConfetti 1.5s cubic-bezier(.15, .7, .3, 1) forwards; }
 @media (prefers-reduced-motion: reduce) {
   .kx-bone::after, .kx-orbit, .kx-breathe, .kx-scan { animation: none; }
-  .kx-scan { display: none; }
+  .kx-scan, .kx-confetti { display: none; }
+  .kx-deal, .kx-solved, .kx-aside { animation-duration: 1ms; }
 }

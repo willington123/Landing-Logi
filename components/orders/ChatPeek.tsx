@@ -11,7 +11,7 @@ import { orderOrgHeaders } from '@/lib/inbox-stores';
 import { normalizePhone } from '@/lib/phone';
 import type { OrderItem } from '@/lib/types';
 
-interface Msg {
+export interface Msg {
   id: string;
   direction: 'in' | 'out';
   type: string;
@@ -37,6 +37,24 @@ const MEDIA: Record<string, string> = { image: '📷 Foto', audio: '🎤 Nota de
 export const chatIdOf = (o: OrderItem) => (o.whatsapp?.to || o.whatsappFrom || normalizePhone(o.phone || '')).replace(/\D/g, '');
 
 const textOf = (m: Msg) => (m.media ? [MEDIA[m.media.kind] || 'Archivo', m.transcript ? `«${m.transcript}»` : m.media.caption].filter(Boolean).join(' · ') : m.body || 'Mensaje');
+
+export function ChatBubbles({ messages }: { messages: Msg[] }) {
+  return (
+    <>
+      {messages.map((m) => (
+        <div key={m.id} className={`flex ${m.direction === 'out' ? 'justify-end' : 'justify-start'}`}>
+          <div className={`max-w-[85%] rounded-xl px-3 py-2 text-[13px] text-slate-800 ${m.direction === 'out' ? 'bg-sky-100' : 'bg-white ring-1 ring-slate-200'}`}>
+            <p className="whitespace-pre-wrap break-words">{textOf(m)}</p>
+            <p className="mt-0.5 text-right text-[10.5px] text-slate-500">
+              {m.status === 'failed' && <span className="font-semibold text-red-600">No le llegó · </span>}
+              {orderDate(m.created_at)}
+            </p>
+          </div>
+        </div>
+      ))}
+    </>
+  );
+}
 
 const ChatPeek = forwardRef<ChatPeekHandle>(function ChatPeek(_props, ref) {
   const [open, setOpen] = useState<{ order: OrderItem; id: string; x: number; y: number } | null>(null);
@@ -154,17 +172,7 @@ const ChatPeek = forwardRef<ChatPeekHandle>(function ChatPeek(_props, ref) {
             Todavía no hay mensajes con este cliente.
           </p>
         )}
-        {messages.map((m) => (
-          <div key={m.id} className={`flex ${m.direction === 'out' ? 'justify-end' : 'justify-start'}`}>
-            <div className={`max-w-[85%] rounded-xl px-3 py-2 text-[13px] text-slate-800 ${m.direction === 'out' ? 'bg-sky-100' : 'bg-white ring-1 ring-slate-200'}`}>
-              <p className="whitespace-pre-wrap break-words">{textOf(m)}</p>
-              <p className="mt-0.5 text-right text-[10.5px] text-slate-500">
-                {m.status === 'failed' && <span className="font-semibold text-red-600">No le llegó · </span>}
-                {orderDate(m.created_at)}
-              </p>
-            </div>
-          </div>
-        ))}
+        <ChatBubbles messages={messages} />
       </div>
     </div>,
     document.body,

@@ -4,7 +4,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HomeLoader } from '@/components/layout/Loading';
 import Link from 'next/link';
-import { AlertTriangle, ArrowRight, Bot, Clock, Loader2, Megaphone, RefreshCw, ShoppingCart, UserRound } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Bot, Clock, Loader2, Megaphone, RefreshCw, ShoppingCart, UserRound, Zap } from 'lucide-react';
 import { TAG_COLORS } from '@/lib/crm';
 import { ago, greeting, mergeHome, WINDOW_MS, type HomeChat, type HomeData } from '@/lib/home';
 import { orderStatusName } from '@/lib/order-status';
@@ -131,7 +131,7 @@ function ChatRow({ c, now, multi }: { c: HomeChat; now: number; multi: boolean }
   );
 }
 
-export default function AttentionHome({ name, fallback }: { name?: string | null; fallback: React.ReactNode }) {
+export default function AttentionHome({ name, fallback, shift }: { name?: string | null; fallback: React.ReactNode; shift?: boolean }) {
   const [range, setRangeS] = useState<RangeValue>({ range: 'today' });
   const [data, setData] = useState<HomeData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -235,6 +235,11 @@ export default function AttentionHome({ name, fallback }: { name?: string | null
             {first ? `, ${first}` : ''}
           </h2>
           <p className="text-[15px] text-slate-500 mt-1">Aquí tienes lo que necesita tu atención hoy.</p>
+          {shift && (
+            <Link href="/turno" className="mt-4 h-11 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold inline-flex items-center gap-2">
+              <Zap className="w-4 h-4" /> Empezar turno
+            </Link>
+          )}
         </div>
         <div className="lg:text-right">
           <div className="relative inline-flex flex-wrap items-center gap-1">

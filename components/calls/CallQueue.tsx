@@ -32,7 +32,7 @@ const small = 'h-10 px-3 rounded-xl border border-slate-200 bg-white text-[13px]
 
 // Big "Llamar": the dialer on a phone; on a computer, the person's phone (or the one linked to the computer).
 // `auto`: each new value starts a countdown and calls (the next order, right after noting the last one).
-function BigCall({ tel, name, orderId, headers, auto = 0 }: { tel: string; name?: string; orderId?: string; headers?: Record<string, string>; auto?: number }) {
+export function BigCall({ tel, name, orderId, headers, auto = 0 }: { tel: string; name?: string; orderId?: string; headers?: Record<string, string>; auto?: number }) {
   const [via, setVia] = useState<'' | 'pc' | 'sending' | PhoneResult['via']>('');
   const [error, setError] = useState('');
   const [left, setLeft] = useState(0);

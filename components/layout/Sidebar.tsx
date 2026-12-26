@@ -11,7 +11,7 @@ import StoreAvatar, { STORE_LOGO_EVENT } from '@/components/layout/StoreAvatar';
 import { NextPage, moduleOf } from '@/components/layout/Loading';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutDashboard, Sparkles, Layers, ShoppingBag, Phone, PhoneCall, MessageSquare, Workflow, BarChart3, Plug, Settings, X, LogOut, CreditCard, ShieldCheck, FileText, ChevronsUpDown, ChevronDown, Check, Megaphone, Plus, Store, CalendarDays, Globe, Menu, Package, Users, Building2, Wallet, Send, PackageX, Target, Trophy, Boxes, Truck } from 'lucide-react';
+import { LayoutDashboard, Sparkles, Layers, ShoppingBag, Phone, PhoneCall, MessageSquare, Workflow, BarChart3, Plug, Settings, X, LogOut, CreditCard, ShieldCheck, FileText, ChevronsUpDown, ChevronDown, Check, Megaphone, Plus, Store, CalendarDays, Globe, Menu, Package, Users, Building2, Wallet, Send, PackageX, Target, Trophy, Boxes, Truck, Zap } from 'lucide-react';
 
 interface AccountInfo {
   user: { id: string; email: string; name: string | null } | null;
@@ -38,6 +38,7 @@ const NAV_GROUPS = [
   {
     label: 'Atender',
     items: [
+      { href: '/turno', label: 'Modo turno', icon: Zap },
       { href: '/llamadas', label: 'Llamadas', icon: Phone },
       { href: '/voice-ai', label: 'Llamadas IA', icon: PhoneCall },
       { href: '/crm', label: 'Mensajes', icon: MessageSquare },
@@ -81,7 +82,7 @@ function navGroups(type?: 'store' | 'appointments', role?: string) {
   };
   const order = ['/dashboard', '/agenda', '/reservas'];
   return groups.map((g) =>
-    g.label === 'Vender' ? { ...g, items: g.items.filter((i) => i.href !== '/inventario').map((i) => swap[i.href] || i).sort((a, b) => order.indexOf(a.href) - order.indexOf(b.href)) } : { ...g, items: g.items.filter((i) => !['/llamadas', '/novedades', '/pixeles', '/entregas'].includes(i.href)) },
+    g.label === 'Vender' ? { ...g, items: g.items.filter((i) => i.href !== '/inventario').map((i) => swap[i.href] || i).sort((a, b) => order.indexOf(a.href) - order.indexOf(b.href)) } : { ...g, items: g.items.filter((i) => !['/turno', '/llamadas', '/novedades', '/pixeles', '/entregas'].includes(i.href)) },
   );
 }
 
