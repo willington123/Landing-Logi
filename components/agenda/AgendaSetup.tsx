@@ -1,7 +1,7 @@
 'use client';
 
 // Agenda setup: services, professionals (weekly hours and days off) and reminder settings.
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, CheckCircle2, Loader2, Plus, Trash2 } from 'lucide-react';
 import PhotoInput from '@/components/agenda/PhotoInput';
 import { addDays, colombiaHolidays, DAY_NAMES, localParts, newStaffSchedule, type AgendaService, type AgendaSettings, type AgendaStaff } from '@/lib/agenda';
@@ -87,7 +87,13 @@ export function ServicesEditor({ agenda, onChange }: { agenda: AgendaSettings; o
   );
 }
 
-function StaffCard({ p, agenda, onChange, onRemove }: { p: AgendaStaff; agenda: AgendaSettings; onChange: (p: AgendaStaff) => void; onRemove: () => void }) {
+interface Member {
+  userId: string;
+  name: string;
+  email: string;
+}
+
+function StaffCard({ p, agenda, team, onChange, onRemove }: { p: AgendaStaff; agenda: AgendaSettings; team: Member[]; onChange: (p: AgendaStaff) => void; onRemove: () => void }) {
   const [off, setOff] = useState('');
   const setDay = (d: string, ranges: AgendaStaff['schedule'][string]) => {
     const schedule = { ...p.schedule };
@@ -110,6 +116,19 @@ function StaffCard({ p, agenda, onChange, onRemove }: { p: AgendaStaff; agenda: 
           <Trash2 className="w-3.5 h-3.5" /> Quitar
         </button>
       </div>
+      <label className="block max-w-sm">
+        <span className="text-[11px] font-medium text-slate-500">Su usuario de Konnexa</span>
+        <select className={input} value={p.userId || ''} onChange={(e) => onChange({ ...p, userId: e.target.value || undefined })}>
+          <option value="">Sin conectar</option>
+          {p.userId && !team.some((m) => m.userId === p.userId) && <option value={p.userId}>Ya no está en el equipo</option>}
+          {team.map((m) => (
+            <option key={m.userId} value={m.userId}>
+              {m.name || m.email}
+            </option>
+          ))}
+        </select>
+        <span className="block text-[11px] text-slate-500 mt-1">Al entrar a la Agenda ve primero su propio día. Si no está en la lista, invítalo en Equipo.</span>
+      </label>
       <div>
         <p className="text-[11px] font-medium text-slate-500 mb-1">Servicios que hace (sin marcar = todos)</p>
         <div className="flex flex-wrap gap-1.5">
@@ -197,6 +216,13 @@ function StaffCard({ p, agenda, onChange, onRemove }: { p: AgendaStaff; agenda: 
 }
 
 export function StaffEditor({ agenda, onChange }: { agenda: AgendaSettings; onChange: (a: AgendaSettings) => void }) {
+  const [team, setTeam] = useState<Member[]>([]);
+  useEffect(() => {
+    fetch('/api/team', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => setTeam(d.members || []))
+      .catch(() => {});
+  }, []);
   return (
     <div className="space-y-3">
       <p className="text-xs text-slate-500">Quién atiende y en qué horario. Si solo eres tú, agrégate a ti. El asistente solo ofrece horas libres dentro de estos horarios.</p>
@@ -205,7 +231,9 @@ export function StaffEditor({ agenda, onChange }: { agenda: AgendaSettings; onCh
           key={p.id}
           p={p}
           agenda={agenda}
-          onChange={(np) => onChange({ ...agenda, staff: agenda.staff.map((x, j) => (j === i ? np : x)) })}
+          team={team}
+          // One person, one professional: connecting them here disconnects them from another.
+          onChange={(np) => onChange({ ...agenda, staff: agenda.staff.map((x, j) => (j === i ? np : np.userId && x.userId === np.userId ? { ...x, userId: undefined } : x)) })}
           onRemove={() => onChange({ ...agenda, staff: agenda.staff.filter((_, j) => j !== i) })}
         />
       ))}

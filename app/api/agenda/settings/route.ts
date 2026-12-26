@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { cloudEnabled } from '@/lib/server/db';
 import { bookingSlugTaken, getAgenda, getAgendaToEdit, saveAgenda } from '@/lib/server/agenda';
-import { currentOrgId } from '@/lib/server/tenant';
+import { currentOrgId, sessionUserId } from '@/lib/server/tenant';
 import { cleanAgenda } from '@/lib/agenda';
 import { Forbidden, requireManager } from '@/lib/server/integrations-api';
 import { fail, failFrom, ok } from '@/lib/server/http';
@@ -12,7 +12,9 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   if (!cloudEnabled()) return fail('La base de datos no está configurada.', 503);
   try {
-    return ok({ agenda: await getAgenda() });
+    const agenda = await getAgenda();
+    const user = sessionUserId();
+    return ok({ agenda, me: (user && agenda.staff.find((p) => p.active && p.userId === user)?.id) || '' }); // me: the professional who is asking
   } catch (e) {
     return failFrom(e);
   }

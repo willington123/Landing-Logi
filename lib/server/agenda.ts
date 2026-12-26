@@ -15,11 +15,13 @@ import {
   formatWhen,
   freeSlots,
   localParts,
+  planDelay,
   time12,
   zonedToUtc,
   type AgendaSettings,
   type Appointment,
   type BookingInfo,
+  type DelayPlan,
   type AppointmentStatus,
   type Slot,
 } from '@/lib/agenda';
@@ -246,7 +248,7 @@ export async function tellTeam(title: string, x: Appointment, a: AgendaSettings)
     chatId: x.phone,
     title,
     body: `${x.customerName} · ${service}${staff ? ` con ${staff}` : ''} · ${formatWhen(x.start, a.timezone)}`,
-    url: `/agenda?d=${localParts(new Date(x.start), a.timezone).date}`,
+    url: `/agenda?d=${localParts(new Date(x.start), a.timezone).date}&p=${encodeURIComponent(x.staffId)}`,
   });
 }
 
@@ -293,6 +295,44 @@ export async function rescheduleAppointment(id: string, date: string, time: stri
     throw new AgendaError('Ese horario se acaba de ocupar. Elige otro, por favor.');
   }
   return { ...cur, start: slot.start, end: slot.end, staffId: slot.staffId, status: 'pending', reminders };
+}
+
+// "Voy atrasado": today's plan for one professional.
+export async function delayPlan(staffId: string, minutes: number, still: boolean, at = new Date()): Promise<{ plan: DelayPlan; list: Appointment[] }> {
+  const a = await getAgenda();
+  if (!a.staff.some((p) => p.id === staffId)) throw new AgendaError('Elige quién va atrasado.');
+  if (!Number.isInteger(minutes) || minutes < 5 || minutes > 120) throw new AgendaError('El atraso debe ser de 5 a 120 minutos.');
+  const { date } = localParts(at, a.timezone);
+  const list = await listAppointments(zonedToUtc(date, '00:00', a.timezone).toISOString(), zonedToUtc(addDays(date, 1), '00:00', a.timezone).toISOString());
+  return { plan: planDelay(a, staffId, minutes, list, at, still), list };
+}
+
+const samePlan = (x: DelayPlan, seen: any) =>
+  (x.current?.id || '') === String(seen?.current?.id || '') && (x.current?.until || '') === String(seen?.current?.until || '') && x.moves.map((m) => m.id + m.to).join() === (Array.isArray(seen?.moves) ? seen.moves : []).map((m: any) => `${m?.id}${m?.to}`).join();
+
+// Moves the day as the professional saw it in the preview; if the agenda changed meanwhile, nothing moves.
+// From the last one back, so a failure halfway never leaves two appointments on top of each other.
+export async function applyDelay(staffId: string, minutes: number, still: boolean, seen: any): Promise<{ plan: DelayPlan; moved: Appointment[] }> {
+  const at = new Date(String(seen?.now || ''));
+  const age = Date.now() - at.getTime();
+  const { plan, list } = await delayPlan(staffId, minutes, still, age >= -60000 && age < 10 * 60000 ? at : new Date());
+  if (!samePlan(plan, seen)) throw new AgendaError('La agenda cambió mientras revisabas. Mira cómo quedaría ahora y confirma otra vez.');
+  const changes = [...(plan.current ? [{ id: plan.current.id, to: '', end: plan.current.until }] : []), ...plan.moves].reverse();
+  const moved: Appointment[] = [];
+  for (const c of changes) {
+    const x = list.find((l) => l.id === c.id)!;
+    const start = c.to || x.start;
+    const { data, error } = await (await db())
+      .from('appointments')
+      .update({ start_at: start, end_at: c.end, updated_at: new Date().toISOString() })
+      .eq('id', x.id)
+      .eq('staff_id', staffId)
+      .in('status', ACTIVE)
+      .select('id');
+    if (error) throw new Error(error.message);
+    if (c.to && data?.length) moved.unshift({ ...x, start, end: c.end });
+  }
+  return { plan, moved };
 }
 
 export async function patchAppointmentData(id: string, patch: Record<string, unknown>) {

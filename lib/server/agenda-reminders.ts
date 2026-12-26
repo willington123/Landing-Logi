@@ -50,7 +50,8 @@ async function remind(a: AgendaSettings, x: Appointment, kind: 'r24' | 'r2'): Pr
 }
 
 // The team moved the appointment: tell the customer the new time, with the same buttons as a reminder.
-export async function tellMoved(x: Appointment): Promise<{ ok: boolean; error?: string }> {
+// late: the professional is running behind, and it is still today.
+export async function tellMoved(x: Appointment, late = false): Promise<{ ok: boolean; error?: string }> {
   try {
     if (!(await whatsappEnabled())) return { ok: false, error: 'WhatsApp no está conectado.' };
     const a = await getAgenda();
@@ -59,7 +60,9 @@ export async function tellMoved(x: Appointment): Promise<{ ok: boolean; error?: 
     const inWindow = insideServiceWindow(await lastInbound(x.phone));
     const link = canSelfManage(a, x) ? appointmentLink(a, x.id) : '';
     const body = inWindow
-      ? `Hola ${name} 👋 Movimos tu cita de ${t.service}: ahora es el ${t.when} ${t.where}. ¿Confirmas que asistes?${link ? `\n\nSi necesitas cambiarla: ${link}` : ''}`
+      ? late
+        ? `Hola ${name} 👋 Hoy vamos con un poco de retraso. Tu cita de ${t.service} queda a las ${t.when.split(', ').pop()} ${t.where}. ¿Te queda bien?${link ? `\n\nSi necesitas cambiarla: ${link}` : ''}`
+        : `Hola ${name} 👋 Movimos tu cita de ${t.service}: ahora es el ${t.when} ${t.where}. ¿Confirmas que asistes?${link ? `\n\nSi necesitas cambiarla: ${link}` : ''}`
       : `Recordatorio de cita: ${t.service}, ${t.when}, ${t.where}.`;
     const result = inWindow
       ? await sendButtons(x.phone, body, [
