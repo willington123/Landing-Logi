@@ -44,19 +44,20 @@ export default function TermsPage() {
             Los pagos se procesan con Wompi (Bancolombia). Si guardas una tarjeta, autorizas el cobro automático de cada mes en la misma fecha hasta que lo canceles. Si un
             cobro falla, lo reintentamos hasta 3 veces.
           </li>
+          <li className={li}>Si pasas de un plan de agenda a uno para vender, los días pagados que te quedan se convierten a días del plan nuevo según su precio.</li>
           <li className={li}>Puedes cancelar la renovación cuando quieras desde Plan y pagos; conservas el servicio hasta el final del periodo pagado. No hacemos reembolsos por periodos parciales.</li>
           <li className={li}>Podemos cambiar los precios avisando con al menos 30 días de anticipación; el cambio aplica desde el siguiente cobro.</li>
         </ul>
 
         <h2 className={h2}>3. Si el plan vence</h2>
         <p className={p}>
-          Si tu plan vence o no se puede cobrar, el panel queda limitado a Plan y pagos y tus landings siguen recibiendo pedidos durante {GRACE_DAYS} días; después se pausan.
+          Si tu plan vence o no se puede cobrar, el panel queda limitado a Plan y pagos y tus landings y tu página de reservas siguen funcionando durante {GRACE_DAYS} días; después se pausan.
           Tus datos no se borran: al pagar, todo vuelve a funcionar.
         </p>
 
         <h2 className={h2}>4. Límites de uso</h2>
         <p className={p}>
-          Cada plan incluye un número de landings, personas, pedidos al mes y respuestas del asistente con IA. Los pedidos por encima del límite no se rechazan. Las respuestas
+          Cada plan incluye un número de landings, personas, pedidos al mes, profesionales de la agenda y respuestas del asistente con IA. Los planes de agenda no incluyen landings, pedidos, inventario ni envíos. Los pedidos por encima del límite no se rechazan. Las respuestas
           incluidas del asistente se renuevan cada mes y no se acumulan.
         </p>
 

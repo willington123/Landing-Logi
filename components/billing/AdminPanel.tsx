@@ -82,10 +82,14 @@ function StoreActions({ store, plans, onDone }: { store: Store; plans: Plan[]; o
       {action === 'activate' && (
         <>
           <select className={input} value={plan} onChange={(e) => setPlan(e.target.value)} aria-label="Plan">
-            {plans.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
+            {(['store', 'agenda'] as const).map((k) => (
+              <optgroup key={k} label={k === 'store' ? 'Para vender' : 'Para agendar'}>
+                {plans.filter((p) => p.kind === k).map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
           <select className={input} value={months} onChange={(e) => setMonths(Number(e.target.value))} aria-label="Meses">
@@ -168,8 +172,11 @@ function PlansEditor({ plans, onSaved }: { plans: Plan[]; onSaved: (p: Plan[]) =
           </button>
         </div>
       </div>
+      {(['store', 'agenda'] as const).map((k) => (
+      <div key={k} className="mt-4 first-of-type:mt-0">
+      <h3 className="text-[13px] font-semibold text-slate-700 mb-2">{k === 'store' ? 'Para vender' : 'Para agendar (sin landings, pedidos, inventario ni envíos)'}</h3>
       <div className="grid gap-4 md:grid-cols-3">
-        {draft.map((p) => (
+        {draft.filter((p) => p.kind === k).map((p) => (
           <div key={p.id} className="rounded-xl border border-slate-200 p-3 space-y-2">
             <label className="block text-[11px] text-slate-500">
               Nombre
@@ -180,6 +187,13 @@ function PlansEditor({ plans, onSaved }: { plans: Plan[]; onSaved: (p: Plan[]) =
               <input type="number" className={`${input} w-full mt-0.5`} value={p.price} onChange={(e) => set(p.id, { price: Number(e.target.value) })} />
             </label>
             <div className="grid grid-cols-2 gap-2">
+              {k === 'agenda' ? (
+              <label className="block text-[11px] text-slate-500">
+                Profesionales
+                <input type="number" className={`${input} w-full mt-0.5`} value={p.staff ?? ''} placeholder="∞" onChange={(e) => set(p.id, { staff: numOrNull(e.target.value) })} />
+              </label>
+              ) : (
+              <>
               <label className="block text-[11px] text-slate-500">
                 Landings
                 <input type="number" className={`${input} w-full mt-0.5`} value={p.landings ?? ''} placeholder="∞" onChange={(e) => set(p.id, { landings: numOrNull(e.target.value) })} />
@@ -188,6 +202,8 @@ function PlansEditor({ plans, onSaved }: { plans: Plan[]; onSaved: (p: Plan[]) =
                 Pedidos/mes
                 <input type="number" className={`${input} w-full mt-0.5`} value={p.ordersPerMonth ?? ''} placeholder="∞" onChange={(e) => set(p.id, { ordersPerMonth: numOrNull(e.target.value) })} />
               </label>
+              </>
+              )}
               <label className="block text-[11px] text-slate-500">
                 Personas
                 <input type="number" className={`${input} w-full mt-0.5`} value={p.members ?? ''} placeholder="∞" onChange={(e) => set(p.id, { members: numOrNull(e.target.value) })} />
@@ -213,6 +229,8 @@ function PlansEditor({ plans, onSaved }: { plans: Plan[]; onSaved: (p: Plan[]) =
           </div>
         ))}
       </div>
+      </div>
+      ))}
       {msg && <p className="mt-3 text-xs text-slate-600">{msg}</p>}
     </section>
   );

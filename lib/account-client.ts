@@ -15,6 +15,9 @@ export interface AccountInfo {
     daysLeft: number | null;
     panelLocked: boolean;
     landingsOff: boolean;
+    kind: 'store' | 'agenda';
+    noSales: boolean; // an agenda plan: no landings, orders, inventory or shipping
+    staff: number | null; // how many active professionals it allows
     accessEndsAt: string | null;
   } | null;
 }

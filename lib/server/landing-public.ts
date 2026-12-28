@@ -30,7 +30,9 @@ export async function cachedPublicLanding(slugOrId: string): Promise<{ landing: 
     throw e;
   });
   // A store whose plan ended more than a few days ago stops selling.
-  return found && !(await access(found.orgId)).landingsOff ? found : null;
+  if (!found) return null;
+  const a = await access(found.orgId);
+  return a.landingsOff || a.noSales ? null : found;
 }
 
 export function forgetLanding(...keys: (string | undefined)[]) {

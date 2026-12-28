@@ -84,18 +84,18 @@ const STEPS = [
 ];
 
 const FAQ = [
-  { q: '¿Necesito tarjeta para la prueba?', a: `No. Tienes ${TRIAL_DAYS} días gratis con todo lo del plan Pro, sin poner tarjeta. Al final eliges si sigues.` },
-  { q: '¿Qué pasa cuando termina la prueba?', a: 'Eliges un plan y pagas con tarjeta, PSE, Nequi o Bancolombia. Si no eliges, tus landings siguen recibiendo pedidos 3 días más y nada se borra.' },
+  { q: '¿Necesito tarjeta para la prueba?', a: `No. Tienes ${TRIAL_DAYS} días gratis con todas las funciones, sin poner tarjeta. Al final eliges si sigues.` },
+  { q: '¿Qué pasa cuando termina la prueba?', a: 'Eliges un plan y pagas con tarjeta, PSE, Nequi o Bancolombia. Si no eliges, tus landings y tu página de reservas siguen funcionando 3 días más y nada se borra.' },
   { q: '¿Puedo cancelar cuando quiera?', a: 'Sí. Apagas la renovación automática desde Plan y pagos y sigues usando lo que ya pagaste hasta el final del periodo.' },
   { q: '¿Necesito la API de WhatsApp?', a: 'Sí, pero no tienes que tramitarla aparte. Tocas «Conectar con Facebook», eliges tu número y Konnexa lo conecta a la API oficial. Después el panel te muestra qué falta: método de pago, plantilla y una prueba.' },
   { q: '¿Konnexa está autorizada por Meta?', a: 'Konnexa es proveedor de tecnología (Tech Provider) de la plataforma de WhatsApp Business: Meta verificó la empresa y aprobó los permisos de la app para WhatsApp. Es un servicio independiente; no es parte de Meta.' },
   { q: '¿Cuánto cuestan los mensajes de WhatsApp?', a: 'Los cobra Meta directamente a la tarjeta que pones en tu cuenta de WhatsApp Business; Konnexa no les suma nada. El valor depende del país y del tipo de plantilla.' },
   { q: '¿Funciona con Messenger e Instagram?', a: 'Sí. Conectas tu página de Facebook y tu cuenta de Instagram: los mensajes y los comentarios llegan a la misma bandeja, y la IA también puede responderlos.' },
   { q: '¿Trabaja con Dropi?', a: 'Sí: cada pedido tiene un botón para copiar sus datos en el formato de Dropi, puedes marcar cuáles ya subiste y exportar los pedidos para cargarlos.' },
-  { q: '¿Qué es una “respuesta del asistente IA”?', a: `Cada mensaje que el asistente envía a un cliente (también responder un comentario). Todos los planes traen respuestas gratis cada mes. Si se acaban, tu asistente no se apaga: sigue en modo económico, con una IA más sencilla, hasta ${SAVER_REPLIES.toLocaleString('es-CO')} respuestas más al mes. Y si quieres la IA que mejor vende, sumas un paquete de 1.000 que no vence. No necesitas cuenta ni clave de ninguna IA.` },
-  { q: '¿Cobran por usuario o por pedido?', a: 'No. Las personas de tu equipo y los pedidos son ilimitados en todos los planes.' },
-  { q: '¿Y si tengo varias tiendas o números?', a: 'Tu plan cubre tu primera tienda. Cada tienda extra paga un precio menor (desde $49.000 al mes) y trae la mitad de las respuestas de IA gratis.' },
-  { q: '¿Sirve para negocios de citas?', a: 'Sí: la IA agenda citas por WhatsApp, envía recordatorios para confirmar y te avisa a quién invitar a volver.' },
+  { q: '¿Qué es una “respuesta del asistente IA”?', a: `Cada mensaje que el asistente envía a un cliente (también responder un comentario). Todos los planes traen respuestas gratis cada mes. Si se acaban, tu asistente no se apaga: sigue en modo económico, con una IA más sencilla, hasta ${SAVER_REPLIES.toLocaleString('es-CO')} respuestas más al mes (en los planes de agenda, cinco veces las que trae tu plan). Y si quieres la IA que mejor vende, sumas un paquete de 1.000 que no vence. No necesitas cuenta ni clave de ninguna IA.` },
+  { q: '¿Cobran por usuario o por pedido?', a: 'No. Las personas de tu equipo y los pedidos son ilimitados en los planes para vender. Los planes de agenda se diferencian por cuántos profesionales atienden: 1, hasta 5 o ilimitados.' },
+  { q: '¿Y si tengo varias tiendas o números?', a: 'Tu plan cubre tu primera tienda. Cada tienda extra paga un precio menor (casi la mitad) y trae la mitad de las respuestas de IA gratis.' },
+  { q: '¿Sirve para negocios de citas?', a: 'Sí: la IA agenda citas por WhatsApp, envía recordatorios para confirmar y te avisa a quién invitar a volver. Tienen sus propios planes, más económicos: míralos en Precios → Para agendar.' },
   { q: '¿Hay descuento por pagar varios meses?', a: 'Sí: 10% pagando 3 meses, 15% pagando 6 y 25% pagando 12.' },
 ];
 
@@ -112,13 +112,13 @@ function Logo() {
   return <img src="/brand/konnexa-logo.png" alt="Konnexa" className="h-8 w-auto" />;
 }
 
-function Cta({ signupOpen, contactUrl, size = 'lg', label }: { signupOpen: boolean; contactUrl: string | null; size?: 'md' | 'lg'; label?: string }) {
+function Cta({ signupOpen, contactUrl, size = 'lg', label, agenda }: { signupOpen: boolean; contactUrl: string | null; size?: 'md' | 'lg'; label?: string; agenda?: boolean }) {
   const cls = `inline-flex items-center justify-center gap-2 rounded-xl bg-brand-gradient text-white font-semibold shadow-glow-blue transition hover:brightness-105 ${
     size === 'lg' ? 'h-12 px-6 text-[15px]' : 'h-10 px-4 text-sm'
   }`;
   if (signupOpen)
     return (
-      <Link href="/registro" className={cls}>
+      <Link href={agenda ? '/registro?tipo=citas' : '/registro'} className={cls}>
         {label || `Prueba ${TRIAL_DAYS} días gratis`} <ArrowRight className="w-4 h-4" />
       </Link>
     );
@@ -364,12 +364,19 @@ export default function SalesPage({ plans, signupOpen, contactUrl, operator }: S
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-20">
           <div className="text-center max-w-2xl mx-auto">
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">Precios claros, en pesos</h2>
-            <p className="mt-3 text-[16px] text-slate-600">Empieza con {TRIAL_DAYS} días gratis del plan Pro. Sin tarjeta y sin permanencia.</p>
+            <p className="mt-3 text-[16px] text-slate-600">Empieza con {TRIAL_DAYS} días gratis con todas las funciones. Sin tarjeta y sin permanencia.</p>
           </div>
-          <PricingPlans plans={plans} cta={<Cta signupOpen={signupOpen} contactUrl={contactUrl} size="lg" label="Empezar gratis" />} />
-          <p className="mt-6 text-center text-sm text-slate-600">
-            Todos los planes traen <b>respuestas de IA gratis cada mes</b>, personas del equipo y pedidos <b>ilimitados</b>. Si se acaban, tu asistente sigue en modo económico. ¿Quieres más de la mejor IA? Suma 1.000 respuestas por {cop(AI_PACK.price)}.
-          </p>
+          <PricingPlans
+            plans={plans}
+            cta={{
+              store: <Cta signupOpen={signupOpen} contactUrl={contactUrl} size="lg" label="Empezar gratis" />,
+              agenda: <Cta signupOpen={signupOpen} contactUrl={contactUrl} size="lg" label="Empezar gratis" agenda />,
+            }}
+            notes={{
+              store: <>Todos los planes traen <b>respuestas de IA gratis cada mes</b>, personas del equipo y pedidos <b>ilimitados</b>. Si se acaban, tu asistente sigue en modo económico. ¿Quieres más de la mejor IA? Suma 1.000 respuestas por {cop(AI_PACK.price)}.</>,
+              agenda: <>Todos los planes traen <b>citas ilimitadas</b>, página de reservas, código QR y un asistente que agenda por WhatsApp. No incluyen landings, pedidos ni envíos: para eso están los planes para vender, que también traen la agenda.</>,
+            }}
+          />
           <p className="mt-8 text-center text-sm text-slate-500 flex items-center justify-center gap-1.5">
             <ShieldCheck className="w-4 h-4" /> Pagos seguros con Wompi (Bancolombia): tarjeta, PSE, Nequi o Bancolombia.
           </p>

@@ -40,7 +40,7 @@ const PUBLIC_PREFIXES = [
   '/descargas/', // the Android app
 ];
 
-const SESSION_HEADERS = ['x-lp-org', 'x-lp-uid', 'x-lp-sv', 'x-lp-path', 'x-kx-domain-org'];
+const SESSION_HEADERS = ['x-lp-org', 'x-lp-uid', 'x-lp-sv', 'x-lp-path', 'x-lp-method', 'x-kx-domain-org'];
 
 // ---------- a store's own domain (ofertas.mitienda.com → its landings) ----------
 
@@ -163,6 +163,7 @@ export async function middleware(req: NextRequest) {
   headers.set('x-lp-uid', session.u);
   headers.set('x-lp-sv', String(session.v));
   headers.set('x-lp-path', req.nextUrl.pathname);
+  headers.set('x-lp-method', req.method);
   return pass();
 }
 

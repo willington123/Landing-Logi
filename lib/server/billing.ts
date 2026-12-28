@@ -4,7 +4,7 @@ import { rawDb } from '@/lib/server/supabase';
 import { MAIN_ORG } from '@/lib/server/constants';
 import { emailConfigured } from '@/lib/server/email';
 import { notifyPaymentApproved, notifyPlanEnding, notifyPlanExpired, notifyRenewalFailed, notifyTrialEnding } from '@/lib/server/notify';
-import { AI_PACK, DEFAULT_PLANS, GRACE_DAYS, PREPAY, SAVER_REPLIES, TRIAL_AI_REPLIES, TRIAL_DAYS, TRIAL_PLAN, extraStoreAi, prepayTotal, type Plan, type PlanId, type SubStatus } from '@/lib/plans';
+import { AI_PACK, DEFAULT_PLANS, GRACE_DAYS, PREPAY, TRIAL_AI_REPLIES, TRIAL_DAYS, TRIAL_PLAN, carryDays, extraStoreAi, planKind, prepayTotal, saverCap, type Plan, type PlanId, type PlanKind, type SubStatus } from '@/lib/plans';
 
 const env = (k: string) => (process.env[k] || '').trim();
 const DAY = 86400000;
@@ -16,8 +16,8 @@ export async function getPlans(): Promise<Plan[]> {
   if (plansCache && plansCache.until > Date.now()) return plansCache.plans;
   const { data } = await rawDb().from('platform_settings').select('data').eq('id', 'plans').maybeSingle();
   const saved = (data?.data as { plans?: Plan[] })?.plans;
-  // Plans saved before a field existed get it from the defaults.
-  const plans = Array.isArray(saved) && saved.length === DEFAULT_PLANS.length ? saved.map((p) => ({ ...DEFAULT_PLANS.find((d) => d.id === p.id)!, ...p })) : DEFAULT_PLANS;
+  // Plans (or fields) that didn't exist when they were saved come from the defaults.
+  const plans = DEFAULT_PLANS.map((d) => ({ ...d, ...(Array.isArray(saved) ? saved.find((p) => p?.id === d.id) : null) }));
   plansCache = { plans, until: Date.now() + 30_000 };
   return plans;
 }
@@ -55,6 +55,7 @@ export interface Subscription extends SubRow {
   daysLeft: number | null;
   panelLocked: boolean; // only the Plan page works
   landingsOff: boolean; // public landings stop (after the grace days)
+  noSales: boolean; // an agenda plan: landings, orders, inventory and shipping are off
   planInfo: Plan;
 }
 
@@ -78,6 +79,7 @@ export function computeSub(row: SubRow, plan: Plan, now = Date.now()): Subscript
     daysLeft: endMs === null ? null : Math.max(0, Math.ceil((endMs - now) / DAY)),
     panelLocked: locked,
     landingsOff: locked && (endMs === null || now > endMs + GRACE_DAYS * DAY),
+    noSales: plan.kind === 'agenda' && row.status !== 'exempt',
     planInfo: plan,
   };
 }
@@ -101,7 +103,7 @@ export async function updateSubscription(orgId: string, patch: Partial<SubRow>) 
 }
 
 // Quick check used on every panel request and public landing (cached briefly).
-type Access = { locked: boolean; landingsOff: boolean };
+type Access = { locked: boolean; landingsOff: boolean; noSales: boolean }; // noSales: an agenda plan, without landings or orders
 const accessCache = new Map<string, Access & { until: number }>();
 const accessAsking = new Map<string, Promise<Access>>(); // requests that arrive together share one check
 export function forgetAccess(orgId?: string) {
@@ -116,8 +118,8 @@ export async function access(orgId: string): Promise<Access> {
   if (same) return same;
   const check: Promise<Access> = readAccess(orgId)
     .then((res) => {
-      // Not if it was forgotten meanwhile. A locked store is asked again soon: it may have just paid.
-      if (accessAsking.get(orgId) === check) accessCache.set(orgId, { ...res, until: Date.now() + (res.locked ? 10_000 : 60_000) });
+      // Not if it was forgotten meanwhile. A locked or limited store is asked again soon: it may have just paid.
+      if (accessAsking.get(orgId) === check) accessCache.set(orgId, { ...res, until: Date.now() + (res.locked || res.noSales ? 10_000 : 60_000) });
       return res;
     })
     .finally(() => accessAsking.get(orgId) === check && accessAsking.delete(orgId));
@@ -125,10 +127,10 @@ export async function access(orgId: string): Promise<Access> {
   return check;
 }
 async function readAccess(orgId: string): Promise<Access> {
-  let res = { locked: false, landingsOff: false };
+  let res: Access = { locked: false, landingsOff: false, noSales: false };
   try {
     const s = await getSubscription(orgId);
-    res = { locked: s.panelLocked, landingsOff: s.landingsOff };
+    res = { locked: s.panelLocked, landingsOff: s.landingsOff, noSales: s.noSales };
   } catch (e: any) {
     // Plans not set up yet (migration not run): never lock anyone out.
     if (!/subscriptions|platform_settings|does not exist|schema cache/i.test(String(e?.message))) throw e;
@@ -167,8 +169,9 @@ async function ownerOf(orgId: string): Promise<string | null> {
   return (data?.[0]?.user_id as string) || null;
 }
 
-// The owner's first store (the oldest one that isn't free of charge).
-export async function firstStoreOf(orgId: string): Promise<string> {
+// The owner's first store (the oldest one that isn't free of charge). For a plan to sell, stores that only pay for
+// the agenda don't count: an agenda plan must not halve the price of a sales one.
+export async function firstStoreOf(orgId: string, kind: PlanKind): Promise<string> {
   const owner = await ownerOf(orgId);
   if (!owner) return orgId;
   const { data: ms } = await rawDb().from('memberships').select('org_id').eq('user_id', owner).eq('role', 'owner');
@@ -176,13 +179,27 @@ export async function firstStoreOf(orgId: string): Promise<string> {
   if (ids.length <= 1) return orgId;
   const [{ data: orgs }, { data: subs }] = await Promise.all([
     rawDb().from('organizations').select('id, created_at').in('id', ids),
-    rawDb().from('subscriptions').select('org_id, status').in('org_id', ids),
+    rawDb().from('subscriptions').select('org_id, status, plan').in('org_id', ids),
   ]);
-  const exempt = new Set((subs || []).filter((x) => x.status === 'exempt').map((x) => x.org_id as string));
+  const exempt = new Set((subs || []).filter((x) => x.status === 'exempt' || (kind === 'store' && x.org_id !== orgId && planKind(x.plan as string) === 'agenda')).map((x) => x.org_id as string));
   const first = (orgs || []).filter((o) => !exempt.has(o.id as string)).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))[0];
   return (first?.id as string) || orgId;
 }
-export const isExtraStore = async (orgId: string) => (await firstStoreOf(orgId)) !== orgId;
+export const isExtraStore = async (orgId: string, kind: PlanKind) => (await firstStoreOf(orgId, kind)) !== orgId;
+
+// The owner's stores that pay the "tienda extra" price only because this one has a plan to sell.
+export async function storesLeaningOn(orgId: string): Promise<string[]> {
+  const owner = await ownerOf(orgId);
+  if (!owner || (await firstStoreOf(orgId, 'store')) !== orgId) return [];
+  const { data: ms } = await rawDb().from('memberships').select('org_id').eq('user_id', owner).eq('role', 'owner').neq('org_id', orgId);
+  const ids = (ms || []).map((m) => m.org_id as string);
+  if (!ids.length) return [];
+  const { data: subs } = await rawDb().from('subscriptions').select('org_id, plan').in('org_id', ids).in('status', ['active', 'past_due']);
+  const paying = (subs || []).filter((x) => planKind(x.plan as string) === 'store').map((x) => x.org_id as string);
+  if (!paying.length) return [];
+  const { data: orgs } = await rawDb().from('organizations').select('id, name, created_at').in('id', paying).order('created_at', { ascending: true }).limit(1);
+  return (orgs || []).map((o) => o.name as string);
+}
 
 export const monthlyPrice = (plan: Plan, extra: boolean) => (extra ? plan.extraStorePrice : plan.price);
 
@@ -190,7 +207,7 @@ export const monthlyPrice = (plan: Plan, extra: boolean) => (extra ? plan.extraS
 async function includedAi(orgId: string, s?: Subscription): Promise<number> {
   const sub = s || (await getSubscription(orgId));
   if (sub.effective === 'trialing') return TRIAL_AI_REPLIES;
-  return (await isExtraStore(orgId)) ? extraStoreAi(sub.planInfo) : sub.planInfo.aiReplies;
+  return (await isExtraStore(orgId, sub.planInfo.kind)) ? extraStoreAi(sub.planInfo) : sub.planInfo.aiReplies;
 }
 
 // Bought replies that don't expire (used after the month's free ones).
@@ -249,7 +266,7 @@ export async function aiAllowance(orgId: string): Promise<{ left: number; saverL
   const [included, used, credits] = await Promise.all([includedAi(orgId, s), aiMonth(orgId), aiCredits(orgId)]);
   return {
     left: Math.max(0, included - used.aiReplies) + credits,
-    saverLeft: s.effective === 'trialing' ? 0 : Math.max(0, SAVER_REPLIES - used.saver),
+    saverLeft: s.effective === 'trialing' ? 0 : Math.max(0, saverCap(s.planInfo) - used.saver),
     saverUsed: used.saver,
   };
 }
@@ -260,8 +277,11 @@ export class LimitError extends Error {
   status = 402;
 }
 
+export const NO_SALES = 'Tu plan es solo para agendar: no incluye landings, pedidos, inventario ni envíos. Cambia a un plan para vender en Plan y pagos.';
+
 export async function assertCanAddLanding(orgId: string) {
   const s = await getSubscription(orgId);
+  if (s.noSales) throw new LimitError(NO_SALES);
   if (s.effective === 'exempt' || s.planInfo.landings === null) return;
   const { landings } = await usage(orgId);
   if (landings >= s.planInfo.landings) throw new LimitError(`Tu plan ${s.planInfo.name} permite ${s.planInfo.landings} landings. Mejora tu plan en Plan y pagos para crear más.`);
@@ -272,6 +292,43 @@ export async function assertCanAddMember(orgId: string) {
   if (s.effective === 'exempt' || s.planInfo.members === null) return;
   const { members } = await usage(orgId);
   if (members >= s.planInfo.members) throw new LimitError(`Tu plan ${s.planInfo.name} permite ${s.planInfo.members} personas. Mejora tu plan en Plan y pagos para agregar más.`);
+}
+
+// ---------- agenda plans ----------
+
+interface SavedAgenda {
+  businessType?: string;
+  staff?: { id: string; name: string; active: boolean }[];
+}
+async function savedAgenda(orgId: string): Promise<SavedAgenda> {
+  const { data, error } = await rawDb().from('settings').select('data').eq('org_id', orgId).eq('id', 'agenda').maybeSingle();
+  if (error) throw new Error(error.message); // it may be saved again: never on top of a failed read
+  return (data?.data as SavedAgenda) || {};
+}
+const writeAgenda = async (orgId: string, a: SavedAgenda) => {
+  const { error } = await rawDb().from('settings').upsert({ org_id: orgId, id: 'agenda', data: a });
+  if (error) throw new Error(error.message);
+};
+export async function businessOf(orgId: string) {
+  const a = await savedAgenda(orgId);
+  return { appointments: a.businessType === 'appointments', staff: (a.staff || []).filter((p) => p.active !== false).map((p) => ({ id: p.id, name: p.name })) };
+}
+export async function setAppointments(orgId: string) {
+  const a = await savedAgenda(orgId);
+  if (a.businessType !== 'appointments') await writeAgenda(orgId, { ...a, businessType: 'appointments' });
+}
+
+// Before paying for a plan: the professionals must fit in it.
+export async function assertPlanFits(orgId: string, plan: Plan) {
+  if (plan.staff === null) return;
+  const n = (await businessOf(orgId)).staff.length;
+  if (n > plan.staff) throw new LimitError(`Tienes ${n} profesionales activos y el plan ${plan.name} permite ${plan.staff}. Elige quiénes siguen o toma un plan más grande.`);
+}
+
+// The professionals who stay, chosen while paying for a smaller plan. The others are only turned off.
+export async function keepStaff(orgId: string, keep: string[]) {
+  const a = await savedAgenda(orgId);
+  await writeAgenda(orgId, { ...a, staff: (a.staff || []).map((p) => (keep.includes(p.id) ? p : { ...p, active: false })) });
 }
 
 // ---------- Wompi ----------
@@ -366,7 +423,7 @@ const newRef = (orgId: string) => `LP-${orgId.replace(/^org_/, '').slice(0, 10)}
 export async function createPayment(orgId: string, planId: PlanId, kind: 'checkout' | 'auto' | 'manual', months = 1) {
   const plan = await planById(planId);
   if (!PREPAY.some((p) => p.months === months)) months = 1;
-  const monthly = monthlyPrice(plan, await isExtraStore(orgId));
+  const monthly = monthlyPrice(plan, await isExtraStore(orgId, plan.kind));
   const row = {
     id: `pay_${randomBytes(9).toString('base64url')}`,
     org_id: orgId,
@@ -449,7 +506,14 @@ export async function extendPeriod(orgId: string, planId: string, months = 1) {
   const sub = await getSubscription(orgId);
   // Paid time left (or trial days left) is kept: the new month starts when it ends.
   const left = ['active', 'past_due', 'trialing'].includes(sub.effective) && sub.accessEndsAt ? new Date(sub.accessEndsAt) : null;
-  const base = left && left.getTime() > Date.now() ? left : new Date();
+  const next = await planById(planId);
+  let base = left && left.getTime() > Date.now() ? left : new Date();
+  // From the agenda to selling: what was paid buys fewer days of the dearer plan.
+  if (sub.noSales && next.kind === 'store' && sub.effective !== 'trialing') {
+    const [from, to] = [monthlyPrice(sub.planInfo, await isExtraStore(orgId, 'agenda')), monthlyPrice(next, await isExtraStore(orgId, 'store'))];
+    base = new Date(Date.now() + carryDays(base.getTime() - Date.now(), from, to));
+  }
+  if (next.kind === 'agenda') await setAppointments(orgId);
   const end = new Date(base);
   end.setMonth(end.getMonth() + months);
   await updateSubscription(orgId, { plan: planId as PlanId, status: sub.status === 'exempt' ? 'exempt' : 'active', current_period_end: end.toISOString(), retries: 0, next_retry_at: null });

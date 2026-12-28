@@ -19,6 +19,7 @@ interface AccountInfo {
   orgs: { id: string; name: string; role: string; logo?: string | null }[];
   platformAdmin?: boolean;
   businessType?: 'store' | 'appointments';
+  plan?: { kind: 'store' | 'agenda'; effective: string } | null;
 }
 
 // Header's menu button dispatches this event to open the sidebar on mobile.
@@ -72,7 +73,7 @@ const NAV_GROUPS = [
 ];
 
 // "Negocio con citas": Agenda takes the place of Pedidos, and the booking page the place of Landing pages.
-function navGroups(type?: 'store' | 'appointments', role?: string) {
+function navGroups(type?: 'store' | 'appointments', role?: string, sells = false) {
   // Rentabilidad is for the owner and admins only.
   const groups = role === 'member' ? NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => !(i as { managers?: boolean }).managers) })) : NAV_GROUPS;
   if (type !== 'appointments') return groups;
@@ -80,9 +81,11 @@ function navGroups(type?: 'store' | 'appointments', role?: string) {
     '/orders': { href: '/agenda', label: 'Agenda', icon: CalendarDays },
     '/landings': { href: '/reservas', label: 'Página de reservas', icon: Globe },
   };
-  const order = ['/dashboard', '/agenda', '/reservas'];
+  const order = ['/dashboard', '/agenda', '/reservas', '/productos'];
+  // Paying for a plan to sell: what they also sell stays in the menu.
+  const also = sells ? groups[0].items.filter((i) => ['/landings', '/orders', '/inventario'].includes(i.href)) : [];
   return groups.map((g) =>
-    g.label === 'Vender' ? { ...g, items: g.items.filter((i) => i.href !== '/inventario').map((i) => swap[i.href] || i).sort((a, b) => order.indexOf(a.href) - order.indexOf(b.href)) } : { ...g, items: g.items.filter((i) => !['/turno', '/llamadas', '/novedades', '/pixeles', '/entregas'].includes(i.href)) },
+    g.label === 'Vender' ? { ...g, items: [...g.items.filter((i) => i.href !== '/inventario').map((i) => swap[i.href] || i).sort((a, b) => order.indexOf(a.href) - order.indexOf(b.href)), ...also] } : { ...g, items: g.items.filter((i) => !['/turno', '/llamadas', '/novedades', '/pixeles', '/entregas'].includes(i.href)) },
   );
 }
 
@@ -359,7 +362,7 @@ export default function Sidebar({ onOpenWizard }: { onOpenWizard?: () => void })
               </Link>
             </div>
           )}
-          {navGroups(account?.businessType, account?.org?.role).map((group) => {
+          {navGroups(account?.businessType, account?.org?.role, account?.plan?.kind === 'store' && account.plan.effective === 'active').map((group) => {
             const isOn = (href: string) => pathname === href || (href !== '/dashboard' && pathname?.startsWith(href + '/'));
             const here = group.items.some((i) => isOn(i.href));
             const closed = folded.includes(group.label) && !here;

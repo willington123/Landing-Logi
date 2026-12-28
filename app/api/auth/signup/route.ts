@@ -3,7 +3,7 @@ import { cloudConfigured } from '@/lib/auth';
 import { addMember, countUsers, createOrg, createUser, normalizeEmail, passwordProblem, signupOpen, validEmail, withSession } from '@/lib/server/accounts';
 import { fail, failFrom } from '@/lib/server/http';
 import { waitUntil } from '@vercel/functions';
-import { startTrial } from '@/lib/server/billing';
+import { setAppointments, startTrial } from '@/lib/server/billing';
 import { sendWelcome } from '@/lib/server/notify';
 import { TRIAL_DAYS } from '@/lib/plans';
 
@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
     const name = String(body.name || '').trim();
     const storeName = String(body.storeName || '').trim();
     if (!name) return fail('Escribe tu nombre.');
-    if (!storeName) return fail('Escribe el nombre de tu tienda.');
+    if (!storeName) return fail('Escribe el nombre de tu negocio.');
     if (!validEmail(email)) return fail('Escribe un correo válido.');
     const problem = passwordProblem(body.password);
     if (problem) return fail(problem);
@@ -29,7 +29,9 @@ export async function POST(req: NextRequest) {
     const orgId = await createOrg(storeName);
     await addMember(orgId, user.id, 'owner');
     await startTrial(orgId).catch((e) => console.error('No se pudo iniciar la prueba gratis', e));
-    waitUntil(sendWelcome({ email, name, store: storeName, trialEndsAt: new Date(Date.now() + TRIAL_DAYS * 86400000).toISOString() }).catch(() => {}));
+    const appointments = body.type === 'appointments';
+    if (appointments) await setAppointments(orgId).catch((e) => console.error('No se pudo activar la agenda', e));
+    waitUntil(sendWelcome({ email, name, store: storeName, appointments, trialEndsAt: new Date(Date.now() + TRIAL_DAYS * 86400000).toISOString() }).catch(() => {}));
     return withSession(NextResponse.json({ success: true }), user, orgId);
   } catch (e) {
     return failFrom(e);

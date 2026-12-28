@@ -7,6 +7,8 @@ import { getShopifySettings, phoneOf, cleanCity } from '@/lib/server/shopify-car
 import { sendOrderConfirmation } from '@/lib/server/wa-actions';
 import { onNewOrder } from '@/lib/server/voice-actions';
 import { localPhoneDigits } from '@/lib/order-form';
+import { access } from '@/lib/server/billing';
+import { currentOrgId } from '@/lib/server/tenant';
 import type { OrderItem } from '@/lib/types';
 
 const clean = (v: unknown, max = 160) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -17,6 +19,7 @@ const titleCase = (v: string) => v.toLowerCase().replace(/(^|\s)\S/g, (m) => m.t
 export async function importShopifyOrder(body: any): Promise<{ kept: boolean; why: string } | null> {
   const s = await getShopifySettings();
   if (!s.importOrders) return null;
+  if ((await access(await currentOrgId())).noSales) return { kept: false, why: 'Tu plan es solo para agendar: los pedidos de Shopify no se traen.' };
   const shopifyId = clean(body?.id, 40);
   const ref = clean(body?.name, 30) || `#${clean(body?.order_number, 20)}`;
   if (!shopifyId) return { kept: false, why: 'Pedido sin identificador.' };
