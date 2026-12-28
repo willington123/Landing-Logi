@@ -22,7 +22,7 @@ export default function PrivacyPage() {
           <img src="/brand/konnexa-logo.png" alt="Konnexa" className="h-8 w-auto mb-10" />
         </Link>
         <h1 className="text-3xl font-bold text-slate-900">Política de privacidad</h1>
-        <p className="text-sm text-slate-500 mt-2">Konnexa · Última actualización: noviembre de 2026</p>
+        <p className="text-sm text-slate-500 mt-2">Konnexa · Última actualización: diciembre de 2026</p>
 
         <p className={`${p} mt-6`}>
           Konnexa es una plataforma para que tiendas en línea creen páginas de venta, reciban pedidos contraentrega, atiendan a sus clientes por WhatsApp y midan sus
@@ -37,7 +37,7 @@ export default function PrivacyPage() {
             <strong>Datos de las tiendas y sus usuarios</strong> (quienes crean una cuenta en Konnexa): {company} es responsable de su tratamiento.
           </li>
           <li className={li}>
-            <strong>Datos de los clientes de cada tienda</strong> (quienes hacen un pedido o escriben por WhatsApp a una tienda): la tienda es la responsable y {company}{' '}
+            <strong>Datos de los clientes de cada tienda</strong> (quienes hacen un pedido, le escriben por WhatsApp, Messenger o Instagram o comentan sus publicaciones): la tienda es la responsable y {company}{' '}
             actúa como encargado, tratándolos solo para prestarle el servicio a esa tienda y según sus instrucciones. Cada tienda solo ve sus propios datos.
           </li>
         </ul>
@@ -46,8 +46,8 @@ export default function PrivacyPage() {
         <ul className="list-disc pl-6 space-y-1">
           <li className={li}>De los usuarios de las tiendas: nombre, correo, contraseña (guardada cifrada), rol en la tienda y datos de facturación del plan.</li>
           <li className={li}>
-            De los clientes de las tiendas: nombre, celular, dirección de entrega, detalles del pedido, mensajes de WhatsApp intercambiados con la tienda y, si la tienda
-            confirma por teléfono, la grabación y transcripción de la llamada.
+            De los clientes de las tiendas: nombre, celular, dirección de entrega, detalles del pedido, mensajes de WhatsApp, Messenger e Instagram
+            intercambiados con la tienda, comentarios en sus publicaciones (con el nombre o usuario de quien comenta) y, si la tienda confirma por teléfono, la grabación y transcripción de la llamada.
           </li>
           <li className={li}>Datos técnicos de visitas a las páginas de venta (navegador, dirección IP, anuncio o campaña de origen) para medir los anuncios de la tienda.</li>
           <li className={li}>Las claves y tokens de acceso que cada tienda conecta (WhatsApp, Meta, Claude, llamadas), guardados cifrados.</li>
@@ -63,6 +63,19 @@ export default function PrivacyPage() {
           <li className={li}>
             <strong>Eventos de WhatsApp</strong> (whatsapp_business_manage_events): avisarle a Meta, en nombre de la tienda, cuando una conversación que llegó desde un
             anuncio terminó en una venta confirmada, para que sus anuncios se optimicen.
+          </li>
+          <li className={li}>
+            <strong>Páginas de Facebook</strong> (pages_show_list, pages_read_engagement, pages_read_user_content, pages_manage_engagement, pages_manage_metadata y
+            business_management): mostrarle a la tienda las páginas que administra para que elija cuáles conectar, recibir los comentarios de sus publicaciones, responderlos
+            en nombre de la página y ocultar el spam si la tienda lo activa.
+          </li>
+          <li className={li}>
+            <strong>Messenger</strong> (pages_messaging): recibir y responder los mensajes que los clientes le escriben a la página de la tienda y mandar un mensaje privado a
+            quien comentó una publicación, según las reglas de la tienda.
+          </li>
+          <li className={li}>
+            <strong>Instagram</strong> (instagram_basic, instagram_manage_comments e instagram_manage_messages): identificar la cuenta profesional vinculada a la página,
+            recibir, responder u ocultar los comentarios de sus publicaciones y recibir y responder sus mensajes directos.
           </li>
           <li className={li}>
             <strong>Anuncios</strong> (ads_read): leer el gasto, los resultados y las imágenes de los anuncios de la tienda para mostrarle cuáles venden y cuáles no. Es
