@@ -1,6 +1,8 @@
 // "Negocio con citas": services, professionals with schedules, appointments and free slots.
 // Shared by the panel and the server (no database access here).
 
+import { lookOf, type HeaderId, type ListId, type LookId } from '@/lib/booking-looks';
+
 export type BusinessType = 'store' | 'appointments';
 
 export interface AgendaService {
@@ -61,6 +63,9 @@ export interface AgendaSettings {
   bookingTitle: string; // "" = the store's name
   bookingIntro: string; // "Agenda tu cita en un minuto."
   bookingColor: string; // #RRGGBB
+  bookingLook: LookId; // design by type of business (lib/booking-looks.ts)
+  bookingHeader: HeaderId | ''; // '' = the design's own
+  bookingList: ListId | '';
   bookingCover: string; // photo URL for the header ("" = color gradient)
   bookingShowPrices: boolean;
   bookingShowReviews: boolean;
@@ -173,6 +178,9 @@ export const DEFAULT_AGENDA: AgendaSettings = {
   bookingTitle: '',
   bookingIntro: 'Agenda tu cita en un minuto.',
   bookingColor: '#0A6CF0',
+  bookingLook: 'simple',
+  bookingHeader: '',
+  bookingList: '',
   bookingCover: '',
   bookingShowPrices: true,
   bookingShowReviews: true,
@@ -284,6 +292,9 @@ export function cleanAgenda(input: any): AgendaSettings | string {
     bookingTitle: str(input?.bookingTitle, 80),
     bookingIntro: str(input?.bookingIntro, 200),
     bookingColor: /^#[0-9a-f]{6}$/i.test(String(input?.bookingColor || '')) ? String(input.bookingColor) : DEFAULT_AGENDA.bookingColor,
+    bookingLook: lookOf(input?.bookingLook).id,
+    bookingHeader: ['cover', 'center', 'hero'].includes(input?.bookingHeader) ? input.bookingHeader : '',
+    bookingList: ['list', 'cards'].includes(input?.bookingList) ? input.bookingList : '',
     bookingCover: image(input?.bookingCover),
     bookingLogo: image(input?.bookingLogo),
     bookingPhotos: (Array.isArray(input?.bookingPhotos) ? input.bookingPhotos : []).map(image).filter(Boolean).slice(0, 8),
@@ -391,6 +402,9 @@ export interface BookingInfo {
     whatsapp: string | null;
     instagram: string;
     color: string;
+    look: LookId;
+    header: HeaderId;
+    list: ListId;
     cover: string;
     logo: string;
     photos: string[];
@@ -431,6 +445,9 @@ export function bookingInfo(a: AgendaSettings, storeName: string, whatsapp: stri
       whatsapp,
       instagram: a.bookingInstagram,
       color: a.bookingColor,
+      look: a.bookingLook || 'simple',
+      header: a.bookingHeader || lookOf(a.bookingLook).header,
+      list: a.bookingList || lookOf(a.bookingLook).list,
       cover: a.bookingCover,
       logo: a.bookingLogo,
       photos: a.bookingPhotos,

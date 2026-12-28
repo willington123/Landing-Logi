@@ -103,7 +103,7 @@ export default function ManageBooking({ slug, token }: { slug: string; token: st
   const [label, tone] = LABEL[x.status];
   const bookable = info.services.some((s) => s.id === x.serviceId);
   return (
-    <main className="min-h-screen bg-slate-50" style={theme(b.color)}>
+    <main {...theme(b)} className="bk min-h-screen bg-slate-50">
       <header className="bg-[var(--bk)] text-[var(--bk-ink)]">
         <div className="max-w-md mx-auto px-5 py-5 flex items-center gap-3">
           {b.logo && <img src={b.logo} alt="" className="w-11 h-11 rounded-xl object-cover bg-white" />}

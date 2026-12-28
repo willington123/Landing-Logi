@@ -7,6 +7,8 @@ import { Skeleton } from '@/components/layout/Loading';
 import Link from 'next/link';
 import { CalendarDays, Check, Copy, ExternalLink, ImagePlus, Loader2, MessageCircle, X } from 'lucide-react';
 import { bookingInfo, slugify, type AgendaSettings, type Appointment } from '@/lib/agenda';
+import { guessLook, lookOf, LOOKS, patternUrl, type BookingLook, type HeaderId, type ListId } from '@/lib/booking-looks';
+import { TITLE_FONTS } from '@/components/agenda/booking-fonts';
 import QrDesigner from '@/components/agenda/QrDesigner';
 import ReviewsCard from '@/components/agenda/ReviewsCard';
 import BookingPage from '@/components/agenda/BookingPage';
@@ -18,6 +20,42 @@ const previewUrl = (serviceId: string, date: string, staffId: string) => `/api/a
 const previewNext = (staffId: string) => `/api/agenda/availability?next=1${staffId ? `&staffId=${encodeURIComponent(staffId)}` : ''}`;
 
 const COLORS = ['#0A6CF0', '#111827', '#0F766E', '#7C3AED', '#DB2777', '#EA580C', '#B45309', '#15803D'];
+
+const KNOWN_COLORS = [...COLORS, ...LOOKS.flatMap((l) => l.colors)].map((c) => c.toLowerCase());
+const HEADERS: { id: HeaderId; label: string }[] = [
+  { id: 'cover', label: 'A la izquierda' },
+  { id: 'center', label: 'Centrada' },
+  { id: 'hero', label: 'Foto grande' },
+];
+const LISTS: { id: ListId; label: string }[] = [
+  { id: 'list', label: 'Lista' },
+  { id: 'cards', label: 'Tarjetas' },
+];
+
+// A tiny drawing of the page with that design.
+function LookButton({ look, color, on, suggested, onClick }: { look: BookingLook; color: string; on: boolean; suggested: boolean; onClick: () => void }) {
+  const { bg, card: paper, line, dark, radius } = look.page;
+  const font = TITLE_FONTS[look.font];
+  return (
+    <button type="button" aria-pressed={on} onClick={onClick} className={`text-left rounded-xl border-2 p-1 ${on ? 'border-[#0A6CF0]' : 'border-transparent hover:border-slate-200'}`}>
+      <span className="block rounded-lg overflow-hidden border border-slate-200" style={{ background: bg }} aria-hidden="true">
+        <span className="block h-10" style={{ backgroundColor: color, backgroundImage: patternUrl(look, '#ffffff', 0.6), backgroundSize: '92px 75px' }} />
+        <span className={`block px-2 pt-1.5 pb-2 space-y-1.5 ${look.header === 'center' ? 'text-center' : ''}`}>
+          <span className="block text-[13px] leading-none truncate" style={{ fontFamily: font.family, fontStyle: font.italic ? 'italic' : undefined, fontWeight: 700, textTransform: look.upper ? 'uppercase' : undefined, color: dark ? '#f4f4f2' : '#17212b' }}>
+            Tu negocio
+          </span>
+          <span className={look.list === 'cards' ? 'grid grid-cols-2 gap-1' : 'grid gap-1'}>
+            {[0, 1].map((i) => (
+              <span key={i} className={look.list === 'cards' ? 'h-7' : 'h-3'} style={{ background: paper, border: `1px solid ${line}`, borderRadius: Math.min(radius / 3, 6) }} />
+            ))}
+          </span>
+        </span>
+      </span>
+      <span className="block px-1 pt-1 text-[12px] font-medium text-slate-800 leading-tight">{look.label}</span>
+      {suggested && <span className="block px-1 text-[11px] text-emerald-700">Sugerido para ti</span>}
+    </button>
+  );
+}
 
 async function call(url: string, method = 'GET', body?: unknown) {
   const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
@@ -77,6 +115,11 @@ export default function BookingEditor() {
     );
   }
 
+  const look = lookOf(draft.bookingLook);
+  const guess = guessLook([preview.business.name, ...draft.services.map((s) => s.name)].join(' '));
+  // A color chosen by hand stays; the ready-made ones change with the design.
+  const chooseLook = (l: BookingLook) =>
+    set({ bookingLook: l.id, bookingHeader: '', bookingList: '', ...(KNOWN_COLORS.includes(draft.bookingColor.toLowerCase()) ? { bookingColor: l.colors[0] || COLORS[0] } : {}) });
   const set = (patch: Partial<AgendaSettings>) => setDraft({ ...draft, ...patch });
   const dirty = JSON.stringify(draft) !== JSON.stringify(agenda);
   const missing = [!draft.services.some((s) => s.active) && 'servicios', !draft.staff.some((p) => p.active) && 'profesionales con horario'].filter(Boolean) as string[];
@@ -216,11 +259,41 @@ export default function BookingEditor() {
           )}
         </div>
 
-        {published && <QrDesigner agenda={{ ...draft, bookingSlug: agenda.bookingSlug }} name={preview.business.name} link={liveLink} />}
+        {published && <QrDesigner key={agenda.bookingLook} suggested={agenda.bookingLook !== 'simple' ? agenda.bookingLook : guess} agenda={{ ...draft, bookingSlug: agenda.bookingSlug }} name={preview.business.name} link={liveLink} />}
 
         {/* look */}
         <div className={`${card} p-5 space-y-4`}>
           <h3 className="text-[15px] font-semibold text-slate-900">Cómo se ve</h3>
+          <div className="space-y-1.5">
+            <span className="block text-xs font-medium text-slate-600">Diseño según tu negocio</span>
+            <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-3 xl:grid-cols-5 gap-1.5 -mx-1">
+              {LOOKS.map((l) => (
+                <LookButton key={l.id} look={l} color={l.id === look.id ? draft.bookingColor : l.colors[0] || COLORS[0]} on={l.id === look.id} suggested={guess === l.id && guess !== 'simple'} onClick={() => chooseLook(l)} />
+              ))}
+            </div>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <label className="block">
+              <span className="text-xs font-medium text-slate-600">Portada</span>
+              <select className={input} value={draft.bookingHeader || look.header} onChange={(e) => set({ bookingHeader: e.target.value as HeaderId })}>
+                {HEADERS.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-xs font-medium text-slate-600">Servicios</span>
+              <select className={input} value={draft.bookingList || look.list} onChange={(e) => set({ bookingList: e.target.value as ListId })}>
+                {LISTS.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
           <label className="block">
             <span className="text-xs font-medium text-slate-600">Título</span>
             <input className={input} placeholder={storeName || 'Nombre de tu negocio'} value={draft.bookingTitle} onChange={(e) => set({ bookingTitle: e.target.value })} />
@@ -232,11 +305,11 @@ export default function BookingEditor() {
           <div>
             <span className="text-xs font-medium text-slate-600">Color</span>
             <div className="flex flex-wrap items-center gap-2 mt-1">
-              {COLORS.map((c) => (
+              {Array.from(new Set([...look.colors, ...COLORS])).slice(0, 10).map((c) => (
                 <button
                   key={c}
                   onClick={() => set({ bookingColor: c })}
-                  className={`w-8 h-8 rounded-full border-2 ${draft.bookingColor.toLowerCase() === c.toLowerCase() ? 'border-slate-900 scale-110' : 'border-white shadow'}`}
+                  className={`w-8 h-8 rounded-full border-2 ${draft.bookingColor.toLowerCase() === c.toLowerCase() ? 'border-slate-900 scale-110' : 'border-white shadow ring-1 ring-slate-200'}`}
                   style={{ background: c }}
                   aria-label={`Color ${c}`}
                 />

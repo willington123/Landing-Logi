@@ -1,0 +1,23 @@
+/* Designs of the booking page and "Tu cita" (lib/booking-looks.ts). Pages with the classic design have no data-look and
+   keep the plain Tailwind classes; the others repaint those same classes with the variables set in booking-ui.tsx. */
+.bk[data-look] { background: var(--bk-bg); color: var(--bk-t1); }
+.bk[data-look] :is(h1, h2) { font-family: var(--bk-font); font-style: var(--bk-style); font-weight: 700; text-transform: var(--bk-case); }
+.bk[data-look] .bk-title { font-weight: 800; }
+.bk[data-look] :is(.text-slate-900, .text-slate-800) { color: var(--bk-t1); }
+.bk[data-look] :is(.text-slate-700, .text-slate-600, .text-slate-500) { color: var(--bk-t2); }
+.bk[data-look] :is(.text-slate-400, .text-slate-300) { color: var(--bk-t3); }
+.bk[data-look] :is(.bg-white, .bg-slate-100) { background-color: var(--bk-card); }
+.bk[data-look] .bg-slate-50 { background-color: var(--bk-bg); }
+.bk[data-look] :is(.border-slate-200, .border-slate-300) { border-color: var(--bk-line); }
+.bk[data-look] .border-slate-50 { border-color: var(--bk-bg); }
+.bk[data-look] .divide-slate-100 > * + * { border-color: var(--bk-line); }
+.bk[data-look] .fill-slate-200 { fill: var(--bk-line); color: var(--bk-line); }
+.bk[data-look] :is(.rounded-2xl, .rounded-3xl) { border-radius: var(--bk-r); }
+.bk[data-look] .rounded-xl { border-radius: calc(var(--bk-r) * .75); }
+.bk[data-look] :is(.border-\[var\(--bk\)\]) { border-color: var(--bk); }
+.bk[data-look] :is(.hover\:bg-slate-50, .hover\:bg-slate-100):hover { background-color: var(--bk-soft); }
+.bk[data-look] .bk-hero :is(h1, p, a, span) { color: #fff; }
+.bk[data-dark] .text-emerald-700 { color: #6ee7b7; }
+.bk[data-dark] .text-emerald-600 { color: #34d399; }
+.bk[data-dark] .bg-slate-200 { background-color: var(--bk-line); }
+.bk[data-dark] :is(input, textarea) { color: var(--bk-t1); }
