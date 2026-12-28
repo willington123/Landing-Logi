@@ -70,6 +70,7 @@ export default function OrdersBoard({
   currentStoreId,
   risks,
   hover,
+  foundFirst,
 }: {
   orders: OrderItem[]; // already filtered (every filter except the status tab)
   landingNames: Record<string, string>;
@@ -77,6 +78,7 @@ export default function OrdersBoard({
   hover?: (o: OrderItem) => React.HTMLAttributes<HTMLElement>; // the chat beside the pointer
   onChanged: () => void;
   risks?: Map<string, Risk>; // orders that may come back
+  foundFirst?: boolean; // searching: columns with results go first, so nobody has to scroll to see them
   currentStoreId?: string; // color of the session's store chip
 }) {
   const [dragId, setDragId] = useState<string | null>(null);
@@ -88,12 +90,14 @@ export default function OrdersBoard({
   const [error, setError] = useState<string | null>(null);
 
   const columns = useMemo(
-    () =>
-      BOARD_COLUMNS.map((c) => {
+    () => {
+      const cols = BOARD_COLUMNS.map((c) => {
         const list = orders.filter((o) => c.statuses.includes(o.status)).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
         return { ...c, list, total: list.reduce((n, o) => n + (Number(o.totalAmount) || 0), 0) };
-      }),
-    [orders],
+      });
+      return foundFirst ? [...cols.filter((c) => c.list.length), ...cols.filter((c) => !c.list.length)] : cols;
+    },
+    [orders, foundFirst],
   );
 
   const cloud = typeof window !== 'undefined' && Boolean((window as any).__lpCloud);
