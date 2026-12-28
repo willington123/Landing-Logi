@@ -213,7 +213,7 @@ export default function Sidebar({ onOpenWizard }: { onOpenWizard?: () => void })
       try {
         const d = await fetch('/api/whatsapp/unread', { cache: 'no-store' }).then((r) => r.json());
         if (stop || !d.success) return;
-        setUnread(d.unread || 0);
+        setUnread(d.chats || 0); // chats, not messages: the same number as "Sin leer" in Mensajes
         // A customer of mine wrote: browser notice (the panel can be in another tab).
         const mine = d.mine as { lastInboundAt: string | null; latest: { id: string; name: string; preview: string } | null } | null;
         if (mine?.lastInboundAt) {
@@ -404,7 +404,7 @@ export default function Sidebar({ onOpenWizard }: { onOpenWizard?: () => void })
                         </span>
                       )}
                       {item.href === '/crm' && unread > 0 && (
-                        <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#25D366] text-white text-[11px] font-bold flex items-center justify-center">
+                        <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#25D366] text-white text-[11px] font-bold flex items-center justify-center" title={`${unread} ${unread === 1 ? 'chat' : 'chats'} sin leer`}>
                           {unread > 99 ? '99+' : unread}
                         </span>
                       )}

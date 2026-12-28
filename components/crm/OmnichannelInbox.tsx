@@ -874,7 +874,7 @@ export default function OmnichannelInbox() {
       if (channel && chatChannel(c.id) !== channel) return false;
       // Chats waiting for a person always show, whatever the period.
       if (!needsHelp(c) && !inPeriod(c, period, since, until, now)) return false;
-      if (adv === 'unread' && !(c.unread_count > 0)) return false;
+      if (adv === 'unread' && !(c.unread_count > 0) && c.key !== activeKey) return false; // the one being read stays in place
       if (adv === 'unanswered' && !isUnanswered(c)) return false;
       if (adv === 'pending' && !(c.order && PENDING_ORDER.includes(c.order.status))) return false;
       if (adv === 'confirmed' && c.order?.status !== 'confirmed_by_voice') return false;
@@ -890,7 +890,21 @@ export default function OmnichannelInbox() {
       return [c.name, c.id, c.last_message, c.order?.orderNumber, c.order?.productName, c.order?.customerName, storeName(c.org), c.ad?.name, c.ad?.campaign, c.ad?.headline, ...tagNames].some((v) => v?.toLowerCase().includes(q));
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversations, storeData, search, channel, period, since, until, adv, tagFilter, adFilter, statusFilter, now, me]);
+  }, [conversations, storeData, search, channel, period, since, until, adv, tagFilter, adFilter, statusFilter, now, me, adv === 'unread' ? activeKey : '']);
+  const unreadChats = conversations.filter((c) => c.unread_count > 0).length;
+  // Shows all of them: any other filter would hide some and the number wouldn't match.
+  const toggleUnread = () => {
+    if (adv !== 'unread') {
+      setFocus('all');
+      setPeriod('all');
+      setSearch('');
+      setTagFilter('');
+      setAdFilter('');
+      setStatusFilter('');
+      setChannel('');
+    }
+    setAdv(adv === 'unread' ? '' : 'unread');
+  };
 
   const counts = useMemo(
     () => ({
@@ -1445,7 +1459,13 @@ export default function OmnichannelInbox() {
                 </button>
               ))}
             </div>
-              <span className="md:hidden ml-auto text-[12px] text-slate-400">{filtered.length} chats</span>
+              {(unreadChats > 0 || adv === 'unread') && (
+                <button onClick={toggleUnread} aria-pressed={adv === 'unread'} className={`h-9 px-2.5 rounded-lg text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap ${adv === 'unread' ? 'bg-[#25D366]/15 text-[#0F7A3A] ring-1 ring-[#25D366]' : 'text-slate-600 hover:bg-slate-100'}`}>
+                  Sin leer
+                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#25D366] text-white text-[10px] font-bold inline-flex items-center justify-center">{unreadChats}</span>
+                </button>
+              )}
+              <span className="md:hidden ml-auto text-[12px] text-slate-400 whitespace-nowrap">{filtered.length} chats</span>
             </div>
             <p className={`mt-1.5 text-[12px] text-slate-500 ${focus === 'all' ? 'hidden md:block' : ''}`}>
               {focus === 'all' ? (order === 'recent' ? 'Arriba quien escribió más reciente.' : 'Primero lo que necesita a una persona.') : cards.find((k) => k.id === focus)?.label}
@@ -1471,7 +1491,9 @@ export default function OmnichannelInbox() {
                     ? '¡Al día! Nadie está esperando a una persona.'
                     : focus === 'retake'
                       ? 'No hay chats para retomar.'
-                      : 'Sin resultados con estos filtros.'}
+                      : adv === 'unread'
+                        ? '¡Al día! No hay chats sin leer.'
+                        : 'Sin resultados con estos filtros.'}
               </div>
             )}
             {filtered.map((c) => {
