@@ -64,7 +64,7 @@ export async function GET(req: NextRequest) {
       chats = [...chats, ...(data || [])];
     }
     if (scope.restricted) {
-      const assign = await getAssignments();
+      const assign = await getAssignments(chats.map((c) => c.id));
       chats = chats.filter((c) => assign[c.id] === scope.agentId);
     }
     const chatHits: ChatHit[] = chats.slice(0, MAX).map((c) => ({ id: c.id, name: c.name || null, lastMessage: c.last_message || null, at: c.last_message_at || null }));

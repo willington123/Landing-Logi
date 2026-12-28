@@ -22,7 +22,7 @@ async function pending(days: number, tags: CrmTag[], reviewed: Record<string, st
   const since = new Date(Date.now() - days * 86400_000).toISOString();
   const { data, error } = await (await db()).from('wa_conversations').select('id, last_message_at').gte('last_message_at', since).order('last_message_at', { ascending: false }).limit(1000);
   if (error) throw new Error(error.message);
-  const convTags = await getConversationTags();
+  const convTags = await getConversationTags((data || []).map((c: any) => c.id));
   const orderIds = new Set(tags.filter(isOrderTag).map((t) => t.id));
   return (data || []).filter((c: any) => !(convTags[c.id] || []).some((id) => !orderIds.has(id)) && !(reviewed[c.id] && reviewed[c.id] >= c.last_message_at));
 }

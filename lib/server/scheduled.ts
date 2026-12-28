@@ -143,6 +143,13 @@ async function runScheduledForOrg(origin: string | undefined, source: RunSource,
   ]);
   // The owner's summary of the day.
   await processDailySummary().catch((e) => console.error('Resumen diario:', e));
+  // Once a day: what no longer matters about old chats («No necesita respuesta», automatic replies, who had them open).
+  const today = new Date();
+  if (today.getUTCHours() === 8 && today.getUTCMinutes() < 5) {
+    const { dropOldChats } = await import('@/lib/server/chat-rows');
+    const ago = (days: number) => new Date(today.getTime() - days * 86400_000);
+    await Promise.all([dropOldChats('done', ago(60)), dropOldChats('auto', ago(8)), dropOldChats('here', ago(1)), dropOldChats('followup', ago(60))]).catch((e) => console.error('Chats antiguos:', e));
+  }
   // The store's own flows: waits that ended and chats that went quiet.
   await processFlows(new Date(), deadline).catch((e) => console.error('Flujos:', e));
   // Mass sends whose time came, or left halfway: they go on after this run answers.

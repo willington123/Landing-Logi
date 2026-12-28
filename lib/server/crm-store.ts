@@ -1,5 +1,6 @@
 // Server-only storage for CRM quick replies and tags (Supabase "settings" table, no extra migration).
-import { db, settingRow as readSetting } from '@/lib/server/db';
+import { changeSetting, db, settingRow as readSetting } from '@/lib/server/db';
+import { changeChat, findChats, oneChat, theseChats } from '@/lib/server/chat-rows';
 import { rawDb } from '@/lib/server/supabase';
 import type { AdRef } from '@/lib/ads';
 import { DEFAULT_AUTO, DEFAULT_QUICK_REPLIES, DEFAULT_TAGS, cleanRouting, findTag, type Agent, type AutoSettings, type CrmTag, type QuickReply, type RoutingSettings } from '@/lib/crm';
@@ -33,36 +34,34 @@ export async function saveTags(items: CrmTag[]) {
   await writeSetting('wa_tags', { items });
 }
 
-// Tags on each conversation: { "<phone>": ["tagId", …] }.
-export async function getConversationTags(): Promise<Record<string, string[]>> {
-  return (await readSetting<Record<string, string[]>>('wa_conv_tags')) || {};
-}
+// Tags of these chats: { "<phone>": ["tagId", …] }.
+export const getConversationTags = (ids: string[]) => theseChats<string[]>('tags', ids);
+export const tagsOfChat = async (id: string) => (await oneChat<string[]>('tags', id)) || [];
+// Every chat with tags (big stores have many: only for lists of customers).
+export const allConversationTags = () => findChats<string[]>('tags');
 
 export async function setConversationTags(conversationId: string, tagIds: string[]): Promise<string[]> {
   const valid = new Set((await getTags()).map((t) => t.id));
   const clean = Array.from(new Set(tagIds.filter((id) => valid.has(id))));
-  const all = await getConversationTags();
-  if (clean.length) all[conversationId] = clean;
-  else delete all[conversationId];
-  await writeSetting('wa_conv_tags', all);
+  await changeChat<string[]>('tags', conversationId, () => (clean.length ? clean : null));
   return clean;
 }
 
-// Adds tags to several chats with one read and one write (parallel single writes would overwrite each other).
+// Adds tags to chats, on top of the ones they have. Returns the chats that changed.
 export async function addConversationTags(changes: Record<string, string[]>): Promise<string[]> {
   const valid = new Set((await getTags()).map((t) => t.id));
-  const all = await getConversationTags();
-  const changed: string[] = [];
-  for (const [id, add] of Object.entries(changes)) {
-    const cur = all[id] || [];
-    const next = Array.from(new Set([...cur, ...add.filter((t) => valid.has(t))]));
-    if (next.length > cur.length) {
-      all[id] = next;
-      changed.push(id);
-    }
-  }
-  if (changed.length) await writeSetting('wa_conv_tags', all);
-  return changed;
+  const changed = new Set<string>();
+  await Promise.all(
+    Object.entries(changes).map(([id, add]) =>
+      changeChat<string[]>('tags', id, (cur) => {
+        const next = Array.from(new Set([...(cur || []), ...add.filter((t) => valid.has(t))]));
+        if (next.length <= (cur || []).length) return void changed.delete(id);
+        changed.add(id);
+        return next;
+      }),
+    ),
+  );
+  return Array.from(changed);
 }
 
 // ---------- internal notes (only the team sees them) ----------
@@ -73,29 +72,20 @@ export interface CrmNote {
   at: string;
 }
 
-async function allNotes(): Promise<Record<string, CrmNote[]>> {
-  return (await readSetting<Record<string, CrmNote[]>>('wa_notes')) || {};
-}
-
-export async function getNotes(conversationId: string): Promise<CrmNote[]> {
-  return (await allNotes())[conversationId] || [];
-}
+export const getNotes = async (conversationId: string) => (await oneChat<CrmNote[]>('notes', conversationId)) || [];
 
 export async function addNote(conversationId: string, text: string): Promise<CrmNote[]> {
-  const all = await allNotes();
   const note: CrmNote = { id: `n-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, text, at: new Date().toISOString() };
-  all[conversationId] = [note, ...(all[conversationId] || [])].slice(0, 100);
-  await writeSetting('wa_notes', all);
-  return all[conversationId];
+  return (await changeChat<CrmNote[]>('notes', conversationId, (cur) => [note, ...(cur || [])].slice(0, 100))) || [];
 }
 
 export async function deleteNote(conversationId: string, noteId: string): Promise<CrmNote[]> {
-  const all = await allNotes();
-  const left = (all[conversationId] || []).filter((n) => n.id !== noteId);
-  if (left.length) all[conversationId] = left;
-  else delete all[conversationId];
-  await writeSetting('wa_notes', all);
-  return left;
+  return (
+    (await changeChat<CrmNote[]>('notes', conversationId, (cur) => {
+      const left = (cur || []).filter((n) => n.id !== noteId);
+      return left.length ? left : null;
+    })) || []
+  );
 }
 
 // ---------- team: people who handle chats ----------
@@ -110,17 +100,21 @@ export async function saveAgents(items: Agent[]) {
   await writeSetting('wa_agents', { items });
 }
 
-// Who handles each conversation: { "<phone>": "<agentId>" }.
-export async function getAssignments(): Promise<Record<string, string>> {
-  return (await readSetting<Record<string, string>>('wa_conv_assign')) || {};
+// Who handles these chats: { "<phone>": "<agentId>" }.
+export const getAssignments = (ids: string[]) => theseChats<string>('agent', ids);
+export const agentOfChat = (id: string) => oneChat<string>('agent', id);
+
+// The chats given to someone, newest first (a person's list; the older ones appear when the customer writes).
+export async function latestChatsOf(agentId: string, limit = 400): Promise<string[]> {
+  await agentOfChat('-'); // moves the old list to rows, if it's still there
+  const { data, error } = await (await db()).from('settings').select('id').like('id', 'chat-agent:%').eq('data->>v', agentId).order('data->>at', { ascending: false }).limit(limit);
+  if (error) throw new Error(error.message);
+  return (data || []).map((r: any) => String(r.id).slice('chat-agent:'.length));
 }
 
 export async function setAssignment(conversationId: string, agentId: string | null): Promise<string | null> {
-  const all = await getAssignments();
   const valid = agentId && (await getAgents()).some((a) => a.id === agentId) ? agentId : null;
-  if (valid) all[conversationId] = valid;
-  else delete all[conversationId];
-  await writeSetting('wa_conv_assign', all);
+  await changeChat<string>('agent', conversationId, () => valid);
   return valid;
 }
 
@@ -147,9 +141,9 @@ export async function chatScope(): Promise<{ restricted: boolean; agentId: strin
 }
 
 export async function assertCanSeeChat(conversationId: string) {
-  const [scope, assign] = await Promise.all([chatScope(), getAssignments()]);
+  const scope = await chatScope();
   if (!scope.restricted) return;
-  if (assign[conversationId] !== scope.agentId) throw new ChatForbidden('Este chat está asignado a otra persona del equipo.');
+  if ((await agentOfChat(conversationId)) !== scope.agentId) throw new ChatForbidden('Este chat está asignado a otra persona del equipo.');
 }
 
 export async function getRouting(): Promise<RoutingSettings & { last?: string }> {
@@ -166,16 +160,15 @@ export async function autoAssign(conversationId: string, moment: 'new' | 'handof
   const routing = await getRouting();
   if (!routing.enabled) return null;
   if (routing.when === 'handoff' && moment !== 'handoff') return null;
-  const all = await getAssignments();
-  if (all[conversationId]) return null;
+  if (await agentOfChat(conversationId)) return null;
   const pool = (await getAgents()).filter((a) => a.available !== false);
   if (!pool.length) return null;
-  const i = pool.findIndex((a) => a.id === routing.last);
-  const next = pool[(i + 1) % pool.length];
-  all[conversationId] = next.id;
-  await writeSetting('wa_conv_assign', all);
-  await writeSetting('wa_routing', { enabled: routing.enabled, when: routing.when, last: next.id });
-  return next;
+  // The turn has its own row: two chats arriving together go to two people, and the store's choices aren't rewritten.
+  const after = (last?: string) => pool[(pool.findIndex((a) => a.id === last) + 1) % pool.length];
+  const turn = await changeSetting<{ last?: string }>('wa_turn', (cur) => ({ last: after(cur?.last || routing.last).id }));
+  const next = pool.find((a) => a.id === turn?.last) || pool[0];
+  const got = await changeChat<string>('agent', conversationId, (cur) => (cur ? undefined : next.id));
+  return got === next.id ? next : null; // someone else was given the chat meanwhile
 }
 
 // Each person says if they're taking chats now.
@@ -206,25 +199,20 @@ const others = (list: Presence[] | undefined, uid: string | null): Watcher[] =>
 // Notes that the person has the chat open and returns who else does. Nothing is written until "allowed" resolves.
 export async function touchPresence(conversationId: string, typing: boolean, name: () => Promise<string>, allowed?: Promise<unknown>): Promise<Watcher[]> {
   const uid = sessionUserId();
-  const all = (await readSetting<Record<string, Presence[]>>('wa_presence')) || {};
+  const cur = (await oneChat<Presence[]>('here', conversationId)) || [];
   await allowed;
-  const mine = (all[conversationId] || []).find((x) => x.uid === uid);
-  if (!uid || (mine && mine.typing === typing && Date.now() - new Date(mine.at).getTime() < REFRESH_MS)) return others(all[conversationId], uid);
+  const mine = cur.find((x) => x.uid === uid);
+  if (!uid || (mine && mine.typing === typing && Date.now() - new Date(mine.at).getTime() < REFRESH_MS)) return others(cur, uid);
   const label = (await name()).slice(0, 60);
   const now = Date.now();
-  const clean: Record<string, Presence[]> = {};
-  for (const [id, list] of Object.entries(all)) {
-    const fresh = (list || []).filter((x) => now - new Date(x.at).getTime() < PRESENCE_MS && !(id === conversationId && x.uid === uid));
-    if (fresh.length) clean[id] = fresh;
-  }
-  clean[conversationId] = [...(clean[conversationId] || []), { uid, name: label, typing, at: new Date(now).toISOString() }];
-  await writeSetting('wa_presence', clean);
-  return others(clean[conversationId], uid);
+  const me: Presence = { uid, name: label, typing, at: new Date(now).toISOString() };
+  const list = await changeChat<Presence[]>('here', conversationId, (was) => [...(was || []).filter((x) => x.uid !== uid && now - new Date(x.at).getTime() < PRESENCE_MS), me]);
+  return others(list || [], uid);
 }
 
 // Other people on this chat in the last 30 seconds.
 export async function othersOnChat(conversationId: string): Promise<Watcher[]> {
-  return others(((await readSetting<Record<string, Presence[]>>('wa_presence')) || {})[conversationId], sessionUserId());
+  return others((await oneChat<Presence[]>('here', conversationId)) || [], sessionUserId());
 }
 
 // ---------- who on the team has the panel open (for Oficina) ----------
@@ -238,33 +226,22 @@ export async function noteSeen() {
   const key = `${d.orgId}|${uid}`;
   if (Date.now() - (seenWrites.get(key) || 0) < 60_000) return;
   seenWrites.set(key, Date.now());
-  const all = (await readSetting<Record<string, string>>('team_seen')) || {};
-  all[uid] = new Date().toISOString();
-  await writeSetting('team_seen', all);
+  await writeSetting(`seen:${uid}`, { at: new Date().toISOString() });
 }
 export async function getSeen(): Promise<Record<string, string>> {
-  return (await readSetting<Record<string, string>>('team_seen')) || {};
+  const { data } = await (await db()).from('settings').select('id, at:data->>at').like('id', 'seen:%').limit(1000);
+  return Object.fromEntries((data || []).map((r: any) => [String(r.id).slice(5), String(r.at || '')]));
 }
-export async function getPresence(): Promise<Record<string, Presence[]>> {
-  return (await readSetting<Record<string, Presence[]>>('wa_presence')) || {};
-}
+export const getPresence = () => findChats<Presence[]>('here', (q) => q.gte('data->>at', new Date(Date.now() - PRESENCE_MS).toISOString()));
 
 // ---------- chats that need no reply ----------
 // "No necesita respuesta": the person marks the customer's last message as handled. Kept per chat with the time;
 // a newer customer message makes the chat wait again.
 
-export async function getDoneChats(): Promise<Record<string, string>> {
-  return (await readSetting<Record<string, string>>('wa_conv_done')) || {};
-}
+export const getDoneChats = (ids: string[]) => theseChats<string>('done', ids);
 export async function markChatDone(conversationId: string, done: boolean): Promise<string | null> {
-  const all = await getDoneChats();
   const at = done ? new Date().toISOString() : null;
-  if (at) all[conversationId] = at;
-  else delete all[conversationId];
-  // Keep the map small: entries older than 60 days no longer matter.
-  const cutoff = new Date(Date.now() - 60 * 86400000).toISOString();
-  for (const [id, t] of Object.entries(all)) if (t < cutoff) delete all[id];
-  await writeSetting('wa_conv_done', all);
+  await changeChat<string>('done', conversationId, () => at);
   return at;
 }
 
@@ -280,44 +257,34 @@ export async function saveAutoSettings(s: AutoSettings) {
   await writeSetting('wa_auto', s);
 }
 
-// When each automatic reply last went to each customer, so they aren't repeated: { phone: { key: iso } }.
-const AUTO_LOG = 'wa_auto_log';
+// When each automatic reply last went to each customer, so they aren't repeated: { key: iso } per chat.
 const WEEK = 7 * 24 * 3600 * 1000;
 
 export async function autoSentRecently(conversationId: string, key: string, withinMs: number): Promise<boolean> {
-  const log = (await readSetting<Record<string, Record<string, string>>>(AUTO_LOG)) || {};
-  const at = log[conversationId]?.[key];
+  const at = (await oneChat<Record<string, string>>('auto', conversationId))?.[key];
   return Boolean(at && Date.now() - new Date(at).getTime() < withinMs);
 }
 
 export async function noteAutoSent(conversationId: string, keys: string[]) {
-  const log = (await readSetting<Record<string, Record<string, string>>>(AUTO_LOG)) || {};
   const now = Date.now();
-  // Drop entries older than a week so the log stays small.
-  for (const [c, entries] of Object.entries(log)) {
-    for (const [k, at] of Object.entries(entries)) if (now - new Date(at).getTime() > WEEK) delete entries[k];
-    if (!Object.keys(entries).length) delete log[c];
-  }
-  log[conversationId] = { ...(log[conversationId] || {}) };
-  for (const k of keys) log[conversationId][k] = new Date(now).toISOString();
-  await writeSetting(AUTO_LOG, log);
+  const at = new Date(now).toISOString();
+  // Entries older than a week no longer matter.
+  await changeChat<Record<string, string>>('auto', conversationId, (cur) => ({
+    ...Object.fromEntries(Object.entries(cur || {}).filter(([, t]) => now - new Date(t).getTime() <= WEEK)),
+    ...Object.fromEntries(keys.map((k) => [k, at])),
+  }));
 }
 
 // ---------- ad each chat came from (click-to-WhatsApp ads) ----------
 
-export async function getConversationAds(): Promise<Record<string, AdRef>> {
-  return (await readSetting<Record<string, AdRef>>('wa_conv_ads')) || {};
-}
+export const getConversationAds = (ids: string[]) => theseChats<AdRef>('ad', ids);
+export const adOfChat = (id: string) => oneChat<AdRef>('ad', id);
+// Chats that ads brought between two moments (for the ads report).
+export const adChatsBetween = (from: string, to: string) => findChats<AdRef>('ad', (q) => q.gte('data->v->>at', from).lte('data->v->>at', to));
 
-// Last ad wins (the one that brought the customer back). Keeps the newest 5.000 chats.
+// Last ad wins (the one that brought the customer back).
 export async function setConversationAd(conversationId: string, ad: AdRef) {
-  const all = await getConversationAds();
-  all[conversationId] = ad;
-  const keys = Object.keys(all);
-  if (keys.length > 5000) {
-    keys.sort((a, b) => (all[a].at < all[b].at ? -1 : 1)).slice(0, keys.length - 5000).forEach((k) => delete all[k]);
-  }
-  await writeSetting('wa_conv_ads', all);
+  await changeChat<AdRef>('ad', conversationId, () => ad);
 }
 
 // ---------- chats that came from TikTok ----------
@@ -341,7 +308,7 @@ export async function markTiktokChat(conversationId: string) {
 
 export async function isTiktokChat(conversationId: string): Promise<boolean> {
   const tag = findTag(await getTags(), TIKTOK_TAG.id, ['tiktok', 'tik tok']);
-  return Boolean(tag && (await getConversationTags())[conversationId]?.includes(tag.id));
+  return Boolean(tag && (await tagsOfChat(conversationId)).includes(tag.id));
 }
 
 // ---------- team members as advisors ----------

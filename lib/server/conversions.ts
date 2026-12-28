@@ -2,7 +2,7 @@
 // - Landing orders: Conversions API on the landing's pixel, with the browser data saved when the order came in.
 // - WhatsApp orders from click-to-WhatsApp ads: Conversions API for Business Messaging (ctwa_clid + the WABA's dataset).
 import { db, patchOrderData, getLandingById, settingRow as readSetting } from '@/lib/server/db';
-import { getConversationAds } from '@/lib/server/crm-store';
+import { adOfChat } from '@/lib/server/crm-store';
 import { capiConfig, waConfig } from '@/lib/server/integrations';
 import { serverPixels, type ServerPixel } from '@/lib/server/pixels';
 import { FORM_EVENT, pixelKey, type PixelEvent, type PixelPlatform } from '@/lib/pixels';
@@ -95,7 +95,7 @@ export async function reportSale(order: OrderItem): Promise<void> {
     channel = 'whatsapp';
     if (!s.whatsapp) return;
     const convId = order.whatsappFrom || '';
-    const clid = convId ? (await getConversationAds().catch(() => ({}) as Record<string, any>))[convId]?.clid : undefined;
+    const clid = convId ? (await adOfChat(convId).catch(() => null))?.clid : undefined;
     if (!clid) return; // the chat didn't come from a WhatsApp ad: nothing to tell Meta
     result = await sendWhatsAppPurchase(order, clid);
   } else {

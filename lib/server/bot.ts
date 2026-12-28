@@ -4,6 +4,7 @@ import { waitsInWarehouse } from '@/lib/shipping';
 import { createHash } from 'crypto';
 import { reportSale } from '@/lib/server/conversions';
 import Anthropic from '@anthropic-ai/sdk';
+import { changeChat, findChats, oneChat, theseChats } from '@/lib/server/chat-rows';
 import { createOrder, db, getSettings, settingRow as readSetting } from '@/lib/server/db';
 import { linkConversationOrder, listMessages, type WaMessage } from '@/lib/server/wa-store';
 import { ordersOfPhone } from '@/lib/server/orders-by-phone';
@@ -19,7 +20,7 @@ import type { LandingPageConfig, OrderItem, OrderStatus } from '@/lib/types';
 import { hasAnyMedia, photoName, photosToSend, type ProductMedia } from '@/lib/product-media';
 import { getAgenda } from '@/lib/server/agenda';
 import { AGENDA_TOOLS, AGENDA_TOOL_NAMES, agendaPrompt, runAgendaTool } from '@/lib/server/bot-agenda';
-import { addConversationTags, getConversationTags, getTags } from '@/lib/server/crm-store';
+import { addConversationTags, getTags, tagsOfChat } from '@/lib/server/crm-store';
 import { isOrderTag, waitsForReply, type CrmTag } from '@/lib/crm';
 
 // The store picks the model in Automatizaciones (Sonnet by default).
@@ -84,25 +85,30 @@ export async function getBotSettings(): Promise<BotSettings> {
 }
 export const saveBotSettings = (s: BotSettings) => writeSetting('wa_bot', s);
 
-export async function getBotStates(): Promise<Record<string, BotChatState>> {
-  return (await readSetting<Record<string, BotChatState>>('wa_bot_state')) || {};
+export const getBotStates = (ids: string[]) => theseChats<BotChatState>('bot', ids);
+export const getBotState = async (conversationId: string): Promise<BotChatState> => (await oneChat<BotChatState>('bot', conversationId)) || {};
+
+// patch may be a function of what the chat has at that moment (undefined = nothing to change).
+type Patch = Partial<BotChatState>;
+export async function setBotState(conversationId: string, patch: Patch | ((cur: BotChatState) => Patch | undefined)): Promise<BotChatState> {
+  const saved = await changeChat<BotChatState>('bot', conversationId, (cur) => {
+    const p = typeof patch === 'function' ? patch(cur || {}) : patch;
+    return p && { ...(cur || {}), ...p };
+  });
+  return saved || {};
 }
-export async function getBotState(conversationId: string): Promise<BotChatState> {
-  return (await getBotStates())[conversationId] || {};
-}
-export async function setBotState(conversationId: string, patch: Partial<BotChatState> | null) {
-  const all = await getBotStates();
-  if (patch === null) delete all[conversationId];
-  else all[conversationId] = { ...(all[conversationId] || {}), ...patch };
-  await writeSetting('wa_bot_state', all);
-  return all[conversationId] || {};
-}
+
+const waitsForPerson = (s?: BotChatState) => Boolean(s?.paused && (s.reason === 'handoff' || s.reason === 'limit'));
+// Chats the assistant handed over (or that hit its daily limit) and nobody has taken.
+export const waitingStates = () => findChats<BotChatState>('bot', (q) => q.eq('data->v->>paused', 'true').in('data->v->>reason', ['handoff', 'limit']));
+// Chats a person took over, since a moment (or all of them).
+export const attendedChats = async (since: string | null) =>
+  Object.keys(await findChats<BotChatState>('bot', (q) => (since ? q.gte('data->v->>pausedAt', since) : q).eq('data->v->>paused', 'true').eq('data->v->>reason', 'human')));
 
 // A person of the team answered a chat the assistant had handed over (or that hit its daily limit): it no longer
 // needs help, a person is attending it. Called when the team sends a message (lib/server/wa-store.ts).
 export async function personAnswered(conversationId: string) {
-  const s = await getBotState(conversationId);
-  if (s.paused && (s.reason === 'handoff' || s.reason === 'limit')) await setBotState(conversationId, { reason: 'human', note: undefined, pausedAt: new Date().toISOString() });
+  await setBotState(conversationId, (s) => (waitsForPerson(s) ? { reason: 'human', note: undefined, pausedAt: new Date().toISOString() } : undefined));
 }
 
 // "Actualizar datos" on a confirmation asks for a person (lib/server/wa-actions.ts). Konnexa may make the change by
@@ -113,15 +119,16 @@ const isChangeNote = (s: BotChatState, orderNumber = '') => /^(Quiere cambiar da
 
 // The order was corrected and the customer told. elsewhere: where a person still has to repeat the change ('' = nowhere).
 export async function changeApplied(conversationId: string, orderNumber: string, elsewhere: string) {
-  const s = await getBotState(conversationId);
-  if (!s.paused || s.reason !== 'handoff' || !isChangeNote(s, orderNumber)) return;
-  await setBotState(conversationId, elsewhere ? { note: changeMade(orderNumber, elsewhere) } : { paused: false, pausedAt: undefined, reason: undefined, note: undefined });
+  await setBotState(conversationId, (s) => {
+    if (!s.paused || s.reason !== 'handoff' || !isChangeNote(s, orderNumber)) return undefined;
+    return elsewhere ? { note: changeMade(orderNumber, elsewhere) } : { paused: false, pausedAt: undefined, reason: undefined, note: undefined };
+  });
 }
 
 // Of the chats waiting because of a change of data: those whose order was corrected and already left, so there is
 // nothing left to change. open = the customer wrote something else that still needs an answer.
 async function changesFinished(ids: string[], all: Record<string, BotChatState>): Promise<{ id: string; open: boolean }[]> {
-  const { data: chats } = await (await db()).from('wa_conversations').select('id, order_id, last_message, last_message_at, last_inbound_at').in('id', ids);
+  const { data: chats } = await (await db()).from('wa_conversations').select('id, order_id, last_message, last_message_at, last_inbound_at').in('id', ids.slice(0, 200));
   const orderIds = Array.from(new Set((chats || []).map((c) => c.order_id).filter(Boolean)));
   if (!orderIds.length) return [];
   const { data: orders } = await (await db()).from('orders').select('id, status, data').in('id', orderIds);
@@ -138,39 +145,45 @@ async function changesFinished(ids: string[], all: Record<string, BotChatState>)
 
 // Chats still marked "needs help" that no longer do: a person already wrote in them after the handover (older data,
 // or a reply sent before personAnswered existed), or the change of data they waited for is done and the order left.
-// Saved, and returned with the fix.
-export async function getBotStatesSettled(): Promise<Record<string, BotChatState>> {
-  const all = await getBotStates();
-  const waiting = Object.keys(all).filter((id) => all[id].paused && (all[id].reason === 'handoff' || all[id].reason === 'limit') && all[id].pausedAt);
+// Saved; returns the chats that do wait for a person (every other chat: getBotStates with its id).
+export async function getChatsWaiting(): Promise<Record<string, BotChatState>> {
+  const all = await waitingStates();
+  const waiting = Object.keys(all).filter((id) => all[id].pausedAt);
   if (!waiting.length) return all;
   const changes = waiting.filter((id) => all[id].reason === 'handoff' && isChangeNote(all[id]));
-  const [{ data, error }, finished] = await Promise.all([
-    (await db())
-      .from('wa_messages')
-      .select('conversation_id, created_at')
-      .eq('direction', 'out')
-      .neq('status', 'failed')
-      .not('payload->by', 'is', null)
-      .in('conversation_id', waiting)
-      .order('created_at', { ascending: false })
-      .limit(1000),
+  const d = await db();
+  const parts = Array.from({ length: Math.ceil(waiting.length / 100) }, (_, i) => waiting.slice(i * 100, i * 100 + 100));
+  const [answers, finished] = await Promise.all([
+    Promise.all(
+      parts.map((ids) =>
+        d
+          .from('wa_messages')
+          .select('conversation_id, created_at')
+          .eq('direction', 'out')
+          .neq('status', 'failed')
+          .not('payload->by', 'is', null)
+          .in('conversation_id', ids)
+          .order('created_at', { ascending: false })
+          .limit(1000),
+      ),
+    ),
     changes.length ? changesFinished(changes, all).catch(() => []) : [],
   ]);
-  if (error) return all;
+  if (answers.some((a) => a.error)) return all;
   const lastByPerson: Record<string, string> = {};
-  for (const r of data || []) if (!lastByPerson[r.conversation_id]) lastByPerson[r.conversation_id] = r.created_at;
+  for (const r of answers.flatMap((a) => a.data || [])) if (!lastByPerson[r.conversation_id]) lastByPerson[r.conversation_id] = r.created_at;
   const settled: Record<string, Partial<BotChatState>> = {};
   for (const f of finished) settled[f.id] = f.open ? { reason: 'human', note: undefined } : { paused: false, pausedAt: undefined, reason: undefined, note: undefined };
   for (const id of waiting) if (lastByPerson[id] && Date.parse(lastByPerson[id]) > Date.parse(all[id].pausedAt!)) settled[id] = { reason: 'human', note: undefined, pausedAt: lastByPerson[id] };
-  if (!Object.keys(settled).length) return all;
-  // Re-read right before writing so a change made meanwhile isn't lost.
-  const fresh = await getBotStates();
-  for (const id of Object.keys(settled)) {
-    const s = fresh[id];
-    if (s?.paused && (s.reason === 'handoff' || s.reason === 'limit') && s.pausedAt === all[id].pausedAt) fresh[id] = { ...s, ...settled[id] };
-  }
-  await writeSetting('wa_bot_state', fresh);
-  return fresh;
+  await Promise.all(
+    Object.keys(settled).map(async (id) => {
+      // Only if it's still the same wait (the assistant may have handed the chat over again meanwhile).
+      const now = await setBotState(id, (s) => (waitsForPerson(s) && s.pausedAt === all[id].pausedAt ? settled[id] : undefined));
+      if (waitsForPerson(now)) all[id] = now;
+      else delete all[id];
+    }),
+  );
+  return all;
 }
 
 // ---------- what the assistant knows ----------
@@ -476,7 +489,7 @@ async function sendProductMedia(
     }
   }
   if (failed.length) out.fallo = failed;
-  if (!ctx.dryRun && (mark.photos !== sent.photos || mark.audio !== sent.audio || mark.images !== sent.images || mark.videos !== sent.videos)) await setBotState(ctx.phone, { mediaSent: { ...(state.mediaSent || {}), [product.id]: mark } });
+  if (!ctx.dryRun && (mark.photos !== sent.photos || mark.audio !== sent.audio || mark.images !== sent.images || mark.videos !== sent.videos)) await setBotState(ctx.phone, (cur) => ({ mediaSent: { ...(cur.mediaSent || {}), [product.id]: mark } }));
   return {
     ...out,
     nota: out.ya_enviado.length && !out.fotos_enviadas && !out.videos_enviados && !out.nota_de_voz_enviada
@@ -733,7 +746,7 @@ export async function runBot(opts: {
   const hasMedia = Object.values(knowledge.media || {}).some(hasAnyMedia);
   const run: BotRun = { reply: null, handoff: null, toolCalls: [], usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
   if (!messages.length) return run;
-  const [storeTags, chatTagIds] = await Promise.all([getTags().catch(() => [] as CrmTag[]), getConversationTags().then((all) => all[opts.phone] || []).catch(() => [] as string[])]);
+  const [storeTags, chatTagIds] = await Promise.all([getTags().catch(() => [] as CrmTag[]), tagsOfChat(opts.phone).catch(() => [] as string[])]);
   const TAG_TOOL = tagTool(storeTags);
   const chatTagNames = storeTags.filter((t) => chatTagIds.includes(t.id)).map((t) => t.name);
 

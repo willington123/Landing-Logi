@@ -1,6 +1,7 @@
 // "Seguimiento": one message to customers who stopped answering without ordering.
 // Sent inside WhatsApp's free 24 h window (no paid template), written by Claude from the chat.
-import { db, settingRow } from '@/lib/server/db';
+import { db } from '@/lib/server/db';
+import { changeChat, findChats, theseChats } from '@/lib/server/chat-rows';
 import { getAutoSettings, getConversationAds, addNote } from '@/lib/server/crm-store';
 import { botConfigured, chatAssistant, chatHistory, getBotSettings, getBotStates, writeFollowUp } from '@/lib/server/bot';
 import { sendText, whatsappEnabled } from '@/lib/server/whatsapp';
@@ -20,19 +21,11 @@ export interface FollowUpMark {
   error?: string;
 }
 
-async function readMarks(): Promise<Record<string, FollowUpMark>> {
-  return (await settingRow<Record<string, FollowUpMark>>('wa_followups').catch(() => null)) || {};
-}
-async function writeMarks(all: Record<string, FollowUpMark>) {
-  // Keep the newest 3.000.
-  const keys = Object.keys(all);
-  if (keys.length > 3000) keys.sort((a, b) => (all[a].at < all[b].at ? -1 : 1)).slice(0, keys.length - 3000).forEach((k) => delete all[k]);
-  await (await db()).from('settings').upsert({ id: 'wa_followups', data: all });
-}
+const setMark = (chat: string, mark: FollowUpMark) => changeChat<FollowUpMark>('followup', chat, () => mark);
 
-// Chats that really got the automatic follow-up (phone → when), for the panel's labels.
-export async function followUpsSent(): Promise<Record<string, string>> {
-  const marks = await readMarks().catch(() => ({}) as Record<string, FollowUpMark>);
+// Which of these chats really got the automatic follow-up (phone → when), for the panel's labels.
+export async function followUpsSent(chats: string[]): Promise<Record<string, string>> {
+  const marks = await theseChats<FollowUpMark>('followup', chats).catch(() => ({}) as Record<string, FollowUpMark>);
   return Object.fromEntries(Object.entries(marks).filter(([, m]) => m.sent).map(([id, m]) => [id, m.at]));
 }
 
@@ -64,7 +57,8 @@ export async function processFollowUps(now = new Date(), deadline = Date.now() +
   let candidates = (data || []).filter((c: any) => !c.order_id && c.last_message_at && c.last_inbound_at && c.last_message_at > c.last_inbound_at);
   if (!candidates.length) return out;
 
-  const [marks, states, ads] = await Promise.all([readMarks(), getBotStates(), getConversationAds().catch(() => ({}) as Record<string, AdRef>)]);
+  const ids = candidates.map((c: any) => c.id as string);
+  const [marks, states, ads] = await Promise.all([theseChats<FollowUpMark>('followup', ids), getBotStates(ids), getConversationAds(ids).catch(() => ({}) as Record<string, AdRef>)]);
   candidates = candidates.filter((c: any) => {
     const m = marks[c.id];
     if (m && now.getTime() - new Date(m.at).getTime() < AGAIN_AFTER_MS) return false;
@@ -81,18 +75,22 @@ export async function processFollowUps(now = new Date(), deadline = Date.now() +
   for (const c of candidates.slice(0, PER_RUN) as any[]) {
     if (Date.now() > deadline) break; // many stores: the next run (5 min) continues
     if ((await ordersOfPhone(c.id, { since: monthAgo, limit: 1 })).length) {
-      marks[c.id] = { at: now.toISOString(), sent: false, error: 'ya tiene pedido' };
+      await setMark(c.id, { at: now.toISOString(), sent: false, error: 'ya tiene pedido' });
       out.skipped++;
       continue;
     }
     if (appointmentsBiz && (await appointmentsForPhone(c.id).catch(() => [])).some((x) => x.status === 'pending' || x.status === 'confirmed')) {
-      marks[c.id] = { at: now.toISOString(), sent: false, error: 'ya tiene cita' };
+      await setMark(c.id, { at: now.toISOString(), sent: false, error: 'ya tiene cita' });
       out.skipped++;
       continue;
     }
     // Claim it first, so an overlapping run never writes twice.
-    marks[c.id] = { at: now.toISOString(), sent: false };
-    await writeMarks(marks);
+    let mine = false;
+    await changeChat<FollowUpMark>('followup', c.id, (cur) => {
+      mine = !cur || now.getTime() - new Date(cur.at).getTime() >= AGAIN_AFTER_MS;
+      return mine ? { at: now.toISOString(), sent: false } : undefined;
+    });
+    if (!mine) continue;
     try {
       const history = await chatHistory(c.id);
       // The product assistant that was answering this chat writes the follow-up (its products and information).
@@ -104,23 +102,22 @@ export async function processFollowUps(now = new Date(), deadline = Date.now() +
       }
       const result = await sendText(c.id, text);
       await recordOutbound({ phone: c.id, type: 'followup', body: text, result });
-      marks[c.id] = { at: now.toISOString(), sent: result.ok, ...(result.ok ? {} : { error: result.error || 'no se pudo enviar' }) };
+      await setMark(c.id, { at: now.toISOString(), sent: result.ok, ...(result.ok ? {} : { error: result.error || 'no se pudo enviar' }) });
       if (result.ok) {
         out.sent++;
         await addNote(c.id, `⏰ Seguimiento automático: el cliente no respondía hace ${f.afterHours} h.`).catch(() => {});
       }
     } catch (e: any) {
-      marks[c.id] = { at: now.toISOString(), sent: false, error: String(e?.message || e).slice(0, 200) };
+      await setMark(c.id, { at: now.toISOString(), sent: false, error: String(e?.message || e).slice(0, 200) }).catch(() => {});
     }
   }
-  await writeMarks(marks);
   return out;
 }
 
 // For the panel: follow-ups sent in the last 30 days and how many of those customers ordered afterwards.
 export async function followUpStats(now = new Date()): Promise<{ sent: number; recovered: number; revenue: number }> {
   const since = new Date(now.getTime() - 30 * 86400000).toISOString();
-  const sent = Object.entries(await readMarks()).filter(([, m]) => m.sent && m.at >= since);
+  const sent = Object.entries(await findChats<FollowUpMark>('followup', (q) => q.gte('data->v->>at', since).eq('data->v->>sent', 'true')));
   if (!sent.length) return { sent: 0, recovered: 0, revenue: 0 };
   const orders = await latestOrdersFor(sent.map(([phone]) => phone));
   let recovered = 0;

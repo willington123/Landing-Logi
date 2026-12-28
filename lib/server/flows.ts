@@ -1,7 +1,7 @@
 // Runs the store's custom flows: events from orders, chats and appointments, waits, and the actions.
 import { AsyncLocalStorage } from 'async_hooks';
 import { randomUUID } from 'crypto';
-import { db, settingRow as readSetting } from '@/lib/server/db';
+import { allRows, changeSetting, db, settingRow as readSetting } from '@/lib/server/db';
 import { requestOrgSync } from '@/lib/server/tenant';
 import { normalizePhone } from '@/lib/phone';
 import { formatMoney } from '@/lib/whatsapp-link';
@@ -12,11 +12,11 @@ import type { ShipStage } from '@/lib/shipping';
 import { orderOrigin } from '@/lib/order-filters';
 
 const FLOWS = 'flows';
-const JOBS = 'flow_jobs';
+const JOB = 'job:'; // each wait has its own row, like the marks below
+const OLD_JOBS = 'flow_jobs'; // the single list from before
 const DONE = 'flow_done';
 const STATS = 'flow_stats';
 const LOG = 'flow_log';
-const MAX_JOBS = 2000;
 const IDLE_WINDOW_MS = 6 * 3600000; // a chat counts as idle for 6 h after reaching the flow's hours
 const KEYWORD_AGAIN_MS = 24 * 3600000; // the same keyword flow runs at most once a day per chat
 
@@ -31,19 +31,25 @@ export async function getFlows(): Promise<Flow[]> {
 export async function saveFlows(flows: Flow[]) {
   await writeSetting(FLOWS, flows);
   // Jobs of deleted flows go away.
-  const ids = new Set(flows.map((f) => f.id));
-  const jobs = await readJobs();
-  if (jobs.some((j) => !ids.has(j.flowId))) await writeSetting(JOBS, jobs.filter((j) => ids.has(j.flowId)));
+  await moveOldJobs();
+  const d = await db();
+  const kept = new Set(flows.map((f) => f.id));
+  const gone = Object.keys(await pendingJobsCount()).filter((id) => !kept.has(id));
+  if (gone.length) await d.from('settings').delete().like('id', `${JOB}%`).in('data->>flowId', gone);
 }
 export async function getFlowStats(): Promise<Record<string, FlowStats>> {
-  return (await readSetting<Record<string, FlowStats>>(STATS)) || {};
+  const { rev: _rev, ...stats } = (await readSetting<Record<string, any>>(STATS)) || {};
+  return stats;
 }
 export async function getFlowLog(): Promise<FlowLogItem[]> {
   return ((await readSetting<{ items?: FlowLogItem[] }>(LOG))?.items || []).slice(0, 100);
 }
 export async function pendingJobsCount(): Promise<Record<string, number>> {
+  await moveOldJobs();
+  const d = await db();
+  const jobs = await allRows<{ flowId: string }>((a, b) => d.from('settings').select('flowId:data->>flowId').like('id', `${JOB}%`).order('id').range(a, b));
   const out: Record<string, number> = {};
-  for (const j of await readJobs()) out[j.flowId] = (out[j.flowId] || 0) + 1;
+  for (const j of jobs) out[j.flowId] = (out[j.flowId] || 0) + 1;
   return out;
 }
 
@@ -193,17 +199,31 @@ export async function emitFlowEvent(ev: FlowEvent): Promise<void> {
       if (f.waitMinutes > 0) later.push({ id: randomUUID().slice(0, 12), flowId: f.id, dueAt: new Date(Date.now() + f.waitMinutes * 60000).toISOString(), subject });
       else await runFlow(f, subject);
     }
-    if (later.length) {
-      const jobs = await readJobs();
-      await writeSetting(JOBS, [...jobs, ...later].slice(-MAX_JOBS));
-    }
+    await addJobs(later);
   } catch (e) {
     console.error('Flujos:', e);
   }
 }
 
-async function readJobs(): Promise<Job[]> {
-  return (await readSetting<Job[]>(JOBS)) || [];
+async function addJobs(jobs: Job[]) {
+  const d = await db();
+  for (let i = 0; i < jobs.length; i += 500) {
+    const { error } = await d.from('settings').upsert(jobs.slice(i, i + 500).map((j) => ({ id: JOB + j.id, data: j })), { onConflict: 'org_id,id', ignoreDuplicates: true });
+    if (error) throw new Error(error.message);
+  }
+}
+// Takes a wait off the list. False: another run took it first.
+async function takeJob(id: string): Promise<boolean> {
+  const { data, error } = await (await db()).from('settings').delete().eq('id', JOB + id).select('id');
+  if (error) throw new Error(error.message);
+  return Boolean(data?.length);
+}
+// The waits kept in the single list from before get their rows. Only the server that deletes the list adds them.
+async function moveOldJobs() {
+  if (!(await readSetting(OLD_JOBS))) return;
+  const { data } = await (await db()).from('settings').delete().eq('id', OLD_JOBS).select('data');
+  const list = data?.[0]?.data;
+  if (Array.isArray(list)) await addJobs(list as Job[]);
 }
 
 // ---------- context ----------
@@ -228,7 +248,7 @@ async function loadOrder(id: string) {
 
 async function buildCtx(s: FlowSubject): Promise<Ctx | null> {
   const { getConversation } = await import('@/lib/server/wa-store');
-  const { getConversationAds } = await import('@/lib/server/crm-store');
+  const { adOfChat } = await import('@/lib/server/crm-store');
   const ctx: Ctx = { fromAd: false, name: s.name };
   if (s.orderId) {
     const order = await loadOrder(s.orderId);
@@ -258,7 +278,7 @@ async function buildCtx(s: FlowSubject): Promise<Ctx | null> {
     if (conv?.name && !ctx.name) ctx.name = conv.name;
     // A chat linked to an order works with that order.
     if (!ctx.order && conv?.order_id) ctx.order = (await loadOrder(conv.order_id)) || undefined;
-    if (!ctx.fromAd) ctx.fromAd = Boolean((await getConversationAds().catch(() => ({}) as Record<string, unknown>))[ctx.phone]);
+    if (!ctx.fromAd) ctx.fromAd = Boolean(await adOfChat(ctx.phone).catch(() => null));
   }
   return ctx;
 }
@@ -403,10 +423,9 @@ async function doAction(a: FlowAction, ctx: Ctx, flow: Flow): Promise<{ ok: bool
     }
     case 'tag_chat': {
       if (!ctx.phone) return { ok: false, error: 'No hay chat.' };
-      const { getConversationTags, getTags, setConversationTags } = await import('@/lib/server/crm-store');
+      const { addConversationTags, getTags } = await import('@/lib/server/crm-store');
       if (!(await getTags()).some((t) => t.id === a.tagId)) return { ok: false, error: 'La etiqueta ya no existe.' };
-      const cur = (await getConversationTags())[ctx.phone] || [];
-      if (!cur.includes(a.tagId)) await setConversationTags(ctx.phone, [...cur, a.tagId]);
+      await addConversationTags({ [ctx.phone]: [a.tagId] });
       return { ok: true };
     }
     case 'assign_chat': {
@@ -506,19 +525,13 @@ async function runFlow(flow: Flow, subject: FlowSubject): Promise<void> {
 }
 
 async function record(flow: Flow, item: FlowLogItem) {
-  const [stats, log] = await Promise.all([getFlowStats(), getFlowLog()]);
-  if (!item.skipped) {
-    const s = stats[flow.id] || { runs: 0, failed: 0 };
-    s.runs++;
-    s.lastAt = item.at;
-    if (!item.ok) {
-      s.failed++;
-      s.lastError = item.steps.find((x) => !x.ok)?.error;
-    }
-    stats[flow.id] = s;
-    await writeSetting(STATS, stats);
-  }
-  await writeSetting(LOG, { items: [item, ...log].slice(0, 100) });
+  if (!item.skipped)
+    await changeSetting<Record<string, any>>(STATS, (cur) => {
+      const was: FlowStats = cur?.[flow.id] || { runs: 0, failed: 0 };
+      const bad = item.ok ? {} : { failed: was.failed + 1, lastError: item.steps.find((x) => !x.ok)?.error };
+      return { ...cur, [flow.id]: { ...was, runs: was.runs + 1, lastAt: item.at, ...bad } };
+    });
+  await changeSetting<{ items?: FlowLogItem[] }>(LOG, (cur) => ({ items: [item, ...(cur?.items || [])].slice(0, 100) }));
 }
 
 // ---------- scheduled (every 5 minutes) ----------
@@ -552,28 +565,24 @@ export async function processFlows(now = new Date(), deadline = Date.now() + 400
       else if (Date.now() < deadline) await runFlow(f, subject);
       else jobs.push({ id: randomUUID().slice(0, 12), flowId: f.id, dueAt: now.toISOString(), subject });
     }
-    if (jobs.length) await writeSetting(JOBS, [...(await readJobs()), ...jobs].slice(-MAX_JOBS));
+    await addJobs(jobs);
   }
 
-  // Waits that ended. Take them off the list first, so an overlapping run never repeats them.
-  const all = await readJobs();
-  const due = all.filter((j) => j.dueAt <= now.toISOString()).slice(0, 50);
-  if (!due.length) return out;
-  const dueIds = new Set(due.map((j) => j.id));
-  await writeSetting(JOBS, all.filter((j) => !dueIds.has(j.id)));
+  // Waits that ended, the oldest first. Each one is taken off the list before running, so an overlapping run never
+  // repeats it; the ones there was no time for stay for the next run.
+  await moveOldJobs();
+  const { data: due, error } = await (await db()).from('settings').select('data').like('id', `${JOB}%`).lte('data->>dueAt', now.toISOString()).order('data->>dueAt').limit(50);
+  if (error) throw new Error(error.message);
   const byId = new Map(flows.map((f) => [f.id, f]));
-  const left: Job[] = [];
-  for (const j of due) {
+  for (const { data } of due || []) {
+    if (Date.now() > deadline) break;
+    const j = data as Job;
+    if (!(await takeJob(j.id))) continue;
     const f = byId.get(j.flowId);
     if (!f) continue; // the flow was turned off or deleted
-    if (Date.now() > deadline) {
-      left.push(j);
-      continue;
-    }
     await runFlow(f, j.subject);
     out.ran++;
   }
-  if (left.length) await writeSetting(JOBS, [...(await readJobs()), ...left].slice(-MAX_JOBS));
   return out;
 }
 

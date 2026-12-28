@@ -62,26 +62,42 @@ export async function db(): Promise<ScopedDb> {
 
 // One row of "settings" of the current account (null if it isn't there). Rows asked for at the same moment travel in one
 // query: a screen such as Mensajes needs a dozen of them every few seconds. Nothing is kept: every call reads fresh data.
+const ROWS_AT_ONCE = 150; // ids per query (they travel in the address)
 type Waiting = { id: string; ok: (data: unknown) => void; no: (e: Error) => void };
 const waitingRows = new Map<string, Waiting[]>();
 export async function settingRow<T>(id: string): Promise<T | null> {
+  return (await settingRows<T>([id]))[0];
+}
+// Several rows, in the same order (null for the ones that aren't there).
+export async function settingRows<T>(ids: string[]): Promise<(T | null)[]> {
   if (!cloudEnabled()) rawDb(); // throws the "not configured" message
   const org = await currentOrgId();
-  return new Promise<T | null>((ok, no) => {
-    const list = waitingRows.get(org);
-    const item: Waiting = { id, ok: ok as (data: unknown) => void, no };
-    if (list) return void list.push(item);
-    waitingRows.set(org, [item]);
-    setImmediate(() => readTogether(org));
-  });
+  return Promise.all(
+    ids.map(
+      (id) =>
+        new Promise<T | null>((ok, no) => {
+          const list = waitingRows.get(org);
+          const item: Waiting = { id, ok: ok as (data: unknown) => void, no };
+          if (list) return void list.push(item);
+          waitingRows.set(org, [item]);
+          setImmediate(() => readTogether(org));
+        }),
+    ),
+  );
 }
 async function readTogether(org: string) {
   const list = waitingRows.get(org) || [];
   waitingRows.delete(org);
   try {
-    const { data, error } = await rawDb().from('settings').select('id, data').eq('org_id', org).in('id', Array.from(new Set(list.map((w) => w.id))));
-    if (error) throw new Error(error.message);
-    const found = new Map((data || []).map((r) => [r.id as string, r.data as unknown]));
+    const ids = Array.from(new Set(list.map((w) => w.id)));
+    const found = new Map<string, unknown>();
+    await Promise.all(
+      Array.from({ length: Math.ceil(ids.length / ROWS_AT_ONCE) }, async (_, i) => {
+        const { data, error } = await rawDb().from('settings').select('id, data').eq('org_id', org).in('id', ids.slice(i * ROWS_AT_ONCE, (i + 1) * ROWS_AT_ONCE));
+        if (error) throw new Error(error.message);
+        for (const r of data || []) found.set(r.id as string, r.data);
+      }),
+    );
     const given = new Set<string>();
     for (const w of list) {
       const v = found.get(w.id) ?? null;
@@ -92,6 +108,36 @@ async function readTogether(org: string) {
   } catch (e) {
     for (const w of list) w.no(e as Error);
   }
+}
+
+// Changes one row of "settings" without losing what someone else saves at the same moment: it is only saved if the row
+// is still the one that was read ("rev" goes up with every change); if not, fn runs again with the new one.
+// fn only calculates (it may run several times) and returns undefined to leave the row as it is.
+const CHANGE_TRIES = 40;
+export async function changeSetting<T extends object>(id: string, fn: (cur: T | null) => Omit<T, 'rev'> | undefined, orgId?: string): Promise<T | null> {
+  const org = orgId || (await currentOrgId());
+  const table = () => rawDb().from('settings');
+  for (let i = 0; i < CHANGE_TRIES; i++) {
+    if (i) await new Promise((r) => setTimeout(r, Math.random() * Math.min(400, 20 * i)));
+    const read = await table().select('data').eq('org_id', org).eq('id', id).maybeSingle();
+    if (read.error) throw new Error(read.error.message);
+    const cur = (read.data?.data as (T & { rev?: number }) | undefined) ?? null;
+    const rev = cur?.rev;
+    const next = fn(cur);
+    if (next === undefined) return cur;
+    const data = { ...next, rev: (Number(rev) || 0) + 1 };
+    if (!cur) {
+      const { data: made, error } = await table().upsert({ org_id: org, id, data }, { onConflict: 'org_id,id', ignoreDuplicates: true }).select('id');
+      if (error) throw new Error(error.message);
+      if (made?.length) return data as unknown as T;
+      continue;
+    }
+    const same = table().update({ data }).eq('org_id', org).eq('id', id);
+    const { data: done, error } = await (rev == null ? same.is('data->>rev', null) : same.eq('data->>rev', String(rev))).select('id');
+    if (error) throw new Error(error.message);
+    if (done?.length) return data as unknown as T;
+  }
+  throw new Error('No se pudo guardar: hay muchos cambios al mismo tiempo. Inténtalo de nuevo.');
 }
 
 // Supabase returns at most 1000 rows per request, whatever .limit() says: anything that adds up orders or messages
