@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { cloudEnabled } from '@/lib/server/db';
-import { listConversations, restoreMissingChats } from '@/lib/server/wa-store';
+import { listConversations, restoreMissingChats, settleOldUnread } from '@/lib/server/wa-store';
 import { whatsappStatus } from '@/lib/server/whatsapp';
 import { chatScope, getAgents, getAssignments, getConversationAds, getConversationTags, getDoneChats, getTags } from '@/lib/server/crm-store';
 import { currentOrgId, currentRole } from '@/lib/server/tenant';
@@ -18,6 +18,7 @@ export async function GET() {
   try {
     // Confirmations that went out but whose chat wasn't saved: create those chats first.
     await restoreMissingChats().catch((e) => console.error('Chats sin guardar', e));
+    await settleOldUnread().catch((e) => console.error('No leídos', e));
     // Asked for all at once, so the store's settings come in a single query.
     const settled = getBotStatesSettled();
     const [botStates, conversations, tagMap, tags, agents, assign, bot, ads, followUps, done, carts, scope, role, wa, configured] = await Promise.all([
