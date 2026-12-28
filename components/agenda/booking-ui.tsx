@@ -3,16 +3,37 @@
 // Small pieces the booking page and "Tu cita" share.
 import React from 'react';
 import { CalendarPlus, Download, Star } from 'lucide-react';
+import { contrast, lookOf, luminance, mix } from '@/lib/booking-looks';
+import { TITLE_FONTS } from '@/components/agenda/booking-fonts';
+import './booking-looks.css';
 
 export const money = (v: number) => (v > 0 ? `$${Math.round(v).toLocaleString('es-CO')}` : 'Precio a consultar');
 export const duration = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
 export const mapsLink = (address: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
 
-// The business color, readable text on top of it, and a soft tint.
-export function theme(color: string): React.CSSProperties {
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-  const light = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4;
-  return { ['--bk' as any]: color, ['--bk-ink' as any]: light ? '#0f172a' : '#ffffff', ['--bk-soft' as any]: `${color}1a` };
+// What the page's root needs: the business color (with readable text on top and a soft tint) and its design.
+export function theme(b: { color: string; look?: string }): React.HTMLAttributes<HTMLElement> {
+  const look = lookOf(b.look);
+  const { bg, card, line, dark, radius } = look.page;
+  // A dark color would disappear on a dark page: it gets lighter until its buttons stand out.
+  let color = b.color;
+  for (let i = 0; dark && contrast(color, card) < 2.2 && i < 12; i++) color = mix(color, '#ffffff', 0.12);
+  const vars: Record<string, string> = { '--bk': color, '--bk-ink': luminance(color) > 0.4 ? '#0f172a' : '#ffffff', '--bk-soft': `${color}${dark ? '33' : '1a'}` };
+  if (look.id === 'simple') return { style: vars };
+  const font = TITLE_FONTS[look.font];
+  Object.assign(vars, {
+    '--bk-bg': bg,
+    '--bk-card': card,
+    '--bk-line': line,
+    '--bk-r': `${radius}px`,
+    '--bk-t1': dark ? '#f4f4f2' : '#17212b',
+    '--bk-t2': dark ? '#b7bcc6' : '#4a5663',
+    '--bk-t3': dark ? '#626875' : '#a3acb7',
+    '--bk-font': font.family,
+    '--bk-style': font.italic ? 'italic' : 'normal',
+    '--bk-case': look.upper ? 'uppercase' : 'none',
+  });
+  return { style: vars, ...{ 'data-look': look.id, ...(dark ? { 'data-dark': '' } : {}) } };
 }
 
 export function Avatar({ name, photo, size = 'w-12 h-12 text-base' }: { name: string; photo?: string; size?: string }) {

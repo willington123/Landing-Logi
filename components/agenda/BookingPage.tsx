@@ -4,6 +4,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, CalendarCheck2, Check, ChevronRight, Clock, Gift, Instagram, Loader2, MapPin, MessageCircle, Star, Users, X } from 'lucide-react';
 import { addDays, DAY_NAMES, formatWhen, localParts, time12, type BookingInfo } from '@/lib/agenda';
+import { iconPaths, lookOf, patternUrl, type IconId } from '@/lib/booking-looks';
 import SlotChooser, { dayText, type Pick } from '@/components/agenda/SlotChooser';
 import { Avatar, CalendarButtons, Stars, duration, mapsLink, money, theme } from '@/components/agenda/booking-ui';
 
@@ -11,6 +12,14 @@ const field = 'w-full h-12 text-[16px] bg-white border border-slate-300 rounded-
 const box = 'rounded-2xl border border-slate-200 bg-white';
 const cta = 'h-12 w-full rounded-xl bg-[var(--bk)] text-[var(--bk-ink)] text-[15px] font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-40';
 const chip = 'h-10 px-3.5 rounded-full border border-slate-200 bg-white text-[13px] font-medium text-slate-800 inline-flex items-center gap-1.5 hover:bg-slate-50';
+
+const LookIcon = ({ id, className }: { id: IconId; className: string }) => (
+  <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {iconPaths(id).map((d) => (
+      <path key={d} d={d} />
+    ))}
+  </svg>
+);
 
 type Screen = 'home' | 'when' | 'data';
 interface Saved {
@@ -136,6 +145,7 @@ export default function BookingPage({ slug, info, preview = false, slotsUrl, nex
     return `${day}, ${time12(x.time).replace(' a. m.', '\u00a0am').replace(' p. m.', '\u00a0pm')}`; // short: it shares the row with the button
   };
 
+  const choose = (id: string) => (setServiceId(id), setPick(null), go('when'));
   const does = (p: BookingInfo['staff'][number], id: string) => !p.serviceIds.length || p.serviceIds.includes(id);
   const service = info.services.find((s) => s.id === serviceId);
   const person = info.staff.find((p) => p.id === staffId);
@@ -145,7 +155,8 @@ export default function BookingPage({ slug, info, preview = false, slotsUrl, nex
   const groups = categories.length && !category ? [...categories, ''].map((c) => ({ name: c || 'Otros', list: services.filter((s) => s.category === c) })).filter((g) => g.list.length) : [{ name: '', list: services }];
   const who = info.staff.find((p) => p.id === (pick?.staffId || staffId));
   const wide = !preview; // the preview is a phone: it ignores the size of the screen around it
-  const vars = theme(b.color);
+  const skin = theme(b);
+  const look = lookOf(b.look);
 
   const url = (date: string) =>
     slotsUrl ? slotsUrl(serviceId, date, staffId) : `/api/public/booking/${slug}/slots?serviceId=${encodeURIComponent(serviceId)}${date ? `&date=${date}` : ''}${staffId ? `&staffId=${encodeURIComponent(staffId)}` : ''}`;
@@ -185,7 +196,7 @@ export default function BookingPage({ slug, info, preview = false, slotsUrl, nex
     const manage = done.manage ? `${window.location.origin}/citas/${slug}/cita?c=${done.manage}` : '';
     const when = formatWhen(done.start, b.timezone);
     return (
-      <main ref={root} className="min-h-screen bg-slate-50 px-5 py-10" style={vars}>
+      <main ref={root} {...skin} className="bk min-h-screen bg-slate-50 px-5 py-10">
         <div className="max-w-md mx-auto space-y-4">
           <div className="text-center space-y-2">
             <div className="w-16 h-16 mx-auto rounded-full bg-emerald-600 text-white flex items-center justify-center">
@@ -245,7 +256,7 @@ export default function BookingPage({ slug, info, preview = false, slotsUrl, nex
   // ---------- steps 2 and 3 ----------
   if (screen !== 'home' && service) {
     return (
-      <main ref={root} className={`${preview ? 'min-h-full' : 'min-h-screen'} bg-slate-50 flex flex-col`} style={vars}>
+      <main ref={root} {...skin} className={`bk ${preview ? 'min-h-full' : 'min-h-screen'} bg-slate-50 flex flex-col`}>
         <header className="sticky top-0 z-20 bg-white border-b border-slate-200">
           <div className={`${wide ? 'lg:max-w-5xl' : ''} max-w-xl mx-auto px-3 h-14 flex items-center gap-2`}>
             <button type="button" onClick={back} className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-slate-100" aria-label="Volver">
@@ -352,38 +363,66 @@ export default function BookingPage({ slug, info, preview = false, slotsUrl, nex
   // ---------- home ----------
   const next = saved?.next && new Date(saved.next.start).getTime() > Date.now() ? saved.next : null;
   const today = state ? localParts(new Date(), b.timezone).weekday : -1;
-  return (
-    <main ref={root} className={`${preview ? 'min-h-full' : 'min-h-screen'} bg-slate-50`} style={vars}>
-      <div className={`h-32 bg-cover bg-center bg-[var(--bk)] ${wide ? 'sm:h-56 lg:h-72' : ''}`} style={b.cover ? { backgroundImage: `url("${b.cover}")` } : undefined} />
-      <div className={`max-w-xl mx-auto px-5 ${wide ? 'pb-28 lg:pb-10 lg:max-w-5xl' : 'pb-10'}`}>
-        <header className="-mt-12 space-y-3">
-          <span className="block w-24 h-24 rounded-3xl border-4 border-slate-50 bg-white overflow-hidden">
-            {b.logo ? <img src={b.logo} alt="" className="w-full h-full object-cover" /> : <span className="w-full h-full flex items-center justify-center text-3xl font-bold bg-[var(--bk)] text-[var(--bk-ink)]">{b.name.trim().charAt(0).toUpperCase()}</span>}
+  const center = b.header === 'center';
+  const hero = b.header === 'hero';
+  // Without a photo: the business's color with the drawings of its design.
+  const cover = b.cover ? `url("${b.cover}")` : look.id === 'simple' ? '' : patternUrl(look, (skin.style as Record<string, string>)['--bk-ink'], hero ? 0.3 : 0.45);
+  const logo = (size: string, border = '') => (
+    <span className={`block ${size} ${border} shrink-0 bg-white overflow-hidden`}>
+      {b.logo ? <img src={b.logo} alt="" className="w-full h-full object-cover" /> : <span className="w-full h-full flex items-center justify-center text-3xl font-bold bg-[var(--bk)] text-[var(--bk-ink)]">{look.id === 'simple' ? b.name.trim().charAt(0).toUpperCase() : <LookIcon id={look.icons[0]} className="w-1/2 h-1/2" />}</span>}
+    </span>
+  );
+  const facts = (
+    <>
+      {state && (
+        <p className={`text-[14px] text-slate-600 flex items-center gap-2 ${center ? 'justify-center' : ''}`}>
+          <span className={`w-2 h-2 rounded-full ${state.open ? 'bg-emerald-500' : 'bg-slate-400'}`} /> {state.text}
+        </p>
+      )}
+      {info.reviews && (
+        <a href="#opiniones" onClick={(e) => (e.preventDefault(), root.current?.querySelector('#opiniones')?.scrollIntoView({ block: 'start' }))} className="inline-flex items-center gap-1.5 text-[14px] text-slate-700">
+          <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
+          <span className="font-semibold text-slate-900">{info.reviews.average.toLocaleString('es-CO', { minimumFractionDigits: 1 })}</span>
+          <span className="underline underline-offset-2">
+            {info.reviews.count} {info.reviews.count === 1 ? 'opinión' : 'opiniones'}
           </span>
+        </a>
+      )}
+    </>
+  );
+  return (
+    <main ref={root} {...skin} className={`bk ${preview ? 'min-h-full' : 'min-h-screen'} bg-slate-50`}>
+      {hero ? (
+        <div className={`bk-hero relative bg-cover bg-center bg-[var(--bk)] ${wide ? 'sm:min-h-[380px]' : ''} min-h-[300px] flex items-end`} style={{ backgroundImage: `linear-gradient(to top, rgba(8,10,14,.88), rgba(8,10,14,.35) 60%, rgba(8,10,14,.15))${cover ? `, ${cover}` : ''}`, ...(b.cover ? {} : { backgroundSize: 'auto' }) }}>
+          <div className={`w-full max-w-xl mx-auto px-5 pb-6 pt-16 flex items-end gap-4 text-white ${wide ? 'lg:max-w-5xl' : ''}`}>
+            {(b.logo || look.id !== 'simple') && logo('w-16 h-16 rounded-2xl')}
+            <div className="min-w-0 space-y-1.5">
+              <h1 className={`bk-title text-[30px] leading-[1.08] font-bold break-words ${wide ? 'sm:text-[44px]' : ''}`}>{b.name}</h1>
+              {facts}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className={`h-32 bg-cover bg-center bg-[var(--bk)] ${wide ? 'sm:h-56 lg:h-72' : ''}`} style={cover ? { backgroundImage: cover, ...(b.cover ? {} : { backgroundSize: 'auto' }) } : undefined} />
+      )}
+      <div className={`max-w-xl mx-auto px-5 ${wide ? 'pb-28 lg:pb-10 lg:max-w-5xl' : 'pb-10'}`}>
+        <header className={`${hero ? 'pt-5' : '-mt-12'} space-y-3 ${center ? 'flex flex-col items-center text-center' : ''}`}>
+          {!hero && logo('w-24 h-24 rounded-3xl', 'border-4 border-slate-50')}
           <div className="space-y-1">
-            <h1 className="text-[26px] leading-tight font-bold text-slate-900">{b.name}</h1>
-            {state && (
-              <p className="text-[14px] text-slate-600 flex items-center gap-2">
-                <span className={`w-2 h-2 rounded-full ${state.open ? 'bg-emerald-500' : 'bg-slate-400'}`} /> {state.text}
-              </p>
-            )}
-            {info.reviews && (
-              <a href="#opiniones" onClick={(e) => (e.preventDefault(), root.current?.querySelector('#opiniones')?.scrollIntoView({ block: 'start' }))} className="inline-flex items-center gap-1.5 text-[14px] text-slate-700">
-                <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
-                <span className="font-semibold text-slate-900">{info.reviews.average.toLocaleString('es-CO', { minimumFractionDigits: 1 })}</span>
-                <span className="underline underline-offset-2">
-                  {info.reviews.count} {info.reviews.count === 1 ? 'opinión' : 'opiniones'}
-                </span>
-              </a>
+            {!hero && (
+              <>
+                <h1 className="bk-title text-[26px] leading-tight font-bold text-slate-900">{b.name}</h1>
+                {facts}
+              </>
             )}
             {b.intro && <p className="text-[15px] text-slate-700 max-w-prose">{b.intro}</p>}
             {b.loyalty && (
-              <p className="text-[14px] font-medium text-slate-800 flex items-start gap-2">
+              <p className={`text-[14px] font-medium text-slate-800 flex items-start gap-2 ${center ? 'justify-center' : ''}`}>
                 <Gift className="w-4 h-4 mt-0.5 shrink-0" /> {b.loyalty}
               </p>
             )}
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className={`flex flex-wrap gap-2 ${center ? 'justify-center' : ''}`}>
             {b.address && (
               <a className={chip} href={mapsLink(b.address)} target="_blank" rel="noreferrer">
                 <MapPin className="w-4 h-4" /> Mapa
@@ -436,9 +475,33 @@ export default function BookingPage({ slug, info, preview = false, slotsUrl, nex
               {groups.map((g) => (
                 <div key={g.name || 'all'} className="space-y-2">
                   {g.name && <h3 className="text-[14px] font-medium text-slate-600 pt-1">{g.name}</h3>}
+                  {b.list === 'cards' ? (
+                    <div className={`grid grid-cols-2 gap-3 ${wide ? 'sm:grid-cols-3' : ''}`}>
+                      {g.list.map((s, i) => (
+                        <button key={s.id} type="button" onClick={() => choose(s.id)} className={`${box} overflow-hidden text-left flex flex-col hover:border-[var(--bk)]`}>
+                          {s.photo ? (
+                            <img src={s.photo} alt="" loading="lazy" className="w-full aspect-[4/3] object-cover bg-slate-100" />
+                          ) : (
+                            <span className="w-full aspect-[4/3] bg-[var(--bk-soft)] text-slate-800 flex items-center justify-center">
+                              <LookIcon id={look.icons[i % look.icons.length]} className="w-12 h-12" />
+                            </span>
+                          )}
+                          <span className="flex-1 p-3 flex flex-col gap-1">
+                            <span className="text-[15px] leading-snug font-semibold text-slate-900 break-words">{s.name}</span>
+                            <span className="text-[13px] text-slate-600">{duration(s.durationMin)}</span>
+                            {b.showPrices && <span className="text-[14px] font-semibold text-slate-900">{money(s.price)}</span>}
+                            {soon && <span className="text-[13px] text-slate-600">{soon[s.id] ? <>Cupo <span className="font-medium text-emerald-700">{soonText(soon[s.id])}</span></> : 'Sin cupos por ahora'}</span>}
+                            <span className="mt-auto pt-2 block">
+                              <span className="h-9 rounded-full bg-[var(--bk)] text-[var(--bk-ink)] text-[13px] font-semibold flex items-center justify-center">Reservar</span>
+                            </span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
                   <div className={`${box} divide-y divide-slate-100 overflow-hidden`}>
                     {g.list.map((s) => (
-                      <button key={s.id} type="button" onClick={() => (setServiceId(s.id), setPick(null), go('when'))} className="w-full text-left p-4 flex items-center gap-3 hover:bg-slate-50">
+                      <button key={s.id} type="button" onClick={() => choose(s.id)} className="w-full text-left p-4 flex items-center gap-3 hover:bg-slate-50">
                         {s.photo && <img src={s.photo} alt="" loading="lazy" className="w-14 h-14 rounded-xl object-cover shrink-0 bg-slate-100" />}
                         <span className="min-w-0 flex-1">
                           <span className="block text-[15px] font-semibold text-slate-900">{s.name}</span>
@@ -455,6 +518,7 @@ export default function BookingPage({ slug, info, preview = false, slotsUrl, nex
                       </button>
                     ))}
                   </div>
+                  )}
                 </div>
               ))}
               {!services.length && <p className="text-sm text-slate-600">{person ? `${person.name} no tiene servicios en esta lista.` : 'Este negocio aún no tiene servicios para agendar.'}</p>}
