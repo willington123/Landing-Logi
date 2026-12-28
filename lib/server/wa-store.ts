@@ -1,7 +1,8 @@
 // Server-only storage for WhatsApp conversations and messages (Supabase).
 import { UNREADABLE_TEXT, UNREADABLE_TYPES, isUnreadable, readableBody } from '@/lib/wa-unreadable';
 import { randomUUID } from 'crypto';
-import { allRows, db, patchOrderData } from '@/lib/server/db';
+import { unreadSettled, type UnreadMsg } from '@/lib/unread';
+import { allRows, db, patchOrderData, settingRow } from '@/lib/server/db';
 import type { BotChatState } from '@/lib/bot';
 import { getConversationAds, isTiktokChat, markTiktokChat, mentionsTiktok, setConversationAd } from '@/lib/server/crm-store';
 import { normalizePhone } from '@/lib/server/meta-capi';
@@ -120,6 +121,7 @@ export async function recordOutbound(p: { phone: string; name?: string; orderId?
     created_at: now,
   });
   if (error) throw new Error(error.message);
+  if (p.result.ok && existing?.unread_count) await settleUnread([existing]).catch((e) => console.error('No leídos', e));
   // A person of the team wrote: the chat no longer "needs help" (also when the AI assistant is off).
   if (p.by && p.result.ok) await (await import('@/lib/server/bot')).personAnswered(p.phone).catch(() => {});
 }
@@ -473,6 +475,33 @@ export async function handoffSummary(only?: (id: string) => boolean, states?: Re
     count: waiting.length,
     latest: { id, name: (data as any)?.name || (/^\d/.test(id) ? `+${id}` : 'Cliente'), note: s.note || '', at: s.pausedAt || null, assignee: assignee ? { id: assignee.id, name: assignee.name, userId: assignee.userId || null } : null },
   };
+}
+
+// Takes the unread count off the chats that no longer need it (rules in lib/unread.ts).
+async function settleUnread(chats: Pick<WaConversation, 'id' | 'unread_count'>[]) {
+  const d = await db();
+  const { data, error } = await d
+    .from('wa_messages')
+    .select('conversation_id, direction, type, body, status, by:payload->by')
+    .in('conversation_id', chats.map((c) => c.id))
+    .order('created_at', { ascending: false })
+    .limit(chats.length > 1 ? 1000 : 60);
+  if (error) throw new Error(error.message);
+  const byChat = new Map<string, UnreadMsg[]>();
+  for (const m of (data || []) as unknown as (UnreadMsg & { conversation_id: string })[]) byChat.set(m.conversation_id, [...(byChat.get(m.conversation_id) || []), m]);
+  for (const c of chats)
+    if (unreadSettled(byChat.get(c.id) || [], c.unread_count)) await d.from('wa_conversations').update({ unread_count: 0 }).eq('id', c.id).eq('unread_count', c.unread_count); // not if they wrote meanwhile
+}
+
+// Once per store: chats that were left as unread before this rule existed.
+export async function settleOldUnread() {
+  if (await settingRow('unread_settled')) return;
+  const d = await db();
+  const { data, error } = await d.from('wa_conversations').select('id, unread_count').gt('unread_count', 0).order('last_message_at', { ascending: false }).limit(600);
+  if (error) throw new Error(error.message);
+  const chats = (data || []) as Pick<WaConversation, 'id' | 'unread_count'>[];
+  await Promise.all(Array.from({ length: Math.ceil(chats.length / 30) }, (_, i) => settleUnread(chats.slice(i * 30, i * 30 + 30))));
+  await d.from('settings').upsert({ id: 'unread_settled', data: { at: new Date().toISOString() } });
 }
 
 export async function markConversationRead(id: string) {
