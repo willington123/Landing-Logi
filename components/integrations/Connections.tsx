@@ -757,6 +757,7 @@ export function MetaAdsConnection({ info, onChanged }: { info: IntegrationsInfo;
   const [owner, setOwner] = useState(false); // platform owner: can create one store per account
   const [made, setMade] = useState<{ created: { name: string }[]; skipped: { accountId: string; reason: string }[] } | null>(null);
   const [picking, setPicking] = useState(false);
+  const [listFailed, setListFailed] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [q, setQ] = useState('');
   const [ids, setIds] = useState('');
@@ -776,9 +777,13 @@ export function MetaAdsConnection({ info, onChanged }: { info: IntegrationsInfo;
     setPicking(true);
     setSelected(st.accounts.map((a) => a.id));
     if (accounts) return;
+    setListFailed(false);
     call('/api/integrations/meta-ads/accounts', 'GET')
       .then((d) => setAccounts(d.accounts))
-      .catch((e) => setMsg({ ok: false, text: e.message }));
+      .catch((e) => {
+        setListFailed(true);
+        setMsg({ ok: false, text: e.message });
+      });
   };
   useEffect(() => {
     if (st.pending && info.canManage) openPicker();
@@ -804,10 +809,11 @@ export function MetaAdsConnection({ info, onChanged }: { info: IntegrationsInfo;
   const days = st.expiresAt ? Math.ceil((new Date(st.expiresAt).getTime() - Date.now()) / 86400000) : null;
   const term = q.trim().toLowerCase();
   const shown = (accounts || []).filter((a) => !term || a.name.toLowerCase().includes(term) || a.id.includes(term) || (a.business?.name || '').toLowerCase().includes(term));
+  const hasPortfolios = (accounts || []).some((a) => a.business);
   // Grouped by portfolio (Business Manager), portfolios in alphabetical order.
   const groups = Object.entries(
     shown.reduce<Record<string, typeof shown>>((g, a) => {
-      const k = a.business?.name || 'Sin portafolio';
+      const k = a.business?.name || (hasPortfolios ? 'Sin portafolio' : 'Cuentas publicitarias');
       (g[k] ||= []).push(a);
       return g;
     }, {}),
@@ -882,7 +888,18 @@ export function MetaAdsConnection({ info, onChanged }: { info: IntegrationsInfo;
       {info.canManage && picking && (
         <div className="space-y-2">
           <p className="text-xs text-slate-600">Marca las cuentas publicitarias de esta tienda (puedes elegir varias):</p>
-          {!accounts ? (
+          {!accounts && listFailed ? (
+            <button
+              type="button"
+              onClick={() => {
+                setMsg(null);
+                openPicker();
+              }}
+              className="text-xs font-semibold text-brand-navy hover:underline hit"
+            >
+              Intentar de nuevo
+            </button>
+          ) : !accounts ? (
             <Loader2 className="w-4 h-4 animate-spin text-slate-300" />
           ) : accounts.length ? (
             <>
@@ -948,6 +965,11 @@ export function MetaAdsConnection({ info, onChanged }: { info: IntegrationsInfo;
             </>
           ) : (
             <p className="text-xs text-red-600">Tu usuario de Facebook no tiene cuentas publicitarias. Pide acceso en el Business Manager y vuelve a conectar.</p>
+          )}
+          {!st.connected && st.oauthAvailable && (accounts || listFailed) && (
+            <a href="/api/integrations/meta-ads/oauth" className="inline-block text-xs font-semibold text-brand-navy hover:underline hit">
+              Volver a conectar con Facebook
+            </a>
           )}
         </div>
       )}
