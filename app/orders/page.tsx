@@ -312,11 +312,21 @@ export default function OrdersPage() {
     }
   };
 
-  const bounds = dateBounds(filters);
   // Orders that may come back, judged with the store's whole history.
   const risks = useMemo(() => orderRisks(orders), [orders]);
-  const baseOrders = orders.filter((o) => matchesBase(o, filters, searchQuery, bounds) && (!filters.risk || risks.has(riskKey(o))));
-  const filteredOrders = baseOrders.filter((o) => inTab(o, filters.status) && matchesShip(o, filters.ship));
+  const pick = (f: OrderFilters) => {
+    const bounds = dateBounds(f);
+    const base = orders.filter((o) => matchesBase(o, f, searchQuery, bounds) && (!f.risk || risks.has(riskKey(o))));
+    // The board has no status tab: its columns are the statuses.
+    return { base, list: base.filter((o) => (view === 'board' || inTab(o, f.status)) && matchesShip(o, f.ship)) };
+  };
+  const searching = Boolean(searchQuery.trim());
+  const picked = pick(filters);
+  // Someone looking for an order must find it: if the filters left on (they are remembered) hide every match, the search looks in all orders.
+  const everywhere = searching && !picked.list.length ? pick(EMPTY_FILTERS) : null;
+  const pastFilters = Boolean(everywhere?.list.length);
+  const { base: baseOrders, list: filteredOrders } = pastFilters ? everywhere! : picked;
+  const usedFilters = pastFilters ? EMPTY_FILTERS : filters;
   // The list shows them in parts (thousands of rows would freeze the page). "Select all" takes only the rows shown.
   const [shown, setShown] = useState(LIST_PAGE);
   useEffect(() => setShown(LIST_PAGE), [filters, searchQuery]);
@@ -541,9 +551,18 @@ export default function OrdersPage() {
             </p>
           )}
 
-          <OrderFilterBar all={orders} base={baseOrders} filters={filters} onChange={changeFilters} landingNames={landingNames} hideStatus={view === 'board'} phoneOpen={phoneFilters} riskCount={risks.size} />
+          <OrderFilterBar all={orders} base={baseOrders} filters={usedFilters} onChange={changeFilters} landingNames={landingNames} hideStatus={view === 'board'} phoneOpen={phoneFilters} riskCount={risks.size} />
 
-          {view === 'board' && <OrdersBoard orders={filters.ship ? baseOrders.filter((o) => matchesShip(o, filters.ship)) : baseOrders} risks={risks} landingNames={landingNames} onOpen={setSelectedOrder} hover={peekOn} onChanged={() => (refreshData(), loadExtra())} currentStoreId={currentStore?.id} />}
+          {pastFilters && (
+            <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-sky-50 border border-sky-100 px-4 py-2 text-[13px] text-sky-900">
+              <span>Los filtros que tenías puestos escondían lo que buscas, así que te mostramos los resultados de todos tus pedidos.</span>
+              <button type="button" onClick={() => changeFilters({ ...EMPTY_FILTERS })} className="font-semibold underline hit">
+                Quitar los filtros
+              </button>
+            </p>
+          )}
+
+          {view === 'board' && <OrdersBoard orders={filteredOrders} foundFirst={searching} risks={risks} landingNames={landingNames} onOpen={setSelectedOrder} hover={peekOn} onChanged={() => (refreshData(), loadExtra())} currentStoreId={currentStore?.id} />}
 
           {view === 'list' && bulkMsg && (
             <p className="flex items-center justify-between gap-3 rounded-xl bg-emerald-50 border border-emerald-100 px-4 py-2 text-[13px] text-emerald-800">
