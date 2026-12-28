@@ -1454,7 +1454,7 @@ export default function OmnichannelInbox() {
                   ['priority', 'Prioridad'],
                 ] as const
               ).map(([id, label]) => (
-                <button key={id} onClick={() => pickOrder(id)} aria-pressed={order === id} className={`h-8 px-3 rounded-md ${order === id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>
+                <button key={id} onClick={() => pickOrder(id)} aria-pressed={order === id} className={`h-8 px-2.5 md:px-3 rounded-md whitespace-nowrap ${order === id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>
                   {label}
                 </button>
               ))}
@@ -1465,7 +1465,7 @@ export default function OmnichannelInbox() {
                   <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#25D366] text-white text-[10px] font-bold inline-flex items-center justify-center">{unreadChats}</span>
                 </button>
               )}
-              <span className="md:hidden ml-auto text-[12px] text-slate-400 whitespace-nowrap">{filtered.length} chats</span>
+              {!(unreadChats > 0 || adv === 'unread') && <span className="md:hidden ml-auto text-[12px] text-slate-400 whitespace-nowrap">{filtered.length} chats</span>}
             </div>
             <p className={`mt-1.5 text-[12px] text-slate-500 ${focus === 'all' ? 'hidden md:block' : ''}`}>
               {focus === 'all' ? (order === 'recent' ? 'Arriba quien escribió más reciente.' : 'Primero lo que necesita a una persona.') : cards.find((k) => k.id === focus)?.label}
