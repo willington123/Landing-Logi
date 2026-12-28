@@ -4,7 +4,8 @@ import { appointmentButton } from '@/lib/server/agenda-reminders';
 import { db, patchOrderData, updateOrderStatus } from '@/lib/server/db';
 import { normalizePhone } from '@/lib/server/meta-capi';
 import { asksConfirmation, confirmTemplateEnabled, formatMoney, isPlainYes, sendConfirmTemplate, sendMedia, sendText, type InboundMessage } from '@/lib/server/whatsapp';
-import { dueWaFallbackOrders, findOrderByNumber, findPendingOrder, linkConversationOrder, listMessages, recordInbound, recordOutbound } from '@/lib/server/wa-store';
+import { dueWaFallbackOrders, findOrderByNumber, findPendingOrder, linkConversationOrder, listMessages, recordInbound, recordOutbound, takeWaFallback } from '@/lib/server/wa-store';
+import { eachUntil } from '@/lib/server/parallel';
 import { ordersOfPhone } from '@/lib/server/orders-by-phone';
 import { getLandingInfo } from '@/lib/server/voice-store';
 import { autoSentRecently, getAutoSettings, noteAutoSent } from '@/lib/server/crm-store';
@@ -51,13 +52,15 @@ export async function sendConfirmationForOrder(order: OrderItem) {
 }
 
 // Cron: customers who didn't write after the landing's redirect get the template.
-export async function processWaFallback() {
+const FALLBACK_BATCH = 100;
+const FALLBACK_AT_ONCE = 8;
+export async function processWaFallback(deadline = Date.now() + 40_000) {
   const out: { sent: number; failed: number; error?: string } = { sent: 0, failed: 0 };
   if (!(await confirmTemplateEnabled())) return { ...out, error: 'La plantilla de confirmación no está configurada.' };
-  for (const order of await dueWaFallbackOrders()) {
-    // Clear first so an overlapping run can't send it twice.
-    await patchOrderData(order.id, { waFallbackAt: null });
-    if (order.whatsapp) continue; // a template already went out (e.g. sent by hand)
+  const one = async (due: OrderItem) => {
+    // Taken first, so an overlapping run can't send it twice.
+    const order = await takeWaFallback(due);
+    if (!order || order.whatsapp) return; // a template already went out (e.g. sent by hand)
     const r = await sendConfirmationForOrder(order).catch(async (e: any) => {
       // Keep the reason on the order so the panel shows why it wasn't sent.
       const whatsapp = { ok: false, error: e?.message || String(e), at: new Date().toISOString() };
@@ -69,6 +72,11 @@ export async function processWaFallback() {
       out.failed++;
       out.error = r?.error;
     }
+  };
+  while (Date.now() < deadline) {
+    const due = await dueWaFallbackOrders(FALLBACK_BATCH);
+    await eachUntil(due, FALLBACK_AT_ONCE, deadline, one);
+    if (due.length < FALLBACK_BATCH) break;
   }
   return out;
 }

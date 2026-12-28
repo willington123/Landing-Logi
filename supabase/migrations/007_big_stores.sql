@@ -14,6 +14,7 @@ alter table public.orders add column if not exists phone_tails text[] generated 
 create index if not exists orders_phone_tails_idx on public.orders using gin (phone_tails);
 create index if not exists orders_tracking_idx on public.orders (org_id, (data->>'trackingNumber'));
 create index if not exists orders_shopify_idx on public.orders (org_id, (data->>'shopifyId'));
+create index if not exists orders_number_idx on public.orders (org_id, order_number);
 
 -- The API learns about the new column.
 notify pgrst, 'reload schema';

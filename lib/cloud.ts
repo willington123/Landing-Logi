@@ -3,8 +3,8 @@
 // Keeps the panel's local cache (localStorage) in sync with Supabase when it is configured.
 // Pages keep reading logiStore synchronously; this module pulls fresh data from the
 // server and pushes changes back.
-import { useEffect, useSyncExternalStore } from 'react';
-import { fetchOrdersPage, fetchRest, mergeFirstPage } from './orders-sync';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { BASE_WANT, fetchFacts, fetchOrdersPage, fetchRest, hasEnough, mergeFirstPage, type FactsKind, type OrdersPage, type OrdersWant } from './orders-sync';
 import { logiStore, setOrdersCache, StoreSettings } from './store';
 import type { LandingPageConfig, OrderItem } from './types';
 
@@ -32,30 +32,33 @@ async function getJSON(url: string) {
   return data;
 }
 
-// ---------- every order of the store ----------
+// ---------- the older orders ----------
 
-// Most pages only need the newest orders. Pedidos and Analíticas add up all of them: while one of those is open,
-// every sync also brings the older ones.
+// Most pages only need the newest page. While Pedidos is open, every sync also brings older ones, as far back as it asks
+// (lib/orders-sync.ts). Analíticas and Entregas read only their figures (useOrderFacts).
 export interface OrdersLoad {
   loading: boolean; // the older orders are still coming: totals aren't final
   error: boolean; // some orders couldn't be read
+  total: number; // how many the store has
 }
 let allWanted = 0;
-let ordersLoad: OrdersLoad = { loading: true, error: false };
+let want: OrdersWant = BASE_WANT;
+let ordersLoad: OrdersLoad = { loading: true, error: false, total: 0 };
 const loadListeners = new Set<() => void>();
-const setOrdersLoad = (next: OrdersLoad) => {
-  if (next.loading === ordersLoad.loading && next.error === ordersLoad.error) return;
+const setOrdersLoad = (patch: Partial<OrdersLoad>) => {
+  const next = { ...ordersLoad, ...patch };
+  if (next.loading === ordersLoad.loading && next.error === ordersLoad.error && next.total === ordersLoad.total) return;
   ordersLoad = next;
   loadListeners.forEach((f) => f());
 };
-const SERVER_LOAD: OrdersLoad = { loading: true, error: false };
+const SERVER_LOAD: OrdersLoad = { loading: true, error: false, total: 0 };
 
-export function useAllOrders(): OrdersLoad {
+export function useOlderOrders(): OrdersLoad {
   useEffect(() => {
     allWanted++;
     setOrdersLoad({ loading: true, error: false }); // the page's own sync (Sidebar) brings them
     return () => {
-      allWanted--;
+      if (!--allWanted) want = BASE_WANT;
     };
   }, []);
   return useSyncExternalStore(
@@ -89,11 +92,12 @@ export async function pullFromCloud(opts: { newestOnly?: boolean } = {}): Promis
       appliedSeq = seq;
       localStorage.setItem('logipages_landings', JSON.stringify(l.landings as LandingPageConfig[]));
       setOrdersCache(mergeFirstPage(logiStore.getOrders(), o));
+      setOrdersLoad({ total: o.total });
       if (st.settings) logiStore.saveStoreSettings({ ...logiStore.getStoreSettings(), ...(st.settings as StoreSettings) });
       window.dispatchEvent(new Event(CLOUD_SYNC_EVENT));
     }
     if (all && full === fullSeq) {
-      const every = await fetchRest(o);
+      const every = await readBack(o, () => full === fullSeq);
       if (full !== fullSeq) return true; // another full sync started: that one finishes the job
       // The newest page may have been refreshed while the older ones came.
       setOrdersCache(appliedSeq === seq ? every : mergeFirstPage(every, { orders: logiStore.getOrders().slice(0, o.orders.length), total: o.total }));
@@ -107,6 +111,74 @@ export async function pullFromCloud(opts: { newestOnly?: boolean } = {}): Promis
     return false;
   }
 }
+
+// As far back as Pedidos wants, also when it asks for more meanwhile.
+async function readBack(held: OrdersPage, current: () => boolean): Promise<OrderItem[]> {
+  let asked: OrdersWant;
+  let orders = held.orders;
+  do {
+    asked = want;
+    orders = await fetchRest({ orders, total: held.total }, asked);
+  } while (asked !== want && current());
+  return orders;
+}
+
+// Pedidos needs orders from further back: brings only the ones missing.
+export async function loadOlderOrders(next: OrdersWant) {
+  want = next;
+  if (!allWanted || !(await isCloud())) return;
+  if (ordersLoad.loading) return; // the one on its way goes on until here
+  if (ordersLoad.error) return void pullFromCloud();
+  const held = { orders: logiStore.getOrders(), total: ordersLoad.total };
+  if (hasEnough(held.orders, held.total, next)) return;
+  const seq = ++fullSeq;
+  setOrdersLoad({ loading: true });
+  try {
+    const every = await readBack(held, () => seq === fullSeq);
+    if (seq !== fullSeq) return;
+    // The newest page may have been refreshed, or an order changed here, while the older ones came.
+    const now = logiStore.getOrders();
+    const here = new Set(now.map((o) => o.id));
+    const was = new Set(held.orders.map((o) => o.id));
+    setOrdersCache([...now, ...every.filter((o) => !here.has(o.id) && !was.has(o.id))]);
+    setOrdersLoad({ loading: false, error: false });
+    window.dispatchEvent(new Event(CLOUD_SYNC_EVENT));
+  } catch (e) {
+    if (seq === fullSeq) setOrdersLoad({ loading: false, error: true });
+    console.error('No se cargaron los pedidos anteriores:', e);
+  }
+}
+
+// The orders since a date, for adding up. A shorter period uses what is already here.
+export function useOrderFacts(kind: FactsKind, since: number | null) {
+  const [got, setGot] = useState<{ since: number | null; orders: OrderItem[] } | null>(null);
+  const [error, setError] = useState(false);
+  const [again, setAgain] = useState(0);
+  const seq = useRef(0);
+  const enough = Boolean(got && (got.since === null || (since !== null && got.since <= since)));
+  useEffect(() => {
+    if (enough) return;
+    const mine = ++seq.current;
+    setError(false);
+    isCloud()
+      .then((cloud) => (cloud ? fetchFacts(kind, since, () => mine !== seq.current) : logiStore.getOrders()))
+      .then((orders) => mine === seq.current && setGot({ since, orders }))
+      .catch((e) => {
+        console.error('No se cargaron las cifras de los pedidos:', e);
+        if (mine === seq.current) setError(true);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, since, enough, again]);
+  useEffect(
+    () => () => {
+      seq.current++;
+    },
+    [],
+  );
+  const retry = useCallback(() => setAgain((n) => n + 1), []);
+  return { orders: enough ? got!.orders : NONE, loading: !enough && !error, error: !enough && error, retry };
+}
+const NONE: OrderItem[] = [];
 
 // The browser keeps a copy of the current store's data. With several stores (accounts),
 // it is cleared on sign-in, sign-out and store switch so nobody sees another store's data.

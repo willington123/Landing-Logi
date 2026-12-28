@@ -20,17 +20,17 @@ const HIGH_POINTS = 4;
 const CITY_MIN = 10; // finished orders before a city's rate means something
 const CITY_RATE = 0.3;
 const CITY_TIMES = 1.5; // and clearly worse than the store's own rate
-const BEFORE_LEAVING: OrderStatus[] = ['pending_call', 'retry_scheduled', 'calling', 'needs_review', 'unanswered', 'confirmed_by_voice'];
+export const BEFORE_LEAVING: OrderStatus[] = ['pending_call', 'retry_scheduled', 'calling', 'needs_review', 'unanswered', 'confirmed_by_voice'];
 
 export const riskKey = (o: Pick<OrderItem, 'id' | '_org'>) => `${o._org || ''}|${o.id}`;
-export const beforeLeaving = (o: OrderItem) => BEFORE_LEAVING.includes(o.status) && !o.trackingNumber;
+export const beforeLeaving = (o: Pick<OrderItem, 'status' | 'trackingNumber'>) => BEFORE_LEAVING.includes(o.status) && !o.trackingNumber;
 
-const phoneKey = (phone?: string) => {
+export const phoneKey = (phone?: string) => {
   const d = (phone || '').replace(/\D/g, '').slice(-10);
   return d.length >= 7 && !/^(\d)\1+$/.test(d) ? d : '';
 };
 const words = (t?: string) => plainText(t || '').replace(/[^a-z0-9]+/g, ' ').trim();
-const cityKey = (o: OrderItem) => words(o.city).replace(/ d ?c$/, '');
+export const cityKey = (o: Pick<OrderItem, 'city'>) => words(o.city).replace(/ d ?c$/, '');
 const DEPARTMENTS = new Set([...CO_DEPARTMENTS.map(words), 'bogota', 'valle', 'guajira']);
 
 // What the address clearly lacks (null = nothing evident). Picking it up at the carrier's office needs no number.
@@ -45,12 +45,18 @@ export function addressGap(o: Pick<OrderItem, 'address' | 'department'>): string
   return null;
 }
 
-interface Past {
+export interface Past {
   returned: number;
   delivered: number;
   cancelled: number;
 }
-const add = (m: Map<string, Past>, key: string, s: OrderStatus) => {
+// How a big store's finished orders ended, added up by the server: its panel doesn't hold them all.
+export interface RiskHistory {
+  customers: Record<string, Past>; // by phoneKey
+  cities: Record<string, Past>; // by cityKey
+  store: Past;
+}
+export const addPast = (m: Map<string, Past>, key: string, s: OrderStatus) => {
   if (!key) return;
   const p = m.get(key) || { returned: 0, delivered: 0, cancelled: 0 };
   if (s === 'returned' || s === 'delivered' || s === 'cancelled') p[s]++;
@@ -59,18 +65,25 @@ const add = (m: Map<string, Past>, key: string, s: OrderStatus) => {
 const finished = (p: Past) => p.returned + p.delivered;
 const times = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
 
-// The orders at risk, by riskKey. Each store is judged with its own history.
-export function orderRisks(orders: OrderItem[]): Map<string, Risk> {
+// The orders at risk, by riskKey. Each store is judged with its own history: the one given for it (by _org, '' = this
+// one), or else the orders themselves.
+export function orderRisks(orders: OrderItem[], history: Record<string, RiskHistory> = {}): Map<string, Risk> {
   const customers = new Map<string, Past>();
   const cities = new Map<string, Past>();
   const stores = new Map<string, Past>();
+  for (const [org, h] of Object.entries(history)) {
+    for (const [k, p] of Object.entries(h.customers)) customers.set(`${org}|${k}`, p);
+    for (const [k, p] of Object.entries(h.cities)) cities.set(`${org}|${k}`, p);
+    stores.set(`${org}|`, h.store);
+  }
   for (const o of orders) {
     const org = o._org || '';
+    if (history[org]) continue;
     const phone = phoneKey(o.phone);
     const city = cityKey(o);
-    add(customers, phone && `${org}|${phone}`, o.status);
-    add(cities, city && `${org}|${city}`, o.status);
-    add(stores, `${org}|`, o.status);
+    addPast(customers, phone && `${org}|${phone}`, o.status);
+    addPast(cities, city && `${org}|${city}`, o.status);
+    addPast(stores, `${org}|`, o.status);
   }
   const out = new Map<string, Risk>();
   for (const o of orders) {

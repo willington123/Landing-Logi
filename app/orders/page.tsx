@@ -15,15 +15,16 @@ import ShippingBox, { ShipBadges } from '@/components/orders/ShippingBox';
 import ChatPeek, { type ChatPeekHandle } from '@/components/orders/ChatPeek';
 import OrderDate from '@/components/orders/OrderDate';
 import RiskBox, { RiskBadge } from '@/components/orders/RiskBox';
-import { orderRisks, riskKey } from '@/lib/risk';
+import { orderRisks, riskKey, type RiskHistory } from '@/lib/risk';
 import NoveltyBox from '@/components/orders/NoveltyBox';
 import CopyForDropi from '@/components/orders/CopyForDropi';
 import DropiBulkModal from '@/components/orders/DropiBulkModal';
 import NewOrderModal from '@/components/orders/NewOrderModal';
 import { WaFallbackBadge, WhatsAppOrderStatus, useNow, waFallbackPending } from '@/components/orders/WhatsAppOrderStatus';
 import { logiStore } from '@/lib/store';
-import { CLOUD_SYNC_EVENT, deleteOrders, pullFromCloud, useAllOrders } from '@/lib/cloud';
-import { fetchOrdersPage, fetchRest, mergeFirstPage } from '@/lib/orders-sync';
+import { CLOUD_SYNC_EVENT, deleteOrders, loadOlderOrders, pullFromCloud, useOlderOrders } from '@/lib/cloud';
+import { BASE_WANT, fetchOrdersPage, fetchRest, hasEnough, mergeFirstPage, ORDERS_HELD, type OrdersWant } from '@/lib/orders-sync';
+import { parseSearch } from '@/lib/global-search';
 import { OrderItem, OrderStatus } from '@/lib/types';
 import {
   ShoppingBag,
@@ -84,7 +85,12 @@ export default function OrdersPage() {
   const othersRef = useRef(others);
   othersRef.current = others;
   const showCurrent = !stores || !stores.length || Boolean(chosen?.some((s) => s.current));
-  const mainLoad = useAllOrders();
+  const mainLoad = useOlderOrders();
+  // A big store's panel holds its newest orders; further back when a date or "Cargar más" asks.
+  const [want, setWant] = useState<OrdersWant>(BASE_WANT);
+  const wantRef = useRef(want);
+  wantRef.current = want;
+  const extraTotals = useRef<Record<string, number>>({});
   const [extraLoading, setExtraLoading] = useState(false);
   const extraRef = useRef(extra);
   extraRef.current = extra;
@@ -102,7 +108,10 @@ export default function OrdersPage() {
     const results = await Promise.allSettled(
       list.map((s) =>
         fetchOrdersPage(0, s.id)
-          .then((first) => (newestOnly ? mergeFirstPage(extraRef.current[s.id] || [], first) : fetchRest(first, s.id)))
+          .then((first) => {
+            extraTotals.current[s.id] = first.total;
+            return newestOnly ? mergeFirstPage(extraRef.current[s.id] || [], first) : fetchRest(first, wantRef.current, s.id);
+          })
           .then((all) => all.map((o) => ({ ...o, _org: s.id, _store: s.name }))),
       ),
     );
@@ -117,13 +126,29 @@ export default function OrdersPage() {
   useEffect(() => {
     loadExtra();
   }, [others, loadExtra]);
-  const orders = useMemo(
-    () => [...(showCurrent ? localOrders.map((o) => (multi && currentStore ? { ...o, _store: currentStore.name } : o)) : []), ...Object.values(extra).flat()],
-    [localOrders, extra, showCurrent, multi, currentStore],
-  );
+  useEffect(() => {
+    if (want === BASE_WANT) return;
+    loadOlderOrders(want);
+    if (Object.entries(extraRef.current).some(([id, list]) => !hasEnough(list, extraTotals.current[id] || 0, want))) loadExtra();
+  }, [want, loadExtra]);
+  // Older orders found in the database by the search ('' = this store).
+  const [found, setFound] = useState<Record<string, OrderItem[]>>({});
+  const orders = useMemo(() => {
+    const mine = (list: OrderItem[]) => list.map((o) => (multi && currentStore ? { ...o, _store: currentStore.name } : o));
+    const withFound = (list: OrderItem[], org: string) => {
+      if (!found[org]?.length) return list;
+      const have = new Set(list.map((o) => o.id));
+      return [...list, ...found[org].filter((o) => !have.has(o.id))];
+    };
+    return [
+      ...(showCurrent ? mine(withFound(localOrders, '')) : []),
+      ...others.flatMap((s) => (extra[s.id] ? withFound(extra[s.id], s.id).map((o) => (o._org ? o : { ...o, _org: s.id, _store: s.name })) : [])),
+    ];
+  }, [localOrders, extra, found, others, showCurrent, multi, currentStore]);
   const reloadAll = () => {
     pullFromCloud();
     loadExtra();
+    setSearchAgain((n) => n + 1);
     if (linked.current) openLinked();
   };
   const refreshNewest = () => {
@@ -132,7 +157,25 @@ export default function OrdersPage() {
   };
   // Older orders still on their way: totals and the Excel wait for them.
   const loadingOlder = (showCurrent && mainLoad.loading) || extraLoading;
+  // Stores with older orders that aren't here, and since when they are.
+  const partial = useMemo(() => {
+    const out: { org: string; total: number; held: number; oldest: number }[] = [];
+    const look = (org: string, list: OrderItem[], total: number) => {
+      if (list.length >= want.max && total > list.length) out.push({ org, total, held: list.length, oldest: Date.parse(list[list.length - 1].createdAt) });
+    };
+    if (showCurrent && !mainLoad.loading) look('', localOrders, mainLoad.total);
+    if (!extraLoading) for (const s of others) if (extra[s.id]) look(s.id, extra[s.id], extraTotals.current[s.id] || 0);
+    return out;
+  }, [localOrders, extra, others, showCurrent, mainLoad.loading, mainLoad.total, extraLoading, want.max]);
+  const partialKey = partial.map((p) => p.org || 'esta').join(',');
   const [filters, setFilters] = useState<OrderFilters>(EMPTY_FILTERS);
+  // A date further back than what is here brings its orders.
+  const bounds = dateBounds(filters);
+  const dateFrom = (bounds[0] || bounds[1])?.getTime() ?? null;
+  useEffect(() => {
+    setWant((w) => (dateFrom === w.since || (dateFrom === null && w === BASE_WANT) ? w : { ...w, since: dateFrom }));
+  }, [dateFrom]);
+  const missing = partial.filter((p) => bounds[0] === null || p.oldest >= bounds[0].getTime());
   const [landingNames, setLandingNames] = useState<Record<string, string>>({});
   const [searchQuery, setSearchQuery] = useState('');
   // /orders?q=<número> (from the "Nuevo pedido" notice) opens with that order searched.
@@ -140,6 +183,34 @@ export default function OrdersPage() {
     const q = new URLSearchParams(window.location.search).get('q');
     if (q) setSearchQuery(q.slice(0, 60));
   }, []);
+  const [searchingOlder, setSearchingOlder] = useState(false);
+  const [searchAgain, setSearchAgain] = useState(0);
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!partial.length || !parseSearch(q).valid) {
+      setFound({});
+      return setSearchingOlder(false);
+    }
+    setSearchingOlder(true);
+    let off = false;
+    const t = setTimeout(async () => {
+      const got = await Promise.all(
+        partial.map(async ({ org }) => {
+          const res = await fetch(`/api/orders?q=${encodeURIComponent(q)}`, { cache: 'no-store', headers: org ? { 'x-kx-org': org } : {} });
+          const d = await res.json().catch(() => ({}));
+          return [org, res.ok && d.success ? (d.orders as OrderItem[]) : []] as const;
+        }),
+      ).catch(() => []);
+      if (off) return;
+      setFound(Object.fromEntries(got));
+      setSearchingOlder(false);
+    }, 400);
+    return () => {
+      off = true;
+      clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchQuery, partialKey, searchAgain]);
   const [selectedOrder, setSelectedOrder] = useState<OrderItem | null>(null);
   // /orders?pedido=<id>&org=<store> (the search in the header) opens that order, even if the list hasn't loaded it.
   const [linkError, setLinkError] = useState<string | null>(null);
@@ -313,10 +384,23 @@ export default function OrdersPage() {
   };
 
   // Orders that may come back, judged with the store's whole history.
-  const risks = useMemo(() => orderRisks(orders), [orders]);
+  const [history, setHistory] = useState<Record<string, RiskHistory>>({});
+  useEffect(() => {
+    let off = false;
+    partial.forEach(async ({ org }) => {
+      const res = await fetch('/api/orders/facts?kind=risk', { cache: 'no-store', headers: org ? { 'x-kx-org': org } : {} }).catch(() => null);
+      const d = res?.ok ? await res.json().catch(() => null) : null;
+      if (!off && d?.success) setHistory((h) => ({ ...h, [org]: d.history }));
+    });
+    return () => {
+      off = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [partialKey]);
+  const risks = useMemo(() => orderRisks(orders, history), [orders, history]);
   const pick = (f: OrderFilters) => {
-    const bounds = dateBounds(f);
-    const base = orders.filter((o) => matchesBase(o, f, searchQuery, bounds) && (!f.risk || risks.has(riskKey(o))));
+    const range = dateBounds(f);
+    const base = orders.filter((o) => matchesBase(o, f, searchQuery, range) && (!f.risk || risks.has(riskKey(o))));
     // The board has no status tab: its columns are the statuses.
     return { base, list: base.filter((o) => (view === 'board' || inTab(o, f.status)) && matchesShip(o, f.ship)) };
   };
@@ -539,7 +623,23 @@ export default function OrdersPage() {
 
           {loadingOlder && (
             <p role="status" className="flex items-center gap-2 text-[13px] text-slate-500">
-              <Loader2 className="w-4 h-4 animate-spin" /> Cargando los pedidos anteriores. Los totales se completan en unos segundos.
+              <Loader2 className="w-4 h-4 animate-spin" /> Cargando más pedidos. Los totales se completan en unos segundos.
+            </p>
+          )}
+          {!loadingOlder && missing.length > 0 && !searchQuery.trim() && (
+            <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-slate-600">
+              <span>
+                Ves los {missing.reduce((n, p) => n + p.held, 0).toLocaleString('es-CO')} pedidos más recientes, desde el{' '}
+                {new Date(Math.max(...missing.map((p) => p.oldest))).toLocaleDateString('es-CO', { day: 'numeric', month: 'long' })}. Los totales y el Excel cuentan solo estos: elige una fecha para ver un periodo completo.
+              </span>
+              <button type="button" onClick={() => setWant((w) => ({ ...w, max: Math.max(w.max, ...missing.map((p) => p.held)) + ORDERS_HELD }))} className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-slate-700 font-medium hover:bg-slate-50">
+                Cargar más
+              </button>
+            </div>
+          )}
+          {searchingOlder && (
+            <p role="status" className="flex items-center gap-2 text-[13px] text-slate-500">
+              <Loader2 className="w-4 h-4 animate-spin" /> Buscando también en los pedidos anteriores…
             </p>
           )}
           {!loadingOlder && showCurrent && mainLoad.error && (

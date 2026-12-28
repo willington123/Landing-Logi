@@ -566,11 +566,14 @@ export async function saveWaSettings(input: Partial<WaSettings>) {
   return next;
 }
 
-// Orders whose fallback template time has come (set in order data as waFallbackAt).
-export async function dueWaFallbackOrders(limit = 20): Promise<OrderItem[]> {
+// Orders whose fallback template time has come (set in order data as waFallbackAt). Only the last days: a store with
+// tens of thousands of orders isn't read whole every 5 minutes, and a confirmation later than that makes no sense.
+const FALLBACK_DAYS = 7;
+export async function dueWaFallbackOrders(limit = 100): Promise<OrderItem[]> {
   const { data, error } = await (await db())
     .from('orders')
     .select('data, status')
+    .gte('created_at', new Date(Date.now() - FALLBACK_DAYS * 86400_000).toISOString())
     .lte('data->>waFallbackAt', new Date().toISOString())
     .in('status', PENDING_STATUSES)
     .order('created_at', { ascending: true })
@@ -579,6 +582,23 @@ export async function dueWaFallbackOrders(limit = 20): Promise<OrderItem[]> {
   return (data || []).map((r) => ({ ...(r.data as OrderItem), status: r.status as OrderStatus }));
 }
 
+// Takes an order off the ones waiting for the fallback template. Null: another run took it, or it's no longer pending.
+export async function takeWaFallback(order: OrderItem): Promise<OrderItem | null> {
+  const d = await db();
+  const { data: row, error } = await d.from('orders').select('data').eq('id', order.id).maybeSingle();
+  if (error) throw new Error(error.message);
+  const now = row?.data as OrderItem | undefined;
+  if (!now?.waFallbackAt) return null;
+  const { data, error: e } = await d
+    .from('orders')
+    .update({ data: { ...now, waFallbackAt: null } })
+    .eq('id', order.id)
+    .eq('data->>waFallbackAt', now.waFallbackAt)
+    .in('status', PENDING_STATUSES)
+    .select('data, status');
+  if (e) throw new Error(e.message);
+  return data?.length ? { ...(data[0].data as OrderItem), status: data[0].status as OrderStatus } : null;
+}
 
 // Different customers this store wrote to first with a template in the last 24 h (what Meta's daily limit counts).
 export async function templateRecipients24h(): Promise<number> {

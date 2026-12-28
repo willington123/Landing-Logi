@@ -8,7 +8,7 @@ import { storedIntegrations } from '@/lib/server/integrations';
 import { botConfigured, getBotSettings, getBotStates, getChatsWaiting } from '@/lib/server/bot';
 import { followUpsSent } from '@/lib/server/followup';
 import { adNames } from '@/lib/server/ad-names';
-import { getCarts } from '@/lib/server/shopify-carts';
+import { cartsOfPhones } from '@/lib/server/shopify-carts';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,7 +21,7 @@ export async function GET() {
     await settleOldUnread().catch((e) => console.error('No leídos', e));
     // Asked for all at once, so the store's settings come in a single query.
     const scoped = chatScope();
-    const [conversations, tags, agents, bot, carts, scope, role, wa, configured] = await Promise.all([
+    const [conversations, tags, agents, bot, scope, role, wa, configured] = await Promise.all([
       Promise.all([getChatsWaiting(), scoped]).then(async ([waiting, s]) =>
         // Members who only see their chats: also the latest ones given to them, not just those among the store's newest.
         listConversations(200, [...Object.keys(waiting), ...(s.restricted && s.agentId ? await latestChatsOf(s.agentId) : [])]),
@@ -29,31 +29,31 @@ export async function GET() {
       getTags(),
       getAgents(),
       getBotSettings(),
-      getCarts().catch(() => ({}) as Awaited<ReturnType<typeof getCarts>>),
       scoped,
       currentRole(),
       whatsappStatus(),
       botConfigured().catch(() => false),
     ]);
-    // Shopify abandoned cart of each chat (the newest we wrote about), so the chat is marked from the first message.
-    const cartOf: Record<string, { status: string; product: string; total: number; at: string }> = {};
-    for (const c of Object.values(carts)) {
-      if (!['sent', 'recovered', 'declined'].includes(c.status)) continue;
-      const at = c.sentAt || c.updatedAt;
-      if (cartOf[c.phone] && cartOf[c.phone].at >= at) continue;
-      const product = c.items.map((i) => (i.qty > 1 ? `${i.qty} x ${i.title}` : i.title)).join(', ').slice(0, 120);
-      cartOf[c.phone] = { status: c.status, product, total: c.total, at };
-    }
     // What Konnexa knows of each chat in the list.
     const ids = conversations.map((c) => c.id);
-    const [botStates, tagMap, assign, ads, followUps, done] = await Promise.all([
+    const [botStates, tagMap, assign, ads, followUps, done, carts] = await Promise.all([
       getBotStates(ids),
       getConversationTags(ids),
       getAssignments(ids),
       getConversationAds(ids),
       followUpsSent(ids),
       getDoneChats(ids).catch(() => ({}) as Record<string, string>),
+      cartsOfPhones(ids).catch(() => []),
     ]);
+    // Shopify abandoned cart of each chat (the newest we wrote about), so the chat is marked from the first message.
+    const cartOf: Record<string, { status: string; product: string; total: number; at: string }> = {};
+    for (const c of carts) {
+      if (!['sent', 'recovered', 'declined'].includes(c.status)) continue;
+      const at = c.sentAt || c.updatedAt;
+      if (cartOf[c.phone] && cartOf[c.phone].at >= at) continue;
+      const product = c.items.map((i) => (i.qty > 1 ? `${i.qty} x ${i.title}` : i.title)).join(', ').slice(0, 120);
+      cartOf[c.phone] = { status: c.status, product, total: c.total, at };
+    }
     // Members who only see their chats get just those.
     const visible = scope.restricted ? conversations.filter((c) => assign[c.id] === scope.agentId) : conversations;
     // Which ad brought each customer: the click-to-WhatsApp ad, or else the ad of the landing order linked to the chat.

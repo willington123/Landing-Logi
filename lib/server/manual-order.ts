@@ -1,5 +1,5 @@
 // "Nuevo pedido": an order typed by the team (sold in a WhatsApp chat). It is created already confirmed.
-import { createOrder } from '@/lib/server/db';
+import { createOrder, newOrderNumber } from '@/lib/server/db';
 import { sellables } from '@/lib/server/products';
 import { reportSale } from '@/lib/server/conversions';
 import { linkConversationOrder } from '@/lib/server/wa-store';
@@ -49,7 +49,7 @@ export async function createManualOrder(input: ManualOrderInput, by: string | nu
   const now = new Date().toISOString();
   const order: OrderItem = {
     id: `ord-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
-    orderNumber: `LP-${Math.floor(10000 + Math.random() * 90000)}`,
+    orderNumber: await newOrderNumber('LP'),
     landingPageId: product.id,
     productName: product.productName,
     comboName: offer.name,

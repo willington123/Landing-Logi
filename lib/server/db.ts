@@ -328,6 +328,17 @@ export async function deleteLanding(id: string) {
 
 // ---------- orders ----------
 
+// A number the store hasn't used: five digits, or more once those run out (a store with 1.000 orders a day repeated them,
+// and a customer's "confirmo mi pedido LP-12345" could reach somebody else's order).
+export async function newOrderNumber(prefix: 'LP' | 'CA'): Promise<string> {
+  const pick = (digits: number) => `${prefix}-${Math.floor((1 + Math.random() * 9) * 10 ** (digits - 1))}`;
+  const options = [5, 5, 5, 6, 6, 7, 7, 8].map(pick);
+  const { data, error } = await (await db()).from('orders').select('order_number').in('order_number', options);
+  if (error) throw new Error(error.message);
+  const used = new Set((data || []).map((r) => r.order_number as string));
+  return options.find((n) => !used.has(n)) || options[options.length - 1];
+}
+
 export async function createOrder(order: OrderItem) {
   const { error } = await (await db()).from('orders').insert({
     id: order.id,

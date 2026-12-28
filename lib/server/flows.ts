@@ -2,6 +2,7 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import { randomUUID } from 'crypto';
 import { allRows, changeSetting, db, settingRow as readSetting } from '@/lib/server/db';
+import { eachUntil } from '@/lib/server/parallel';
 import { requestOrgSync } from '@/lib/server/tenant';
 import { normalizePhone } from '@/lib/phone';
 import { formatMoney } from '@/lib/whatsapp-link';
@@ -17,6 +18,8 @@ const OLD_JOBS = 'flow_jobs'; // the single list from before
 const DONE = 'flow_done';
 const STATS = 'flow_stats';
 const LOG = 'flow_log';
+const JOBS_BATCH = 200;
+const JOBS_AT_ONCE = 6; // customers a store's flows look after at the same time
 const IDLE_WINDOW_MS = 6 * 3600000; // a chat counts as idle for 6 h after reaching the flow's hours
 const KEYWORD_AGAIN_MS = 24 * 3600000; // the same keyword flow runs at most once a day per chat
 
@@ -547,41 +550,56 @@ export async function processFlows(now = new Date(), deadline = Date.now() + 400
     if (f.trigger.type !== 'chat_idle') continue;
     const to = new Date(now.getTime() - f.trigger.hours * 3600000).toISOString();
     const from = new Date(now.getTime() - f.trigger.hours * 3600000 - IDLE_WINDOW_MS).toISOString();
-    const { data } = await (await db())
-      .from('wa_conversations')
-      .select('id, name, last_message_at, last_inbound_at')
-      .gte('last_inbound_at', from)
-      .lte('last_inbound_at', to)
-      .limit(200);
-    const quiet = (data || []).filter((c: any) => c.last_message_at && c.last_inbound_at && c.last_message_at > c.last_inbound_at);
+    const d = await db();
+    const chats = await allRows<any>((a, b) =>
+      d.from('wa_conversations').select('id, name, last_message_at, last_inbound_at').gte('last_inbound_at', from).lte('last_inbound_at', to).order('last_inbound_at').order('id').range(a, b),
+    );
+    const quiet = chats.filter((c: any) => c.last_message_at && c.last_inbound_at && c.last_message_at > c.last_inbound_at);
     if (!quiet.length) continue;
-    const claimed = await claim(quiet.map((c: any) => ({ key: `${f.id}:i:${c.id}:${c.last_inbound_at}` })));
-    const jobs: Job[] = [];
-    for (const c of quiet as any[]) {
-      if (!claimed.has(`${f.id}:i:${c.id}:${c.last_inbound_at}`)) continue;
-      out.idle++;
-      const subject = { phone: c.id, name: c.name || undefined };
-      if (f.waitMinutes > 0) jobs.push({ id: randomUUID().slice(0, 12), flowId: f.id, dueAt: new Date(now.getTime() + f.waitMinutes * 60000).toISOString(), subject });
-      else if (Date.now() < deadline) await runFlow(f, subject);
-      else jobs.push({ id: randomUUID().slice(0, 12), flowId: f.id, dueAt: now.toISOString(), subject });
+    // Each one becomes a wait (already over when the flow has none) in the same step it's taken: if this server stops,
+    // the next run still finds it. The part below runs them.
+    for (let i = 0; i < quiet.length; i += 200) {
+      const part = quiet.slice(i, i + 200);
+      const key = (c: any) => `${f.id}:i:${c.id}:${c.last_inbound_at}`;
+      const claimed = await claim(part.map((c: any) => ({ key: key(c) })));
+      const mine = part.filter((c: any) => claimed.has(key(c)));
+      out.idle += mine.length;
+      await addJobs(
+        mine.map((c: any) => ({
+          id: randomUUID().slice(0, 12),
+          flowId: f.id,
+          dueAt: new Date(now.getTime() + Math.max(0, f.waitMinutes) * 60000).toISOString(),
+          subject: { phone: c.id, name: c.name || undefined },
+        })),
+      );
     }
-    await addJobs(jobs);
   }
 
   // Waits that ended, the oldest first. Each one is taken off the list before running, so an overlapping run never
   // repeats it; the ones there was no time for stay for the next run.
   await moveOldJobs();
-  const { data: due, error } = await (await db()).from('settings').select('data').like('id', `${JOB}%`).lte('data->>dueAt', now.toISOString()).order('data->>dueAt').limit(50);
-  if (error) throw new Error(error.message);
   const byId = new Map(flows.map((f) => [f.id, f]));
-  for (const { data } of due || []) {
-    if (Date.now() > deadline) break;
-    const j = data as Job;
-    if (!(await takeJob(j.id))) continue;
+  const one = async (j: Job) => {
+    if (!(await takeJob(j.id))) return;
     const f = byId.get(j.flowId);
-    if (!f) continue; // the flow was turned off or deleted
+    if (!f) return; // the flow was turned off or deleted
     await runFlow(f, j.subject);
     out.ran++;
+  };
+  while (Date.now() < deadline) {
+    const { data: due, error } = await (await db()).from('settings').select('data').like('id', `${JOB}%`).lte('data->>dueAt', now.toISOString()).order('data->>dueAt').order('id').limit(JOBS_BATCH);
+    if (error) throw new Error(error.message);
+    // Several customers at the same time, but what belongs to the same one goes in order.
+    const bySubject = new Map<string, Job[]>();
+    for (const { data } of due || []) {
+      const j = data as Job;
+      const who = JSON.stringify([j.subject.orderId, j.subject.apptId, j.subject.phone]);
+      bySubject.set(who, [...(bySubject.get(who) || []), j]);
+    }
+    await eachUntil(Array.from(bySubject.values()), JOBS_AT_ONCE, deadline, async (list) => {
+      for (const j of list) await one(j);
+    });
+    if ((due || []).length < JOBS_BATCH) break;
   }
   return out;
 }
