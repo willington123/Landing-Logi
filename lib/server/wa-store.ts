@@ -297,10 +297,12 @@ const SUMMARY_FIELDS = ['orderNumber', 'productName', 'comboName', 'totalAmount'
 const SUMMARY_COLUMNS = ['id', 'status', ...SUMMARY_FIELDS.map((f) => `${f}:data->${f}`)].join(', ');
 async function orderSummaries(ids: string[]): Promise<Record<string, OrderSummary>> {
   if (!ids.length) return {};
-  const { data, error } = await (await db()).from('orders').select(SUMMARY_COLUMNS).in('id', ids);
-  if (error) throw new Error(error.message);
+  const d = await db();
+  const parts = await Promise.all(Array.from({ length: Math.ceil(ids.length / 200) }, (_, i) => d.from('orders').select(SUMMARY_COLUMNS).in('id', ids.slice(i * 200, i * 200 + 200))));
+  const failed = parts.find((p) => p.error);
+  if (failed?.error) throw new Error(failed.error.message);
   const out: Record<string, OrderSummary> = {};
-  for (const r of (data || []) as any[]) {
+  for (const r of parts.flatMap((p) => (p.data || []) as any[])) {
     const o = r as OrderItem;
     out[r.id] = {
       id: r.id,
@@ -328,10 +330,16 @@ async function orderSummaries(ids: string[]): Promise<Record<string, OrderSummar
 
 // The newest chats, plus the ones in "include" even if older (chats waiting for a person must never be left out).
 export async function listConversations(limit = 200, include: string[] = []) {
-  const { data, error } = await (await db()).from('wa_conversations').select('*').order('last_message_at', { ascending: false, nullsFirst: false }).limit(limit);
-  if (error) throw new Error(error.message);
+  const d = await db();
+  const [{ data, error }, unread] = await Promise.all([
+    d.from('wa_conversations').select('*').order('last_message_at', { ascending: false, nullsFirst: false }).limit(limit),
+    // The menu counts every unread chat: the older ones must be in the list too, or nobody can find them.
+    d.from('wa_conversations').select('*').gt('unread_count', 0).order('last_message_at', { ascending: false, nullsFirst: false }).limit(500),
+  ]);
+  if (error || unread.error) throw new Error((error || unread.error)!.message);
   const rows = (data || []) as WaConversation[];
   const have = new Set(rows.map((r) => r.id));
+  for (const r of (unread.data || []) as WaConversation[]) if (!have.has(r.id)) rows.push(r), have.add(r.id);
   const missing = include.filter((id) => !have.has(id)).slice(0, 500);
   for (let i = 0; i < missing.length; i += 200) {
     const { data: more, error: moreErr } = await (await db()).from('wa_conversations').select('*').in('id', missing.slice(i, i + 200));
