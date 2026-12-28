@@ -2,6 +2,7 @@
 // with a WhatsApp link, and optionally Claude answering questions or hiding spam.
 import { rawDb } from '@/lib/server/supabase';
 import { db } from '@/lib/server/db';
+import { changeChat, oneChat } from '@/lib/server/chat-rows';
 import { decrypt } from '@/lib/server/secrets';
 import { seal, storedIntegrations, updateIntegrations } from '@/lib/server/integrations';
 import { requestOrgSync } from '@/lib/server/tenant';
@@ -614,16 +615,9 @@ interface ChatMeta {
   product?: string | null; // the post / ad they commented on: what the chat is about
   post?: string;
 }
-async function chatMetas(): Promise<Record<string, ChatMeta>> {
-  return (await readSetting<Record<string, ChatMeta>>('social_chats')) || {};
-}
-async function saveChatMeta(id: string, meta: ChatMeta) {
-  const all = await chatMetas();
-  all[id] = { ...all[id], ...meta };
-  await writeSetting('social_chats', all);
-}
+const saveChatMeta = (id: string, meta: ChatMeta) => changeChat<ChatMeta>('social', id, (cur) => ({ ...cur, ...meta }));
 export async function chatMeta(id: string): Promise<ChatMeta | null> {
-  return (await chatMetas())[id] || null;
+  return oneChat<ChatMeta>('social', id);
 }
 
 async function pageFor(pageId: string) {

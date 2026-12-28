@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
     let rows = (data || []).filter((m: any) => m.body && plain(String(m.body)).includes(needle));
     const scope = await chatScope();
     if (scope.restricted) {
-      const assign = await getAssignments();
+      const assign = await getAssignments(rows.map((m: any) => m.conversation_id));
       rows = rows.filter((m: any) => assign[m.conversation_id] === scope.agentId);
     }
     rows = rows.slice(0, MAX);

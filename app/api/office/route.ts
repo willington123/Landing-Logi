@@ -1,7 +1,7 @@
-import { db } from '@/lib/server/db';
+import { allRows, db } from '@/lib/server/db';
 import { rawDb } from '@/lib/server/supabase';
 import { getAgents, getAssignments, getPresence, getSeen } from '@/lib/server/crm-store';
-import { botConfigured, getBotSettings, getBotStatesSettled } from '@/lib/server/bot';
+import { botConfigured, getBotSettings, getBotStates, getChatsWaiting } from '@/lib/server/bot';
 import { currentOrgId } from '@/lib/server/tenant';
 import { AI_ACTIVE_MS, ONLINE_MS, todayStartIso, type OfficeData, type OfficePerson } from '@/lib/office';
 import { failFrom, ok } from '@/lib/server/http';
@@ -18,12 +18,11 @@ export async function GET() {
     const orgId = await currentOrgId();
     const now = Date.now();
     const d = await db();
-    const [agents, assign, presence, seen, states, bot, configured, org] = await Promise.all([
+    const [agents, presence, seen, states, bot, configured, org] = await Promise.all([
       getAgents(),
-      getAssignments(),
       getPresence(),
       getSeen(),
-      getBotStatesSettled(),
+      getChatsWaiting(),
       getBotSettings(),
       botConfigured(),
       rawDb().from('organizations').select('name').eq('id', orgId).maybeSingle(),
@@ -45,25 +44,25 @@ export async function GET() {
       .order('last_inbound_at', { ascending: false })
       .limit(500);
     const aiOn = bot.enabled && configured;
-    const aiChats = aiOn ? (recent || []).filter((c: any) => !states[c.id]?.paused) : [];
+    const paused = aiOn ? await getBotStates((recent || []).map((c: any) => c.id)) : {};
+    const aiChats = aiOn ? (recent || []).filter((c: any) => !paused[c.id]?.paused) : [];
     const waitingIds = Object.keys(states)
-      .filter((id) => states[id].paused && (states[id].reason === 'handoff' || states[id].reason === 'limit'))
       .sort((a, b) => String(states[a].pausedAt || '').localeCompare(String(states[b].pausedAt || '')))
       .slice(0, 60);
 
     // Names of the chats we show, and which assigned chats had activity today.
-    const assignedIds = Object.keys(assign);
     const names: Record<string, { id: string; name: string | null }> = {};
-    const activeAssigned = new Set<string>();
     const presenceIds = Object.keys(presence);
     for (const ids of chunks(Array.from(new Set([...waitingIds, ...presenceIds])))) {
       const { data } = await d.from('wa_conversations').select('id, name').in('id', ids);
       for (const c of data || []) names[c.id] = c as any;
     }
-    for (const ids of chunks(assignedIds.slice(0, 2000))) {
-      const { data } = await d.from('wa_conversations').select('id').in('id', ids).gte('last_message_at', new Date(now - 86400_000).toISOString());
-      for (const c of data || []) activeAssigned.add(c.id as string);
-    }
+    const active = agents.length
+      ? await allRows<{ id: string }>((a, b) => d.from('wa_conversations').select('id').gte('last_message_at', new Date(now - 86400_000).toISOString()).order('id').range(a, b), 5000)
+      : [];
+    const assign = await getAssignments(active.map((c) => c.id));
+    const chatsPerAgent: Record<string, number> = {};
+    for (const agentId of Object.values(assign)) chatsPerAgent[agentId] = (chatsPerAgent[agentId] || 0) + 1;
 
     // Who has which chat open (presence is refreshed every 10 s by the open chat).
     const onChat: Record<string, { chat: string; typing: boolean }> = {};
@@ -81,7 +80,7 @@ export async function GET() {
       available: a.available !== false,
       typing: Boolean(a.userId && onChat[a.userId]?.typing),
       onChat: (a.userId && onChat[a.userId]?.chat) || null,
-      assigned: assignedIds.filter((id) => assign[id] === a.id && activeAssigned.has(id)).length,
+      assigned: chatsPerAgent[a.id] || 0,
     }));
     // Someone signed in who isn't on the team list (often the owner) also gets a desk while connected.
     const linked = new Set(agents.map((a) => a.userId).filter(Boolean));

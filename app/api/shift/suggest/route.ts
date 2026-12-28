@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { cloudEnabled, db, settingRow } from '@/lib/server/db';
 import { fail, failFrom, ok } from '@/lib/server/http';
 import { botConfigured, chatAssistant, chatHistory, getBotSettings, getBotState, writeSuggestion } from '@/lib/server/bot';
-import { assertCanSeeChat, getConversationAds } from '@/lib/server/crm-store';
+import { adOfChat, assertCanSeeChat } from '@/lib/server/crm-store';
 import { getConversation } from '@/lib/server/wa-store';
 import { insideServiceWindow } from '@/lib/server/whatsapp';
 import { CHAT_ID_RE } from '@/lib/social';
@@ -32,8 +32,7 @@ export async function POST(req: NextRequest) {
     if (kept?.at === at) return ok({ text: kept.text });
     if (!(await botConfigured())) return ok({ text: '', off: true });
 
-    const [settings, state, ads, history] = await Promise.all([getBotSettings(), getBotState(id), getConversationAds().catch(() => ({}) as Awaited<ReturnType<typeof getConversationAds>>), chatHistory(id)]);
-    const ad = ads[id] || null;
+    const [settings, state, ad, history] = await Promise.all([getBotSettings(), getBotState(id), adOfChat(id).catch(() => null), chatHistory(id)]);
     const pick = await chatAssistant(settings, { phone: id, ad, history, dryRun: true });
     const text = (await writeSuggestion({ settings: pick.settings, phone: id, customerName: chat.name, ad, history, note: state.reason === 'handoff' ? state.note : '' })) || '';
 

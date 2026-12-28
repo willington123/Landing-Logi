@@ -28,10 +28,8 @@ export async function GET(req: NextRequest) {
     const from = since - 3 * DAY;
     const pieces: number[] = [];
     for (let t = from; t < now; t += 4 * DAY) pieces.push(t);
-    const [agents, assign, done, parts, orders, chats] = await Promise.all([
+    const [agents, parts, orders, chats] = await Promise.all([
       getAgents(),
-      getAssignments(),
-      getDoneChats(),
       Promise.all(
         pieces.map((t) =>
           allRows<ReportMessage>((a, b) =>
@@ -53,8 +51,11 @@ export async function GET(req: NextRequest) {
         d.from('wa_conversations').select('id, last_inbound_at, last_message_at, last_message').gte('last_inbound_at', iso(now - 30 * DAY)).order('id').range(a, b),
       ),
     ]);
+    const open = chats.filter((c) => waitsForReply(c)); // before asking who has each one: most are answered
+    const ids = open.map((c) => c.id);
+    const [assign, done] = await Promise.all([getAssignments(ids), getDoneChats(ids)]);
     const waitingByAgent: Record<string, number> = {};
-    for (const c of chats) if (assign[c.id] && waitsForReply({ ...c, doneAt: done[c.id] })) waitingByAgent[assign[c.id]] = (waitingByAgent[assign[c.id]] || 0) + 1;
+    for (const c of open) if (assign[c.id] && waitsForReply({ ...c, doneAt: done[c.id] })) waitingByAgent[assign[c.id]] = (waitingByAgent[assign[c.id]] || 0) + 1;
     return ok({ range, ...computeTeamReport({ since, until: now, agents, messages: parts.flat(), orders, waitingByAgent }) });
   } catch (e) {
     return failFrom(e);

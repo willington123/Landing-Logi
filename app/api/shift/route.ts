@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { cloudEnabled, db } from '@/lib/server/db';
 import { fail, failFrom, ok } from '@/lib/server/http';
-import { botConfigured, getBotSettings, getBotStatesSettled } from '@/lib/server/bot';
+import { botConfigured, getBotSettings, getBotStates, getChatsWaiting } from '@/lib/server/bot';
 import { chatScope, getAssignments, getDoneChats } from '@/lib/server/crm-store';
 import { currentRole } from '@/lib/server/tenant';
 import { latestOrdersFor } from '@/lib/server/wa-store';
@@ -21,23 +21,22 @@ const chunks = <T,>(list: T[], n = 200) => Array.from({ length: Math.ceil(list.l
 async function chatsWaiting(now: number): Promise<ShiftChat[]> {
   const d = await db();
   const from = new Date(now - CHAT_DAYS * 86400_000).toISOString();
-  const [states, bot, configured, done, assign, scope, role] = await Promise.all([getBotStatesSettled(), getBotSettings(), botConfigured(), getDoneChats(), getAssignments(), chatScope(), currentRole()]);
+  const [asking, bot, configured, scope, role] = await Promise.all([getChatsWaiting(), getBotSettings(), botConfigured(), chatScope(), currentRole()]);
   const aiOn = bot.enabled && configured;
-  // The team doesn't get chats that are someone else's; the owner and admins see them all.
-  const mine = (id: string) => (scope.restricted ? assign[id] === scope.agentId : role !== 'member' || !assign[id] || assign[id] === scope.agentId);
-  const asked = (id: string) => {
-    const s = states[id];
-    return Boolean(s?.paused && (s.reason === 'handoff' || s.reason === 'limit') && String(s.pausedAt || '') >= from);
-  };
+  const asked = (id: string) => String(asking[id]?.pausedAt || '') >= from;
   const { data, error } = await d.from('wa_conversations').select('*').gte('last_inbound_at', from).order('last_inbound_at', { ascending: false }).limit(1000);
   if (error) throw new Error(error.message);
   const rows: any[] = data || [];
   const have = new Set(rows.map((c) => c.id));
-  for (const ids of chunks(Object.keys(states).filter((id) => asked(id) && !have.has(id)))) {
+  for (const ids of chunks(Object.keys(asking).filter((id) => asked(id) && !have.has(id)))) {
     const more = await d.from('wa_conversations').select('*').in('id', ids);
     if (more.error) throw new Error(more.error.message);
     rows.push(...(more.data || []));
   }
+  const ids = rows.map((c) => c.id as string);
+  const [states, done, assign] = await Promise.all([getBotStates(ids), getDoneChats(ids), getAssignments(ids)]);
+  // The team doesn't get chats that are someone else's; the owner and admins see them all.
+  const mine = (id: string) => (scope.restricted ? assign[id] === scope.agentId : role !== 'member' || !assign[id] || assign[id] === scope.agentId);
   const seen = rows.filter((c) => mine(c.id)).map((c) => ({ c, waiting: waitsForReply({ ...c, doneAt: done[c.id] }), handoff: asked(c.id) }));
   // The chat's last line may be an automatic notice of ours: what the customer said is in the messages.
   const said: Record<string, ShiftMsg[]> = {};

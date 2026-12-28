@@ -2,10 +2,10 @@ import { NextResponse } from 'next/server';
 import { cloudEnabled } from '@/lib/server/db';
 import { listConversations, restoreMissingChats, settleOldUnread } from '@/lib/server/wa-store';
 import { whatsappStatus } from '@/lib/server/whatsapp';
-import { chatScope, getAgents, getAssignments, getConversationAds, getConversationTags, getDoneChats, getTags } from '@/lib/server/crm-store';
+import { chatScope, getAgents, getAssignments, getConversationAds, getConversationTags, getDoneChats, getTags, latestChatsOf } from '@/lib/server/crm-store';
 import { currentOrgId, currentRole } from '@/lib/server/tenant';
 import { storedIntegrations } from '@/lib/server/integrations';
-import { botConfigured, getBotSettings, getBotStatesSettled } from '@/lib/server/bot';
+import { botConfigured, getBotSettings, getBotStates, getChatsWaiting } from '@/lib/server/bot';
 import { followUpsSent } from '@/lib/server/followup';
 import { adNames } from '@/lib/server/ad-names';
 import { getCarts } from '@/lib/server/shopify-carts';
@@ -20,20 +20,17 @@ export async function GET() {
     await restoreMissingChats().catch((e) => console.error('Chats sin guardar', e));
     await settleOldUnread().catch((e) => console.error('No leídos', e));
     // Asked for all at once, so the store's settings come in a single query.
-    const settled = getBotStatesSettled();
-    const [botStates, conversations, tagMap, tags, agents, assign, bot, ads, followUps, done, carts, scope, role, wa, configured] = await Promise.all([
-      settled,
-      settled.then((s) => listConversations(200, Object.keys(s).filter((id) => s[id].paused && (s[id].reason === 'handoff' || s[id].reason === 'limit')))),
-      getConversationTags(),
+    const scoped = chatScope();
+    const [conversations, tags, agents, bot, carts, scope, role, wa, configured] = await Promise.all([
+      Promise.all([getChatsWaiting(), scoped]).then(async ([waiting, s]) =>
+        // Members who only see their chats: also the latest ones given to them, not just those among the store's newest.
+        listConversations(200, [...Object.keys(waiting), ...(s.restricted && s.agentId ? await latestChatsOf(s.agentId) : [])]),
+      ),
       getTags(),
       getAgents(),
-      getAssignments(),
       getBotSettings(),
-      getConversationAds(),
-      followUpsSent(),
-      getDoneChats().catch(() => ({}) as Record<string, string>),
       getCarts().catch(() => ({}) as Awaited<ReturnType<typeof getCarts>>),
-      chatScope(),
+      scoped,
       currentRole(),
       whatsappStatus(),
       botConfigured().catch(() => false),
@@ -47,6 +44,16 @@ export async function GET() {
       const product = c.items.map((i) => (i.qty > 1 ? `${i.qty} x ${i.title}` : i.title)).join(', ').slice(0, 120);
       cartOf[c.phone] = { status: c.status, product, total: c.total, at };
     }
+    // What Konnexa knows of each chat in the list.
+    const ids = conversations.map((c) => c.id);
+    const [botStates, tagMap, assign, ads, followUps, done] = await Promise.all([
+      getBotStates(ids),
+      getConversationTags(ids),
+      getAssignments(ids),
+      getConversationAds(ids),
+      followUpsSent(ids),
+      getDoneChats(ids).catch(() => ({}) as Record<string, string>),
+    ]);
     // Members who only see their chats get just those.
     const visible = scope.restricted ? conversations.filter((c) => assign[c.id] === scope.agentId) : conversations;
     // Which ad brought each customer: the click-to-WhatsApp ad, or else the ad of the landing order linked to the chat.

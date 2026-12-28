@@ -1,6 +1,7 @@
 // Plans, subscriptions, usage limits and payments (Wompi). Server-only. Platform-wide tables, so rawDb().
 import { createHash, randomBytes } from 'crypto';
 import { rawDb } from '@/lib/server/supabase';
+import { changeSetting } from '@/lib/server/db';
 import { MAIN_ORG } from '@/lib/server/constants';
 import { emailConfigured } from '@/lib/server/email';
 import { notifyPaymentApproved, notifyPlanEnding, notifyPlanExpired, notifyRenewalFailed, notifyTrialEnding } from '@/lib/server/notify';
@@ -215,43 +216,50 @@ export async function aiCredits(orgId: string): Promise<number> {
   const { data } = await rawDb().from('settings').select('data').eq('org_id', orgId).eq('id', 'ai_credits').maybeSingle();
   return Math.max(0, Number((data?.data as { balance?: number })?.balance) || 0);
 }
-async function setAiCredits(orgId: string, balance: number) {
-  await rawDb().from('settings').upsert({ org_id: orgId, id: 'ai_credits', data: { balance: Math.max(0, Math.round(balance * 100) / 100), at: new Date().toISOString() } });
-}
+// replies < 0 spends them.
 export async function addAiCredits(orgId: string, replies: number) {
-  await setAiCredits(orgId, (await aiCredits(orgId)) + replies);
+  await changeSetting<{ balance?: number; at: string }>('ai_credits', (cur) => {
+    const had = Math.max(0, Number(cur?.balance) || 0);
+    if (replies < 0 && !had) return undefined;
+    return { balance: Math.max(0, Math.round((had + replies) * 100) / 100), at: new Date().toISOString() };
+  }, orgId);
 }
 
 // This month's replies: the plan's (weighed by model) and the ones in "modo económico" (one by one).
 async function aiMonth(orgId: string): Promise<{ aiReplies: number; saver: number }> {
   const { data } = await rawDb().from('settings').select('data').eq('org_id', orgId).eq('id', 'usage').maybeSingle();
-  const u = data?.data as { month?: string; aiReplies?: number; saver?: number } | undefined;
-  return u?.month === monthKey() ? { aiReplies: u.aiReplies || 0, saver: u.saver || 0 } : { aiReplies: 0, saver: 0 };
+  return thisMonth(data?.data as AiMonth | undefined);
 }
-const saveAiMonth = (orgId: string, u: { aiReplies: number; saver: number }) => rawDb().from('settings').upsert({ org_id: orgId, id: 'usage', data: { month: monthKey(), ...u } });
+interface AiMonth {
+  month?: string;
+  aiReplies?: number;
+  saver?: number;
+}
+const thisMonth = (u?: AiMonth | null) => (u?.month === monthKey() ? { aiReplies: u.aiReplies || 0, saver: u.saver || 0 } : { aiReplies: 0, saver: 0 });
+// A busy store answers several chats at the same moment: every reply counts.
+async function countAi(orgId: string, add: { aiReplies?: number; saver?: number }) {
+  const u = await changeSetting<AiMonth>('usage', (cur) => {
+    const was = thisMonth(cur);
+    return { month: monthKey(), aiReplies: Math.round((was.aiReplies + (add.aiReplies || 0)) * 100) / 100, saver: was.saver + (add.saver || 0) };
+  }, orgId);
+  return thisMonth(u);
+}
 const aiUsed = async (orgId: string) => (await aiMonth(orgId)).aiReplies;
 
 // A reply in "modo económico". Returns how many go this month (1 = it just started).
 export async function addSaverReply(orgId: string): Promise<number> {
-  const u = await aiMonth(orgId);
-  await saveAiMonth(orgId, { ...u, saver: u.saver + 1 });
-  return u.saver + 1;
+  return (await countAi(orgId, { saver: 1 })).saver;
 }
 
 // count > 1 for heavier jobs (a whole landing page counts as several replies).
 // count can be fractional: replies weigh by model (see MODEL_WEIGHT).
 export async function addAiReply(orgId: string, count = 1) {
-  const month = await aiMonth(orgId);
-  const used = month.aiReplies;
-  const next = Math.round((used + count) * 100) / 100;
-  await saveAiMonth(orgId, { ...month, aiReplies: next });
+  const next = (await countAi(orgId, { aiReplies: count })).aiReplies;
+  const used = Math.max(0, next - count);
   // Past the free ones: take it from the bought replies.
   const inc = await includedAi(orgId).catch(() => Infinity);
   const over = Math.max(0, next - inc) - Math.max(0, used - inc);
-  if (over > 0) {
-    const credits = await aiCredits(orgId);
-    if (credits > 0) await setAiCredits(orgId, credits - over);
-  }
+  if (over > 0) await addAiCredits(orgId, -over);
 }
 
 // Replies the store may still send this month with the platform's Claude key.

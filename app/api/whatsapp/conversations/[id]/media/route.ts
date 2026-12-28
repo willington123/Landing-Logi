@@ -27,7 +27,6 @@ async function whoAmI() {
 async function sendProductMaterial(chatId: string, b: { productId?: unknown; urls?: unknown; audio?: unknown }) {
   const { getAllMediaInherited } = await import('@/lib/server/product-media');
   const { photoName } = await import('@/lib/product-media');
-  const { getBotState } = await import('@/lib/server/bot');
   const productId = String(b.productId || '');
   const media = (await getAllMediaInherited())[productId] || { images: [], audio: null };
   const wanted = new Set(Array.isArray(b.urls) ? b.urls.map(String) : []);
@@ -65,22 +64,23 @@ async function sendProductMaterial(chatId: string, b: { productId?: unknown; url
   }
   // The AI won't send these again to this customer, and stops answering: a person is handling the chat.
   const bot = await getBotSettings().catch(() => null);
-  const state = await getBotState(chatId).catch(() => ({}) as Awaited<ReturnType<typeof getBotState>>);
-  const cur = state.mediaSent?.[productId] || {};
   const sentCount = Object.keys(sentImages).length;
   const videoCount = Object.keys(sentVideos).length;
   if (sentCount || videoCount || audioSent)
-    await setBotState(chatId, {
-      mediaSent: {
-        ...(state.mediaSent || {}),
-        [productId]: {
-          ...cur,
-          ...(sentCount ? { photos: now, images: { ...(cur.images || {}), ...sentImages } } : {}),
-          ...(videoCount ? { videos: { ...(cur.videos || {}), ...sentVideos } } : {}),
-          ...(audioSent ? { audio: now } : {}),
+    await setBotState(chatId, (state) => {
+      const cur = state.mediaSent?.[productId] || {};
+      return {
+        mediaSent: {
+          ...(state.mediaSent || {}),
+          [productId]: {
+            ...cur,
+            ...(sentCount ? { photos: now, images: { ...(cur.images || {}), ...sentImages } } : {}),
+            ...(videoCount ? { videos: { ...(cur.videos || {}), ...sentVideos } } : {}),
+            ...(audioSent ? { audio: now } : {}),
+          },
         },
-      },
-      ...(bot?.enabled ? { paused: true, pausedAt: now, reason: 'human' as const, note: undefined } : {}),
+        ...(bot?.enabled ? { paused: true, pausedAt: now, reason: 'human' as const, note: undefined } : {}),
+      };
     }).catch(() => {});
   if (failed.length && !sentCount && !videoCount && !audioSent) return NextResponse.json({ success: false, error: `WhatsApp rechazó el envío: ${failed[0]}` }, { status: 502 });
   return NextResponse.json({ success: true, sent: sentCount + videoCount, audio: audioSent, ...(failed.length ? { warning: `${failed.length} no se pudieron enviar.` } : {}) });

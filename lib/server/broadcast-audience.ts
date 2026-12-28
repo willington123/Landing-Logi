@@ -1,6 +1,6 @@
 // Who a mass send can go to, from what Konnexa already has: customers of the orders and people of the chats.
 import { allRows, db } from '@/lib/server/db';
-import { getConversationTags, getTags } from '@/lib/server/crm-store';
+import { allConversationTags, getTags } from '@/lib/server/crm-store';
 import { optedOut } from '@/lib/server/optout';
 import { normalizePhone } from '@/lib/phone';
 import { BOUGHT, MAX_ROWS, ORDER_GROUPS, cleanCell, type BroadcastRow } from '@/lib/broadcast';
@@ -137,7 +137,7 @@ export async function fromChats(f: ChatFilters) {
       d.from('wa_conversations').select('id, name').gte('last_inbound_at', new Date(Date.now() - f.days * DAY).toISOString()).order('last_inbound_at', { ascending: false }).order('id').range(a, b),
     ),
     getTags(),
-    getConversationTags(),
+    f.tags.length ? allConversationTags() : Promise.resolve({} as Record<string, string[]>),
     f.noOrder ? orderPhones(180) : Promise.resolve(new Set<string>()),
   ]);
   const rows = chats

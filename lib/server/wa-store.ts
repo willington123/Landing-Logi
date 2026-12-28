@@ -4,8 +4,7 @@ import { randomUUID } from 'crypto';
 import { unreadSettled, type UnreadMsg } from '@/lib/unread';
 import { ordersOfPhone, phoneRowsFor, samePhone } from '@/lib/server/orders-by-phone';
 import { allRows, db, patchOrderData, settingRow } from '@/lib/server/db';
-import type { BotChatState } from '@/lib/bot';
-import { getConversationAds, isTiktokChat, markTiktokChat, mentionsTiktok, setConversationAd } from '@/lib/server/crm-store';
+import { adOfChat, getAssignments, isTiktokChat, markTiktokChat, mentionsTiktok, setConversationAd } from '@/lib/server/crm-store';
 import { normalizePhone } from '@/lib/server/meta-capi';
 import { VOID_STATUS_FILTER, type OrderItem, type OrderStatus } from '@/lib/types';
 import type { InboundMessage, SendResult, StatusUpdate } from '@/lib/server/whatsapp';
@@ -190,7 +189,7 @@ export async function recordInbound(m: InboundMessage): Promise<{ isNew: boolean
   if (!data?.length && !late) return { isNew: false, conversation: (existing || (await getConversation(m.from)))! };
 
   if (m.ad) await setConversationAd(m.from, m.ad).catch((e) => console.error('No se guardó el anuncio del chat', e));
-  else if (mentionsTiktok(m.text) && !(await getConversationAds().catch(() => ({}) as Record<string, unknown>))[m.from]) await markTiktokChat(m.from).catch((e) => console.error('No se marcó el chat de TikTok', e));
+  else if (mentionsTiktok(m.text) && !(await adOfChat(m.from).catch(() => null))) await markTiktokChat(m.from).catch((e) => console.error('No se marcó el chat de TikTok', e));
   const current = (await getConversation(m.from))!;
   if (late) {
     // Already counted as unread when it was announced; only the line in the list changes, if it's still the last one.
@@ -310,6 +309,7 @@ async function orderSummaries(ids: string[]): Promise<Record<string, OrderSummar
 }
 
 // The newest chats, plus the ones in "include" even if older (chats waiting for a person must never be left out).
+// include: chats that must be there even if they're old.
 export async function listConversations(limit = 200, include: string[] = []) {
   const d = await db();
   const [{ data, error }, unread] = await Promise.all([
@@ -321,7 +321,7 @@ export async function listConversations(limit = 200, include: string[] = []) {
   const rows = (data || []) as WaConversation[];
   const have = new Set(rows.map((r) => r.id));
   for (const r of (unread.data || []) as WaConversation[]) if (!have.has(r.id)) rows.push(r), have.add(r.id);
-  const missing = include.filter((id) => !have.has(id)).slice(0, 500);
+  const missing = include.filter((id) => !have.has(id)).slice(0, 1100);
   for (let i = 0; i < missing.length; i += 200) {
     const { data: more, error: moreErr } = await (await db()).from('wa_conversations').select('*').in('id', missing.slice(i, i + 200));
     if (moreErr) throw new Error(moreErr.message);
@@ -413,16 +413,18 @@ export async function listMessages(conversationId: string, limit = 300): Promise
 }
 
 // For the menu badge and the new-message sound.
-export async function unreadSummary(opts: { only?: (id: string) => boolean; mine?: (id: string) => boolean } = {}) {
+export async function unreadSummary(who: { agentId: string | null; restricted: boolean }) {
   const { data, error } = await (await db()).from('wa_conversations').select('id, name, last_message, unread_count, last_inbound_at, last_message_at').gt('unread_count', 0).limit(1000);
   if (error) throw new Error(error.message);
-  const rows = (data || []).filter((r: any) => !opts.only || opts.only(r.id));
+  const assign = who.agentId ? await getAssignments((data || []).map((r: any) => r.id)) : {};
+  const isMine = (r: any) => Boolean(who.agentId) && assign[r.id] === who.agentId;
+  const rows = who.restricted ? (data || []).filter(isMine) : data || [];
   const sum = (list: any[]) => ({
     unread: list.reduce((n, r) => n + (Number(r.unread_count) || 0), 0),
     chats: list.length,
     lastInboundAt: list.reduce<string | null>((max, r) => (r.last_inbound_at && (!max || r.last_inbound_at > max) ? r.last_inbound_at : max), null),
   });
-  const mineRows = opts.mine ? rows.filter((r: any) => opts.mine!(r.id)) : [];
+  const mineRows = rows.filter(isMine);
   const latest = mineRows.sort((a: any, b: any) => String(b.last_inbound_at || '').localeCompare(String(a.last_inbound_at || '')))[0];
   return {
     ...sum(rows),
@@ -432,15 +434,17 @@ export async function unreadSummary(opts: { only?: (id: string) => boolean; mine
 }
 
 // Chats the AI assistant passed to a person and nobody has answered yet (the "Esperan asesor" alert and count).
-export async function handoffSummary(only?: (id: string) => boolean, states?: Record<string, BotChatState>) {
-  const { getBotStates } = await import('@/lib/server/bot');
-  const waiting = Object.entries(states || (await getBotStates()))
-    .filter(([id, s]) => s.paused && s.reason === 'handoff' && (!only || only(id)))
+export async function handoffSummary(who: { agentId: string | null; restricted: boolean }) {
+  const { waitingStates } = await import('@/lib/server/bot');
+  const { getAgents } = await import('@/lib/server/crm-store');
+  const states = await waitingStates();
+  const assign = await getAssignments(Object.keys(states));
+  const waiting = Object.entries(states)
+    .filter(([id, s]) => s.reason === 'handoff' && (!who.restricted || assign[id] === who.agentId))
     .sort((a, b) => String(b[1].pausedAt || '').localeCompare(String(a[1].pausedAt || '')));
   if (!waiting.length) return { count: 0, latest: null };
   const [id, s] = waiting[0];
-  const { getAgents, getAssignments } = await import('@/lib/server/crm-store');
-  const [{ data }, agents, assign] = await Promise.all([(await db()).from('wa_conversations').select('name').eq('id', id).maybeSingle(), getAgents().catch(() => []), getAssignments().catch(() => ({}) as Record<string, string>)]);
+  const [{ data }, agents] = await Promise.all([(await db()).from('wa_conversations').select('name').eq('id', id).maybeSingle(), getAgents().catch(() => [])]);
   const assignee = agents.find((a) => a.id === assign[id]) || null;
   return {
     count: waiting.length,
@@ -488,7 +492,7 @@ export async function linkConversationOrder(id: string, orderId: string) {
 // If the chat came from an ad, the order linked to it counts for that ad (unless it already has one).
 // A chat from TikTok marks its chat order with source "tiktok", so sales by source show TikTok apart.
 export async function attachAdToOrder(conversationId: string, orderId: string) {
-  const ad = (await getConversationAds())[conversationId];
+  const ad = await adOfChat(conversationId);
   const tiktok = !ad && (await isTiktokChat(conversationId).catch(() => false));
   if (!ad && !tiktok) return;
   const { data: row } = await (await db()).from('orders').select('data').eq('id', orderId).maybeSingle();

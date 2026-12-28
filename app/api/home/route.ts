@@ -2,10 +2,9 @@ import { NextRequest } from 'next/server';
 import { cloudEnabled, db } from '@/lib/server/db';
 import { latestOrdersFor } from '@/lib/server/wa-store';
 import { chatScope, getAgents, getAssignments, getConversationAds, getConversationTags, getTags, myAgent } from '@/lib/server/crm-store';
-import { botConfigured, getBotSettings, getBotStatesSettled } from '@/lib/server/bot';
+import { attendedChats, botConfigured, getBotSettings, getBotStates, getChatsWaiting } from '@/lib/server/bot';
 import { followUpsSent } from '@/lib/server/followup';
 import { rangeFromQuery } from '@/lib/server/ads-report';
-import { shouldResume } from '@/lib/bot';
 import { waitsForReply } from '@/lib/crm';
 import { RETAKE_AFTER_MS, WINDOW_MS, type HomeChat, type HomeData } from '@/lib/home';
 import type { OrderItem } from '@/lib/types';
@@ -39,26 +38,25 @@ export async function GET(req: NextRequest) {
   try {
     const { range, fromIso, toIso, since, until } = rangeFromQuery(req.nextUrl.searchParams, 'today');
     const now = Date.now();
-    const [states, settings, configured, agents, assign, tagMap, tags, ads, scope] = await Promise.all([
-      getBotStatesSettled(),
+    const [waiting, settings, configured, agents, tags, scope] = await Promise.all([
+      getChatsWaiting(),
       getBotSettings(),
       botConfigured(),
       getAgents(),
-      getAssignments(),
-      getConversationTags(),
       getTags(),
-      getConversationAds().catch(() => ({}) as Record<string, unknown>),
       chatScope(),
     ]);
     const me = await myAgent(agents);
     // Members who only see their chats get numbers of just those.
-    const visible = (id: string) => !scope.restricted || assign[id] === scope.agentId;
+    const visible = async (ids: string[]) => {
+      if (!scope.restricted) return () => true;
+      const assign = await getAssignments(ids);
+      return (id: string) => assign[id] === scope.agentId;
+    };
     const d = await db();
 
     // Waiting for a person: the AI handed it over (or hit the daily limit) and nobody has written yet.
-    const helpIds = Object.entries(states)
-      .filter(([id, s]) => s.paused && (s.reason === 'handoff' || s.reason === 'limit') && visible(id))
-      .map(([id]) => id);
+    const helpIds = Object.keys(waiting).filter(await visible(Object.keys(waiting)));
 
     // The AI answered last, the customer has been quiet for 2 h and there's still time inside the 24 h window.
     const { data: quiet, error: quietErr } = await d
@@ -70,9 +68,12 @@ export async function GET(req: NextRequest) {
       .order('last_inbound_at', { ascending: false })
       .limit(1000);
     if (quietErr) throw new Error(quietErr.message);
-    let retakeRows = (quiet || []).filter(
-      (c: any) => c.last_message_at && c.last_message_at > c.last_inbound_at && !states[c.id]?.paused && visible(c.id),
-    );
+    let retakeRows = (quiet || []).filter((c: any) => c.last_message_at && c.last_message_at > c.last_inbound_at);
+    if (retakeRows.length) {
+      const ids = retakeRows.map((c: any) => c.id as string);
+      const [states, mine] = await Promise.all([getBotStates(ids), visible(ids)]);
+      retakeRows = retakeRows.filter((c: any) => !states[c.id]?.paused && mine(c.id));
+    }
     if (retakeRows.length) {
       // Already ordered from a landing, Shopify or another chat (or the chat has its order linked).
       const bought = await latestOrdersFor(retakeRows.filter((c: any) => !c.order_id).map((c: any) => c.id));
@@ -86,7 +87,7 @@ export async function GET(req: NextRequest) {
       if (error) throw new Error(error.message);
       helpRows.push(...(data || []));
     }
-    const sortedHelp = helpRows.sort((a, b) => String(states[b.id]?.pausedAt || '').localeCompare(String(states[a.id]?.pausedAt || '')));
+    const sortedHelp = helpRows.sort((a, b) => String(waiting[b.id]?.pausedAt || '').localeCompare(String(waiting[a.id]?.pausedAt || '')));
     const shown = [...sortedHelp.slice(0, LIST_MAX), ...retakeRows.slice(0, LIST_MAX)];
     const orderIds = Array.from(new Set(shown.map((c) => c.order_id).filter(Boolean))) as string[];
     const orderById: Record<string, HomeChat['order']> = {};
@@ -98,17 +99,23 @@ export async function GET(req: NextRequest) {
         orderById[r.id] = { number: o.orderNumber, status: r.status, product: o.comboName ? `${o.productName} · ${o.comboName}` : o.productName, total: Number(o.totalAmount) || 0 };
       }
     }
-    const followUps = retakeRows.length ? await followUpsSent() : {};
+    const ids = shown.map((c) => c.id as string);
+    const [followUps, assign, tagMap, ads] = await Promise.all([
+      followUpsSent(ids),
+      getAssignments(ids),
+      getConversationTags(ids),
+      getConversationAds(ids).catch(() => ({}) as Record<string, unknown>),
+    ]);
     const tagById = Object.fromEntries(tags.map((t) => [t.id, t]));
     const agentName = (id: string) => agents.find((a) => a.id === assign[id])?.name || null;
     const toChat = (c: any, reason: HomeChat['reason']): HomeChat => ({
       id: c.id,
       name: c.name || (/^\d/.test(c.id) ? `+${c.id}` : 'Cliente'),
       preview: c.last_message || '',
-      since: reason === 'retake' ? c.last_message_at : states[c.id]?.pausedAt || c.last_message_at,
+      since: reason === 'retake' ? c.last_message_at : waiting[c.id]?.pausedAt || c.last_message_at,
       lastInboundAt: c.last_inbound_at,
       waiting: waitsForReply(c),
-      note: reason === 'retake' ? '' : states[c.id]?.note || '',
+      note: reason === 'retake' ? '' : waiting[c.id]?.note || '',
       reason,
       tags: (tagMap[c.id] || []).map((t) => tagById[t]).filter(Boolean).map((t) => ({ name: t.name, color: t.color })),
       order: (c.order_id && orderById[c.order_id]) || null,
@@ -118,9 +125,12 @@ export async function GET(req: NextRequest) {
     });
 
     // Chats a person took over and are still with them (they go back to the AI after the hours the store chose).
-    const attending = Object.entries(states).filter(
-      ([id, s]) => s.paused && s.reason === 'human' && !shouldResume(s, settings, now) && visible(id) && (!me || assign[id] === me.id),
-    ).length;
+    const attended = await attendedChats(settings.resumeAfterHours ? new Date(now - settings.resumeAfterHours * 3600_000).toISOString() : null);
+    let attending = attended.length;
+    if (me) {
+      const withWhom = await getAssignments(attended);
+      attending = attended.filter((id) => withWhom[id] === me.id).length;
+    }
 
     // Sales of the period.
     const orders = await paged<{ status: string; total: number | string | null }>((a, b) =>
@@ -141,13 +151,16 @@ export async function GET(req: NextRequest) {
     const chats = new Set<string>();
     const botChats = new Set<string>();
     const teamChats = new Set<string>();
+    const inScope = await visible(msgs.map((m) => m.conversation_id));
     for (const m of msgs) {
-      if (!visible(m.conversation_id)) continue;
+      if (!inScope(m.conversation_id)) continue;
       if (m.direction === 'in') chats.add(m.conversation_id);
       else if (m.type === 'bot') botChats.add(m.conversation_id);
       else if (m.by) teamChats.add(m.conversation_id);
     }
-    const solo = Array.from(botChats).filter((id) => chats.has(id) && !teamChats.has(id) && !states[id]?.paused).length;
+    const alone = Array.from(botChats).filter((id) => chats.has(id) && !teamChats.has(id));
+    const states = await getBotStates(alone);
+    const solo = alone.filter((id) => !states[id]?.paused).length;
     const teamInPeriod = Array.from(teamChats).filter((id) => chats.has(id)).length;
 
     const { count: anyChat } = await d.from('wa_conversations').select('id', { count: 'exact', head: true });
@@ -158,7 +171,7 @@ export async function GET(req: NextRequest) {
       until,
       hasChats: Boolean(anyChat),
       bot: { enabled: settings.enabled && configured, name: settings.name },
-      help: { count: helpIds.length, items: sortedHelp.slice(0, LIST_MAX).map((c) => toChat(c, states[c.id]?.reason === 'limit' ? 'limit' : 'handoff')) },
+      help: { count: helpIds.length, items: sortedHelp.slice(0, LIST_MAX).map((c) => toChat(c, waiting[c.id]?.reason === 'limit' ? 'limit' : 'handoff')) },
       retake: { count: retakeRows.length, items: retakeRows.slice(0, LIST_MAX).map((c) => toChat(c, 'retake')) },
       sales: { count: confirmed.length, revenue: confirmed.reduce((n, o) => n + (Number(o.total) || 0), 0) },
       attending: { count: attending, mine: Boolean(me) },

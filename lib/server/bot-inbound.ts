@@ -1,6 +1,5 @@
 // When a customer writes: let the AI assistant answer (after a short pause, so several messages get one reply).
-import { getConversationAds } from '@/lib/server/crm-store';
-import type { AdRef } from '@/lib/ads';
+import { adOfChat } from '@/lib/server/crm-store';
 import { waitUntil } from '@vercel/functions';
 import { db } from '@/lib/server/db';
 import { sendText, whatsappEnabled, type InboundMessage } from '@/lib/server/whatsapp';
@@ -98,7 +97,7 @@ async function answer(m: InboundMessage) {
     return;
   }
 
-  let ad: { headline?: string; body?: string } | null = m.ad || (await getConversationAds().catch(() => ({}) as Record<string, AdRef>))[m.from] || null;
+  let ad: { headline?: string; body?: string } | null = m.ad || (await adOfChat(m.from).catch(() => null));
   // Messenger / Instagram chat that started from a comment: the post it was about.
   if (!ad && /^[mi]\d/.test(m.from)) {
     const meta = await (await import('@/lib/server/social')).chatMeta(m.from).catch(() => null);

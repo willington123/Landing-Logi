@@ -1,6 +1,6 @@
 // "Creativos": Meta spend per ad joined with what Konnexa knows (chats from the ad, orders, confirmed sales).
 import { allRows, db } from '@/lib/server/db';
-import { getConversationAds } from '@/lib/server/crm-store';
+import { adChatsBetween } from '@/lib/server/crm-store';
 import { adCreatives, adInsights } from '@/lib/server/meta-ads';
 import type { AdsConfig } from '@/lib/server/integrations';
 import { isVoidStatus, type OrderItem } from '@/lib/types';
@@ -115,7 +115,7 @@ export async function buildAdsReport(cfg: AdsConfig, range: AdRange, dates = ran
     allRows<any>((a, b) =>
       d.from('orders').select('data, status').gte('created_at', fromIso).lte('created_at', toIso).order('created_at', { ascending: true }).order('id', { ascending: true }).range(a, b),
     ),
-    getConversationAds().catch(() => ({}) as Record<string, { id: string; at: string }>),
+    adChatsBetween(fromIso, toIso).catch(() => ({}) as Record<string, { id: string; at: string }>),
   ]);
   const orders = orderRows.map((r: any) => ({ ...(r.data as OrderItem), status: r.status || r.data?.status }));
 
@@ -161,7 +161,7 @@ export async function buildAdsReport(cfg: AdsConfig, range: AdRange, dates = ran
     if (isVoidStatus(o.status)) r.cancelled++;
   }
   for (const a of Object.values(chatAds)) {
-    if (a?.id && a.at >= fromIso && a.at <= toIso) row(a.id).chats++;
+    if (a?.id) row(a.id).chats++;
   }
 
   const creatives: Awaited<ReturnType<typeof adCreatives>>['creatives'] = {};

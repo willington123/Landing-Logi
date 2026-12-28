@@ -4,7 +4,7 @@
 import webpush from 'web-push';
 import { rawDb } from '@/lib/server/supabase';
 import { listMembers } from '@/lib/server/accounts';
-import { getAgents, getAssignments } from '@/lib/server/crm-store';
+import { agentOfChat, getAgents } from '@/lib/server/crm-store';
 import { requestOrgSync } from '@/lib/server/tenant';
 import { callLinkUrl, type PhoneCallLink } from '@/lib/call-queue';
 import { prettyPhone } from '@/lib/phone';
@@ -89,9 +89,9 @@ export interface PushNotice {
 // Who should hear about this chat: its assignee (if that person has an account), else everyone in the store
 // except members who only see their own chats.
 async function recipients(orgId: string, chatId: string): Promise<string[]> {
-  const [members, agents, assign] = await Promise.all([listMembers(orgId), getAgents().catch(() => []), getAssignments().catch(() => ({}) as Record<string, string>)]);
+  const [members, agents, agentId] = await Promise.all([listMembers(orgId), getAgents().catch(() => []), agentOfChat(chatId).catch(() => null)]);
   const inStore = new Set(members.map((m) => m.userId));
-  const assignee = agents.find((a) => a.id === assign[chatId]);
+  const assignee = agents.find((a) => a.id === agentId);
   if (assignee?.userId && inStore.has(assignee.userId)) return [assignee.userId];
   const restricted = new Set(agents.filter((a) => a.onlyAssigned && a.userId).map((a) => a.userId as string));
   return members.filter((m) => m.role !== 'member' || !restricted.has(m.userId)).map((m) => m.userId);
