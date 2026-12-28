@@ -5,7 +5,7 @@ import { createHash } from 'crypto';
 import { reportSale } from '@/lib/server/conversions';
 import Anthropic from '@anthropic-ai/sdk';
 import { changeChat, findChats, oneChat, theseChats } from '@/lib/server/chat-rows';
-import { createOrder, db, getSettings, settingRow as readSetting } from '@/lib/server/db';
+import { createOrder, db, getSettings, newOrderNumber, settingRow as readSetting } from '@/lib/server/db';
 import { linkConversationOrder, listMessages, type WaMessage } from '@/lib/server/wa-store';
 import { ordersOfPhone } from '@/lib/server/orders-by-phone';
 import { publicBaseUrl } from '@/lib/server/vapi';
@@ -642,7 +642,7 @@ async function createBotOrder(input: CreateOrderInput, ctx: { phone: string; lan
   const now = new Date().toISOString();
   const order: OrderItem = {
     id: `ord-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
-    orderNumber: `LP-${Math.floor(10000 + Math.random() * 90000)}`,
+    orderNumber: await newOrderNumber('LP'),
     landingPageId: landing.id,
     productName: landing.productName,
     comboName: combo.name,

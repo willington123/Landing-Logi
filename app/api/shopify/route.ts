@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { currentOrgId } from '@/lib/server/tenant';
 import { requireManager } from '@/lib/server/integrations-api';
 import { publicBaseUrl } from '@/lib/server/vapi';
-import { CART_DELAYS, DEFAULT_SHOPIFY, getCarts, getDeliveries, getShopifySettings, saveShopifySettings, sendCarts } from '@/lib/server/shopify-carts';
+import { CART_DELAYS, DEFAULT_SHOPIFY, latestCarts, getDeliveries, getShopifySettings, saveShopifySettings, sendCarts } from '@/lib/server/shopify-carts';
 import { fail, failFrom, ok } from '@/lib/server/http';
 
 export const dynamic = 'force-dynamic';
@@ -11,11 +11,8 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   try {
     const org = await currentOrgId();
-    const [s, carts, deliveries] = await Promise.all([getShopifySettings(), getCarts(), getDeliveries().catch(() => [])]);
-    const list = Object.values(carts)
-      .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-      .slice(0, 300)
-      .map(({ token, name, phone, items, total, currency, city, status, note, createdAt, updatedAt, sentAt, orderNumber }) => ({ token, name, phone, items, total, currency, city, status, note, createdAt, updatedAt, sentAt, orderNumber }));
+    const [s, carts, deliveries] = await Promise.all([getShopifySettings(), latestCarts(), getDeliveries().catch(() => [])]);
+    const list = carts.map(({ token, name, phone, items, total, currency, city, status, note, createdAt, updatedAt, sentAt, orderNumber }) => ({ token, name, phone, items, total, currency, city, status, note, createdAt, updatedAt, sentAt, orderNumber }));
     return ok({
       settings: {
         enabled: s.enabled,

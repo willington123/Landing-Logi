@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
     await countVisit(id, 'visit');
     // Backup for the scheduled task: visits also check pending work (at most every few minutes).
     // The landing doesn't wait for this response, so the visitor never notices.
-    await maybeRunScheduled(req.nextUrl.origin, 'visita');
+    maybeRunScheduled(req.nextUrl.origin, 'visita');
     return NextResponse.json({ success: true });
   } catch {
     return NextResponse.json({ success: false }, { status: 500 });

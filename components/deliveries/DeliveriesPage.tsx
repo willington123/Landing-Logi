@@ -4,7 +4,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ChevronDown } from 'lucide-react';
-import { CLOUD_SYNC_EVENT, pullFromCloud, useAllOrders } from '@/lib/cloud';
+import { CLOUD_SYNC_EVENT, useOrderFacts } from '@/lib/cloud';
 import { carrierGaps, deliveryReport, MIN_ENDED, sortRows, STALE_DAYS, type DeliveryRow, type Dim, type Sort } from '@/lib/deliveries';
 import { logiStore } from '@/lib/store';
 import type { LandingPageConfig, OrderItem } from '@/lib/types';
@@ -87,17 +87,23 @@ function Row({ r, dim }: { r: DeliveryRow; dim: Dim }) {
 }
 
 export default function DeliveriesPage() {
-  const [orders, setOrders] = useState<OrderItem[]>([]);
   const [landings, setLandings] = useState<LandingPageConfig[]>([]);
   const [range, setRange] = useState('90');
   const [dim, setDim] = useState<Dim>('city');
   const [sort, setSort] = useState<Sort>('returned');
   const [max, setMax] = useState(PAGE);
-  const load = useAllOrders();
+  const since = useMemo(() => {
+    if (range === 'all') return null;
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - Number(range) + 1);
+    return d.getTime();
+  }, [range]);
+  const load = useOrderFacts('deliveries', since);
+  const orders = load.orders;
 
   useEffect(() => {
     const read = () => {
-      setOrders(logiStore.getOrders());
       setLandings(logiStore.getLandings());
     };
     read();
@@ -105,16 +111,7 @@ export default function DeliveriesPage() {
     return () => window.removeEventListener(CLOUD_SYNC_EVENT, read);
   }, []);
 
-  const rep = useMemo(() => {
-    let since: number | null = null;
-    if (range !== 'all') {
-      const d = new Date();
-      d.setHours(0, 0, 0, 0);
-      d.setDate(d.getDate() - Number(range) + 1);
-      since = d.getTime();
-    }
-    return deliveryReport(orders, landings, since);
-  }, [orders, landings, range]);
+  const rep = useMemo(() => deliveryReport(orders, landings, since), [orders, landings, since]);
   const rows = useMemo(() => sortRows(rep[dim], sort), [rep, dim, sort]);
 
   const { total } = rep;
@@ -138,8 +135,8 @@ export default function DeliveriesPage() {
 
       {load.error && !load.loading && (
         <p role="alert" className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5">
-          No se cargaron todos los pedidos: las cifras pueden estar incompletas.{' '}
-          <button type="button" onClick={() => pullFromCloud()} className="font-semibold underline">
+          No se cargaron los pedidos.{' '}
+          <button type="button" onClick={load.retry} className="font-semibold underline">
             Reintentar
           </button>
         </p>
@@ -147,9 +144,9 @@ export default function DeliveriesPage() {
 
       {load.loading ? (
         <div role="status" className={`${card} p-8 text-center text-sm text-slate-600`}>
-          Cargando todos tus pedidos…
+          Sumando los pedidos del periodo…
         </div>
-      ) : (
+      ) : load.error ? null : (
         <>
           {left > 0 && (
             <dl className="grid grid-cols-2 lg:grid-cols-4 gap-3">

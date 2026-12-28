@@ -1,6 +1,6 @@
 import { AD_ID_RE } from '@/lib/ads';
 import { NextRequest, NextResponse } from 'next/server';
-import { cloudEnabled, createOrder, getPublicLandingWithOrg, patchOrderData } from '@/lib/server/db';
+import { cloudEnabled, createOrder, getPublicLandingWithOrg, newOrderNumber, patchOrderData } from '@/lib/server/db';
 import { runWithOrg } from '@/lib/server/tenant';
 import { sendCapiPurchase } from '@/lib/server/meta-capi';
 import { formEvents, summary, type CapiClient } from '@/lib/server/conversions';
@@ -54,7 +54,7 @@ async function placeOrder(req: NextRequest, b: any, landing: LandingPageConfig) 
     const id = `ord-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     const order: OrderItem = {
       id,
-      orderNumber: `LP-${Math.floor(10000 + Math.random() * 90000)}`,
+      orderNumber: await newOrderNumber('LP'),
       landingPageId: landing.id,
       productName: landing.productName,
       ...withExtra(combo, extra, extraTaken),

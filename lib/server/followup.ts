@@ -1,6 +1,7 @@
 // "Seguimiento": one message to customers who stopped answering without ordering.
 // Sent inside WhatsApp's free 24 h window (no paid template), written by Claude from the chat.
-import { db } from '@/lib/server/db';
+import { allRows, db } from '@/lib/server/db';
+import { eachUntil } from '@/lib/server/parallel';
 import { changeChat, findChats, theseChats } from '@/lib/server/chat-rows';
 import { getAutoSettings, getConversationAds, addNote } from '@/lib/server/crm-store';
 import { botConfigured, chatAssistant, chatHistory, getBotSettings, getBotStates, writeFollowUp } from '@/lib/server/bot';
@@ -13,7 +14,8 @@ import { appointmentsForPhone, isAppointmentsBusiness } from '@/lib/server/agend
 
 const WINDOW_MS = 23 * 3600000; // stay safely inside the 24 h window
 const AGAIN_AFTER_MS = 7 * 86400000; // at most one follow-up per chat per week
-const PER_RUN = 6; // Claude calls per store per scheduled run
+const PER_RUN = 40; // Claude calls per store per scheduled run (every 5 minutes)
+const AT_ONCE = 4;
 
 export interface FollowUpMark {
   at: string;
@@ -45,16 +47,21 @@ export async function processFollowUps(now = new Date(), deadline = Date.now() +
 
   const from = new Date(now.getTime() - WINDOW_MS).toISOString();
   const to = new Date(now.getTime() - f.afterHours * 3600000).toISOString();
-  const { data, error } = await (await db())
-    .from('wa_conversations')
-    .select('id, name, last_message_at, last_inbound_at, order_id')
-    .gte('last_inbound_at', from)
-    .lte('last_inbound_at', to)
-    .order('last_inbound_at', { ascending: true })
-    .limit(100);
-  if (error) throw new Error(error.message);
+  // All of them: the ones already written to would otherwise fill the list and hide the rest.
+  const d = await db();
+  const data = await allRows<any>((a, b) =>
+    d
+      .from('wa_conversations')
+      .select('id, name, last_message_at, last_inbound_at, order_id')
+      .is('order_id', null)
+      .gte('last_inbound_at', from)
+      .lte('last_inbound_at', to)
+      .order('last_inbound_at', { ascending: true })
+      .order('id')
+      .range(a, b),
+  );
   // We answered last (a question still waiting for us is for a person, not a follow-up), and no order linked.
-  let candidates = (data || []).filter((c: any) => !c.order_id && c.last_message_at && c.last_inbound_at && c.last_message_at > c.last_inbound_at);
+  let candidates = data.filter((c: any) => !c.order_id && c.last_message_at && c.last_inbound_at && c.last_message_at > c.last_inbound_at);
   if (!candidates.length) return out;
 
   const ids = candidates.map((c: any) => c.id as string);
@@ -72,17 +79,17 @@ export async function processFollowUps(now = new Date(), deadline = Date.now() +
   const monthAgo = new Date(now.getTime() - 30 * 86400000).toISOString();
   const appointmentsBiz = await isAppointmentsBusiness();
 
-  for (const c of candidates.slice(0, PER_RUN) as any[]) {
-    if (Date.now() > deadline) break; // many stores: the next run (5 min) continues
+  // What there is no time for is left to the next run (5 min).
+  await eachUntil(candidates.slice(0, PER_RUN), AT_ONCE, deadline, async (c: any) => {
     if ((await ordersOfPhone(c.id, { since: monthAgo, limit: 1 })).length) {
       await setMark(c.id, { at: now.toISOString(), sent: false, error: 'ya tiene pedido' });
       out.skipped++;
-      continue;
+      return;
     }
     if (appointmentsBiz && (await appointmentsForPhone(c.id).catch(() => [])).some((x) => x.status === 'pending' || x.status === 'confirmed')) {
       await setMark(c.id, { at: now.toISOString(), sent: false, error: 'ya tiene cita' });
       out.skipped++;
-      continue;
+      return;
     }
     // Claim it first, so an overlapping run never writes twice.
     let mine = false;
@@ -90,7 +97,7 @@ export async function processFollowUps(now = new Date(), deadline = Date.now() +
       mine = !cur || now.getTime() - new Date(cur.at).getTime() >= AGAIN_AFTER_MS;
       return mine ? { at: now.toISOString(), sent: false } : undefined;
     });
-    if (!mine) continue;
+    if (!mine) return;
     try {
       const history = await chatHistory(c.id);
       // The product assistant that was answering this chat writes the follow-up (its products and information).
@@ -98,7 +105,7 @@ export async function processFollowUps(now = new Date(), deadline = Date.now() +
       const text = await writeFollowUp({ settings: own, phone: c.id, customerName: c.name, ad: ads[c.id] || null, history, hours: f.afterHours });
       if (!text) {
         out.skipped++;
-        continue;
+        return;
       }
       const result = await sendText(c.id, text);
       await recordOutbound({ phone: c.id, type: 'followup', body: text, result });
@@ -110,7 +117,7 @@ export async function processFollowUps(now = new Date(), deadline = Date.now() +
     } catch (e: any) {
       await setMark(c.id, { at: now.toISOString(), sent: false, error: String(e?.message || e).slice(0, 200) }).catch(() => {});
     }
-  }
+  });
   return out;
 }
 

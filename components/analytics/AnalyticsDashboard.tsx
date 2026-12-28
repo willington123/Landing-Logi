@@ -6,7 +6,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ShoppingBag, TrendingUp, Receipt, CheckCircle2, XCircle, Package, Eye, BarChart3, ExternalLink } from 'lucide-react';
 import { logiStore } from '@/lib/store';
-import { CLOUD_SYNC_EVENT, pullFromCloud, useAllOrders } from '@/lib/cloud';
+import { CLOUD_SYNC_EVENT, useOrderFacts } from '@/lib/cloud';
 import { confirmationRate, dateBounds, isConfirmedStatus } from '@/lib/order-filters';
 import { isVoidStatus, type LandingPageConfig, type OrderItem, type OrderStatus } from '@/lib/types';
 
@@ -39,14 +39,16 @@ const pct = (a: number, b: number) => (b > 0 ? `${((a / b) * 100).toFixed(1)}%` 
 const card = 'bg-white rounded-2xl border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.04)]';
 
 export default function AnalyticsDashboard() {
-  const [orders, setOrders] = useState<OrderItem[]>([]);
   const [landings, setLandings] = useState<LandingPageConfig[]>([]);
   const [range, setRange] = useState<Range>('30d');
-  const load = useAllOrders();
+  // The same days as the date filter in Pedidos ("7 días" = today and the 6 before).
+  const from = dateBounds({ date: range, from: '', to: '' })[0]?.getTime() ?? null;
+  const load = useOrderFacts('sales', from);
+  const orders = load.orders;
+  const ready = !load.loading && !load.error;
 
   useEffect(() => {
     const load = () => {
-      setOrders(logiStore.getOrders());
       setLandings(logiStore.getLandings());
     };
     load();
@@ -54,11 +56,7 @@ export default function AnalyticsDashboard() {
     return () => window.removeEventListener(CLOUD_SYNC_EVENT, load);
   }, []);
 
-  const filtered = useMemo(() => {
-    // The same days as the date filter in Pedidos ("7 días" = today and the 6 before).
-    const [from] = dateBounds({ date: range, from: '', to: '' });
-    return from ? orders.filter((o) => new Date(o.createdAt) >= from) : orders;
-  }, [orders, range]);
+  const filtered = useMemo(() => (from === null ? orders : orders.filter((o) => Date.parse(o.createdAt) >= from)), [orders, from]);
 
   const active = filtered.filter((o) => !isVoidStatus(o.status));
   const revenue = active.reduce((s, o) => s + (o.totalAmount || 0), 0);
@@ -80,9 +78,9 @@ export default function AnalyticsDashboard() {
       d.setDate(d.getDate() - i);
       days.push({ key: d.toDateString(), label: d.toLocaleDateString('es-CO', { day: 'numeric', month: 'short' }), count: 0, amount: 0 });
     }
+    const byKey = new Map(days.map((d) => [d.key, d]));
     orders.forEach((o) => {
-      const k = new Date(o.createdAt).toDateString();
-      const day = days.find((x) => x.key === k);
+      const day = byKey.get(new Date(o.createdAt).toDateString());
       if (day) {
         day.count += 1;
         if (!isVoidStatus(o.status)) day.amount += o.totalAmount || 0;
@@ -173,17 +171,21 @@ export default function AnalyticsDashboard() {
         </div>
       </div>
 
-      {load.loading && <p role="status" className="text-[13px] text-slate-500">Cargando todos los pedidos. Las cifras se completan en unos segundos…</p>}
+      {load.loading && (
+        <div role="status" className={`${card} p-8 text-center text-sm text-slate-600`}>
+          Sumando los pedidos del periodo…
+        </div>
+      )}
       {!load.loading && load.error && (
         <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2">
-          No se cargaron todos los pedidos: las cifras pueden estar incompletas.{' '}
-          <button type="button" onClick={() => pullFromCloud()} className="font-semibold underline">
+          No se cargaron los pedidos.{' '}
+          <button type="button" onClick={load.retry} className="font-semibold underline">
             Reintentar
           </button>
         </p>
       )}
 
-      {!load.loading && orders.length === 0 && (
+      {ready && orders.length === 0 && range === 'all' && (
         <div className={`${card} p-8 text-center`}>
           <BarChart3 className="w-8 h-8 text-slate-300 mx-auto mb-3" />
           <h3 className="text-base font-semibold text-slate-900">Todavía no hay pedidos</h3>
@@ -195,6 +197,8 @@ export default function AnalyticsDashboard() {
         </div>
       )}
 
+      {ready && (
+        <>
       <section className="grid grid-cols-2 lg:grid-cols-6 gap-3">
         {stats.map(({ label, value, hint, Icon }) => (
           <div key={label} className={`${card} p-4`}>
@@ -359,6 +363,8 @@ export default function AnalyticsDashboard() {
           Events Manager <ExternalLink className="w-3.5 h-3.5" />
         </a>
       </section>
+        </>
+      )}
     </div>
   );
 }

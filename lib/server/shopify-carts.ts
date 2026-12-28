@@ -5,13 +5,13 @@
 // Konnexa sends the "recuperar_carrito" template with Confirmar pedido / No, gracias. "Confirmar pedido" creates the
 // order in Konnexa (contraentrega), like any other.
 import { createHmac, timingSafeEqual } from 'crypto';
-import { changeSetting, db, createOrder, cloudEnabled, settingRow as read } from '@/lib/server/db';
+import { changeSetting, db, createOrder, cloudEnabled, newOrderNumber, settingRow as read } from '@/lib/server/db';
 import { recordOutbound, linkConversationOrder } from '@/lib/server/wa-store';
 import { ordersOfPhone } from '@/lib/server/orders-by-phone';
 import { listTemplates, sendText, whatsappEnabled, sendCartTemplate } from '@/lib/server/whatsapp';
 import { CART_PRESET } from '@/lib/wa-templates';
 import { normalizePhone } from '@/lib/phone';
-import { requestOrgSync } from '@/lib/server/tenant';
+import { eachUntil } from '@/lib/server/parallel';
 import { localPhoneDigits } from '@/lib/order-form';
 import type { OrderItem } from '@/lib/types';
 
@@ -53,8 +53,7 @@ export interface ShopifyCart {
 
 const SETTINGS = 'shopify';
 const CARTS = 'shopify_carts';
-const KEEP_DAYS = 10;
-const MAX_CARTS = 400;
+const KEEP_DAYS = 15;
 const MAX_AGE_TO_WRITE_H = 48; // older carts aren't written to (too late, and outside what the customer expects)
 
 async function write(id: string, data: unknown) {
@@ -69,30 +68,62 @@ export async function getShopifySettings(): Promise<ShopifySettings> {
 }
 export const saveShopifySettings = (s: ShopifySettings) => write(SETTINGS, s);
 
-export async function getCarts(): Promise<Record<string, ShopifyCart>> {
-  return (await read<{ items?: Record<string, ShopifyCart> }>(CARTS))?.items || {};
+// Each cart has its own row, "cart:<token>". They used to be one list per store with the latest 400: a store with
+// thousands of checkouts a day lost the older ones within hours, and a customer answering later got "no disponible".
+const row = (token: string) => `cart:${token}`;
+const okToken = (token: string) => Boolean(token) && token.length <= 120;
+
+const checked = new Map<string, number>(); // store → when this server last saw there was no old list
+async function moveOldList() {
+  const d = await db();
+  if (Date.now() - (checked.get(d.orgId) || 0) < 5 * 60_000) return;
+  const old = await read<{ items?: Record<string, ShopifyCart> }>(CARTS);
+  if (old) {
+    const list = Object.values(old.items || {}).filter((c) => okToken(c?.token));
+    // A cart that already has its row keeps it: that one is newer.
+    if (list.length) {
+      const { error } = await d.from('settings').upsert(list.map((c) => ({ id: row(c.token), data: c })), { onConflict: 'org_id,id', ignoreDuplicates: true });
+      if (error) throw new Error(error.message);
+    }
+    const { error } = await d.from('settings').delete().eq('id', CARTS);
+    if (error) throw new Error(error.message);
+  }
+  checked.set(d.orgId, Date.now());
 }
-// fn changes the carts it gets. It may run again with newer ones (Shopify sends several notices at once), so it only calculates.
-async function changeCarts(fn: (items: Record<string, ShopifyCart>) => void) {
-  await changeSetting<{ items?: Record<string, ShopifyCart> }>(CARTS, (cur) => {
-    const items = { ...(cur?.items || {}) };
-    fn(items);
-    return { items: recent(items) };
+
+async function findCarts(filter: (q: any) => any): Promise<ShopifyCart[]> {
+  await moveOldList();
+  const { data, error } = await filter((await db()).from('settings').select('data').like('id', 'cart:%'));
+  if (error) throw new Error(error.message);
+  return (data || []).map((r: any) => r.data as ShopifyCart);
+}
+// The latest ones, for the panel.
+export const latestCarts = (limit = 300) => findCarts((q) => q.order('data->>updatedAt', { ascending: false }).limit(limit));
+export async function cartsOfPhones(phones: string[]): Promise<ShopifyCart[]> {
+  const list = Array.from(new Set(phones.filter(Boolean)));
+  const parts = Array.from({ length: Math.ceil(list.length / 200) }, (_, i) => list.slice(i * 200, i * 200 + 200));
+  return (await Promise.all(parts.map((p) => findCarts((q) => q.in('data->>phone', p))))).flat();
+}
+async function oneCart(token: string): Promise<ShopifyCart | null> {
+  await moveOldList();
+  return okToken(token) ? read<ShopifyCart>(row(token)) : null;
+}
+// fn gets the cart as it is now and returns what it must be (undefined = leave it). It may run again with a newer one
+// (Shopify sends several notices at once), so it only calculates. True when it was changed.
+async function changeCart(token: string, fn: (cur: ShopifyCart | null) => ShopifyCart | undefined): Promise<boolean> {
+  await moveOldList();
+  let changed = false;
+  await changeSetting<ShopifyCart>(row(token), (cur) => {
+    const next = fn(cur);
+    changed = next !== undefined;
+    return next;
   });
+  return changed;
 }
-function recent(items: Record<string, ShopifyCart>) {
-  // Keep the recent ones only.
-  const cut = Date.now() - KEEP_DAYS * 86400000;
-  const kept = Object.values(items)
-    .filter((c) => Date.parse(c.updatedAt) > cut)
-    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-    .slice(0, MAX_CARTS);
-  return Object.fromEntries(kept.map((c) => [c.token, c]));
-}
-async function patchCart(token: string, patch: Partial<ShopifyCart>) {
-  await changeCarts((all) => {
-    if (all[token]) all[token] = { ...all[token], ...patch };
-  });
+const patchCart = (token: string, patch: Partial<ShopifyCart>) => changeCart(token, (cur) => (cur ? { ...cur, ...patch } : undefined));
+
+export async function dropOldCarts() {
+  await (await db()).from('settings').delete().like('id', 'cart:%').lt('data->>updatedAt', new Date(Date.now() - KEEP_DAYS * 86400000).toISOString());
 }
 
 // ---------- webhook ----------
@@ -194,16 +225,13 @@ function cartFromCheckout(body: any, prev: ShopifyCart | undefined, now: string)
 // checkouts/create and checkouts/update: keep the cart (or mark it paid); orders/create: the customer bought.
 export async function handleShopifyEvent(topic: string, body: any): Promise<{ kept: boolean; why: string }> {
   const now = new Date().toISOString();
+  const bought = (c: ShopifyCart | null) => (c ? { ...c, status: (c.status === 'sent' ? 'recovered' : 'purchased') as CartStatus, note: 'Compró en Shopify.', updatedAt: now } : undefined);
   if (/^orders\//.test(topic)) {
     const token = body?.checkout_token || body?.cart_token;
     const phone = phoneOf(body);
-    await changeCarts((all) => {
-      for (const c of Object.values(all)) {
-        if ((token && c.token === token) || (phone && c.phone === phone && ['waiting', 'sent'].includes(c.status))) {
-          all[c.token] = { ...c, status: c.status === 'sent' ? 'recovered' : 'purchased', note: 'Compró en Shopify.', updatedAt: now };
-        }
-      }
-    });
+    const own = token ? await oneCart(String(token)) : null;
+    const others = phone ? await cartsOfPhones([phone]) : [];
+    for (const c of [...(own ? [own] : []), ...others.filter((x) => x.token !== own?.token && ['waiting', 'sent'].includes(x.status))]) await changeCart(c.token, bought);
     // Bring the order to Konnexa (and confirm it by WhatsApp) when the store turned it on.
     if (/^orders\/create/.test(topic)) {
       const r = await (await import('@/lib/server/shopify-orders')).importShopifyOrder(body);
@@ -220,20 +248,16 @@ export async function handleShopifyEvent(topic: string, body: any): Promise<{ ke
   const token = clean(body?.token || body?.cart_token || body?.id, 80);
   if (!token) return { kept: false, why: 'Sin identificador.' };
   if (body?.completed_at) {
-    await changeCarts((all) => {
-      const prev = all[token];
-      if (prev) all[token] = { ...prev, status: prev.status === 'sent' ? 'recovered' : 'purchased', note: 'Compró en Shopify.', updatedAt: now };
-    });
+    await changeCart(token, bought);
     return { kept: false, why: 'Ya terminó la compra.' };
   }
   const cart = cartFromCheckout(body, undefined, now);
   if (!cart) return { kept: false, why: phoneOf(body) ? 'Sin productos.' : 'Sin celular.' }; // nobody / nothing to write about
-  await changeCarts((all) => {
-    all[token] = cartFromCheckout(body, all[token], now)!;
-    // One message per customer: an older cart of the same phone still waiting is replaced by this one.
-    for (const c of Object.values(all))
-      if (c.token !== token && c.phone === cart.phone && c.status === 'waiting') all[c.token] = { ...c, status: 'skipped', note: 'Tiene un carrito más reciente.' };
-  });
+  await changeCart(token, (prev) => cartFromCheckout(body, prev || undefined, now)!);
+  // One message per customer: an older cart of the same phone still waiting is replaced by this one.
+  const older = (c: ShopifyCart) => c.status === 'waiting' && (c.updatedAt < now || (c.updatedAt === now && c.token < token));
+  for (const c of await cartsOfPhones([cart.phone]))
+    if (c.token !== token && older(c)) await changeCart(c.token, (cur) => (cur && older(cur) ? { ...cur, status: 'skipped', note: 'Tiene un carrito más reciente.' } : undefined));
   return { kept: true, why: `Carrito guardado (${cart.name || `+${cart.phone}`}).` };
 }
 
@@ -284,47 +308,46 @@ export async function sendCart(c: ShopifyCart): Promise<{ ok: boolean; error?: s
   return result.ok ? { ok: true } : { ok: false, error: result.error || 'error de WhatsApp' };
 }
 
-// Scheduled: carts that waited the store's delay and weren't paid.
-// One run at a time per store in this server (a webhook's timer and the scheduled task can meet).
-const running = new Map<string, Promise<unknown>>();
-export async function processCarts(now = new Date(), orgId?: string): Promise<{ sent: number; skipped: number; failed: number } | null> {
-  const org = orgId || requestOrgSync() || 'default';
-  const prev = running.get(org);
-  if (prev) await prev.catch(() => null);
-  const run = processCartsNow(now);
-  running.set(org, run);
-  try {
-    return await run;
-  } finally {
-    if (running.get(org) === run) running.delete(org);
-  }
+const BATCH = 200;
+const AT_ONCE = 6;
+
+// Marks the cart as sent before writing, so two runs (a webhook's timer and the scheduled task) never write twice.
+async function sendOnce(c: ShopifyCart, from: CartStatus[]): Promise<{ ok: boolean; error?: string } | null> {
+  const mine = await changeCart(c.token, (cur) => (cur && from.includes(cur.status) && cur.updatedAt === c.updatedAt ? { ...cur, status: 'sent', sentAt: new Date().toISOString(), note: undefined } : undefined));
+  if (!mine) return null;
+  const r = await sendCart(c).catch((e: any) => ({ ok: false as const, error: String(e?.message || e) }));
+  // Nothing went out: it goes back, unless the customer bought meanwhile.
+  if (!r.ok) await changeCart(c.token, (cur) => (cur?.status === 'sent' ? { ...cur, status: 'failed', sentAt: c.sentAt, note: r.error } : undefined));
+  return r;
 }
 
-async function processCartsNow(now = new Date()) {
+// Scheduled: carts that waited the store's delay and weren't paid.
+export async function processCarts(now = new Date(), deadline = Date.now() + 40_000): Promise<{ sent: number; skipped: number; failed: number } | null> {
   if (!cloudEnabled()) return null;
   const s = await getShopifySettings();
   if (!s.enabled) return null;
-  const all = await getCarts();
-  const due = Object.values(all).filter((c) => c.status === 'waiting' && now.getTime() - Date.parse(c.updatedAt) >= s.delayMinutes * 60000);
-  if (!due.length) return { sent: 0, skipped: 0, failed: 0 };
   const out = { sent: 0, skipped: 0, failed: 0 };
-  for (const c of due.slice(0, 20)) {
-    let patch: Partial<ShopifyCart>;
-    if (now.getTime() - Date.parse(c.updatedAt) > MAX_AGE_TO_WRITE_H * 3600000) patch = { status: 'skipped', note: 'Pasaron más de 48 horas.' };
-    else if (await orderedLately(c.phone, Date.parse(c.createdAt) - 3600000).catch(() => false)) patch = { status: 'skipped', note: 'Ya tiene un pedido en Konnexa.' };
-    else if (Object.values(all).some((o) => o.token !== c.token && o.phone === c.phone && o.sentAt && now.getTime() - Date.parse(o.sentAt) < 3 * 86400000))
-      patch = { status: 'skipped', note: 'Ya se le escribió por otro carrito hace poco.' };
-    else {
-      const r = await sendCart(c);
-      patch = r.ok ? { status: 'sent', sentAt: new Date().toISOString(), note: undefined } : { status: 'failed', note: r.error };
-    }
-    patch.status === 'sent' ? out.sent++ : patch.status === 'failed' ? out.failed++ : out.skipped++;
-    all[c.token] = { ...all[c.token], ...patch };
+  const skip = async (c: ShopifyCart, note: string) => {
+    if (await changeCart(c.token, (cur) => (cur?.status === 'waiting' && cur.updatedAt === c.updatedAt ? { ...cur, status: 'skipped', note } : undefined))) out.skipped++;
+  };
+  const one = async (c: ShopifyCart) => {
+    if (now.getTime() - Date.parse(c.updatedAt) > MAX_AGE_TO_WRITE_H * 3600000) return skip(c, 'Pasaron más de 48 horas.');
+    if (await orderedLately(c.phone, Date.parse(c.createdAt) - 3600000).catch(() => false)) return skip(c, 'Ya tiene un pedido en Konnexa.');
+    if ((await cartsOfPhones([c.phone])).some((o) => o.token !== c.token && o.sentAt && now.getTime() - Date.parse(o.sentAt) < 3 * 86400000)) return skip(c, 'Ya se le escribió por otro carrito hace poco.');
+    const r = await sendOnce(c, ['waiting']);
+    if (r) r.ok ? out.sent++ : out.failed++;
+  };
+  while (Date.now() < deadline) {
+    const due = await findCarts((q) =>
+      q
+        .eq('data->>status', 'waiting')
+        .lte('data->>updatedAt', new Date(now.getTime() - s.delayMinutes * 60000).toISOString())
+        .order('data->>updatedAt')
+        .limit(BATCH),
+    );
+    await eachUntil(due, AT_ONCE, deadline, one);
+    if (due.length < BATCH) break;
   }
-  // On top of what there is now: a webhook may have arrived meanwhile.
-  await changeCarts((fresh) => {
-    for (const c of due) if (fresh[c.token] && fresh[c.token].status === 'waiting') fresh[c.token] = { ...fresh[c.token], ...all[c.token], updatedAt: fresh[c.token].updatedAt };
-  });
   return out;
 }
 
@@ -332,8 +355,7 @@ async function processCartsNow(now = new Date()) {
 
 // "Confirmar pedido" / "No, gracias" on the cart template (payload cart_confirm:<token> / cart_cancel:<token>).
 export async function cartButton(phone: string, action: 'confirm' | 'cancel', token: string): Promise<string> {
-  const all = await getCarts();
-  const c = all[token];
+  const c = await oneCart(token);
   if (!c || c.phone !== phone) return 'Este carrito ya no está disponible. Si quieres hacer un pedido, escríbenos por aquí.';
   if (c.status === 'recovered' || c.orderId) return `Tu pedido ya quedó registrado${c.orderNumber ? ` (${c.orderNumber})` : ''} ✅ Si necesitas cambiar algo, escríbenos por aquí.`;
   if (action === 'cancel') {
@@ -345,7 +367,7 @@ export async function cartButton(phone: string, action: 'confirm' | 'cancel', to
   const units = c.items.reduce((s, i) => s + i.qty, 0);
   const order: OrderItem = {
     id: `ord-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
-    orderNumber: `CA-${Math.floor(10000 + Math.random() * 90000)}`, // CA = carrito abandonado (SH- = pedido de Shopify)
+    orderNumber: await newOrderNumber('CA'), // CA = carrito abandonado (SH- = pedido de Shopify)
     landingPageId: '',
     productName: c.items.map((i) => i.title).join(' + ').slice(0, 160),
     comboName: c.items.map((i) => `${i.qty} x ${i.title}`).join(', ').slice(0, 200),
@@ -378,30 +400,25 @@ export async function cartButton(phone: string, action: 'confirm' | 'cancel', to
 
 // "Enviar ahora": the template to the chosen carts, one by one (at most 50).
 export async function sendCarts(tokens: string[]): Promise<{ sent: number; failed: number; error?: string }> {
-  const all = await getCarts();
   const out: { sent: number; failed: number; error?: string } = { sent: 0, failed: 0 };
   for (const t of Array.from(new Set(tokens)).slice(0, 50)) {
-    const c = all[t];
+    const c = await oneCart(t);
     if (!c || !['waiting', 'failed'].includes(c.status)) continue;
-    const r = await sendCart(c);
-    if (r.ok) {
-      out.sent++;
-      all[t] = { ...c, status: 'sent', sentAt: new Date().toISOString(), note: undefined };
-    } else {
+    const r = await sendOnce(c, ['waiting', 'failed']);
+    if (!r) continue;
+    if (r.ok) out.sent++;
+    else {
       out.failed++;
       out.error = r.error;
-      // The template isn't ready or WhatsApp isn't connected: stop and leave the carts as they were.
-      if (/plantilla|WhatsApp no está conectado/.test(r.error || '')) break;
-      all[t] = { ...c, status: 'failed', note: r.error };
+      // The template isn't ready or WhatsApp isn't connected: stop and leave the cart as it was.
+      if (/plantilla|WhatsApp no está conectado/.test(r.error || '')) {
+        await changeCart(t, (cur) => (cur?.status === 'failed' ? { ...cur, status: c.status, note: c.note } : undefined));
+        break;
+      }
     }
   }
-  await changeCarts((fresh) => {
-    for (const t of tokens) if (fresh[t] && all[t]) fresh[t] = { ...fresh[t], status: all[t].status, sentAt: all[t].sentAt, note: all[t].note };
-  });
   return out;
 }
-
-export const markCartSent = (token: string) => patchCart(token, { status: 'sent', sentAt: new Date().toISOString(), note: undefined });
 
 export async function replyText(phone: string, text: string, orderId?: string) {
   const result = await sendText(phone, text);

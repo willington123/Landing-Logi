@@ -2,6 +2,7 @@
 // Woken up by /api/cron/run (Supabase pg_cron, cron-job.org or Vercel Cron) and, as a backup,
 // by landing visits and the panel (at most once every few minutes).
 import { timingSafeEqual } from 'crypto';
+import { waitUntil } from '@vercel/functions';
 import { cloudEnabled, db } from '@/lib/server/db';
 import { processCallQueue } from '@/lib/server/voice-actions';
 import { processWaFallback } from '@/lib/server/wa-actions';
@@ -27,6 +28,7 @@ export interface SchedulerInfo {
 }
 
 const BACKUP_EVERY_MS = 3 * 60 * 1000;
+const BACKUP_WITH_CRON_MS = 7 * 60 * 1000; // the scheduled task is alive and comes every 5 minutes: only if it's late
 
 export function cronAuthorized(authHeader: string | null, querySecret: string | null): 'ok' | 'missing' | 'denied' {
   const secret = (process.env.CRON_SECRET || '').trim();
@@ -136,7 +138,7 @@ async function runScheduledForOrg(origin: string | undefined, source: RunSource,
       .catch((e) => console.error('Estados de envío:', e));
   const [calls, whatsapp, followUps, reminders, comeBack] = await Promise.all([
     processCallQueue(origin).catch((e) => ({ error: String(e?.message || e) })),
-    processWaFallback().catch((e) => ({ sent: 0, failed: 0, error: String(e?.message || e) })),
+    processWaFallback(deadline).catch((e) => ({ sent: 0, failed: 0, error: String(e?.message || e) })),
     processFollowUps(new Date(), deadline).catch((e) => ({ sent: 0, skipped: 0, error: String(e?.message || e) })),
     processAppointmentReminders(new Date(), deadline).catch((e) => ({ sent: 0, failed: 0, error: String(e?.message || e) })),
     processComeBack(new Date(), deadline).catch((e) => ({ sent: 0, failed: 0, error: String(e?.message || e) })),
@@ -148,14 +150,14 @@ async function runScheduledForOrg(origin: string | undefined, source: RunSource,
   if (today.getUTCHours() === 8 && today.getUTCMinutes() < 5) {
     const { dropOldChats } = await import('@/lib/server/chat-rows');
     const ago = (days: number) => new Date(today.getTime() - days * 86400_000);
-    await Promise.all([dropOldChats('done', ago(60)), dropOldChats('auto', ago(8)), dropOldChats('here', ago(1)), dropOldChats('followup', ago(60))]).catch((e) => console.error('Chats antiguos:', e));
+    await Promise.all([dropOldChats('done', ago(60)), dropOldChats('auto', ago(8)), dropOldChats('here', ago(1)), dropOldChats('followup', ago(60)), (await import('@/lib/server/shopify-carts')).dropOldCarts()]).catch((e) => console.error('Chats antiguos:', e));
   }
   // The store's own flows: waits that ended and chats that went quiet.
   await processFlows(new Date(), deadline).catch((e) => console.error('Flujos:', e));
   // Mass sends whose time came, or left halfway: they go on after this run answers.
   await (await import('@/lib/server/broadcasts')).processBroadcasts(sendMs).catch((e) => console.error('Envíos masivos:', e));
   // Shopify abandoned carts whose wait ended.
-  await (await import('@/lib/server/shopify-carts')).processCarts(new Date()).catch((e) => console.error('Carritos Shopify:', e));
+  await (await import('@/lib/server/shopify-carts')).processCarts(new Date(), deadline).catch((e) => console.error('Carritos Shopify:', e));
   // Products running out.
   await (await import('@/lib/server/inventory')).processStockAlerts().catch((e) => console.error('Inventario:', e));
   // Guides whose notice from LogiGho never came (every 12 hours, only stores that saved its API keys).
@@ -173,8 +175,9 @@ async function runScheduledForOrg(origin: string | undefined, source: RunSource,
 }
 
 // Backup trigger: runs the scheduled work if nobody did in the last few minutes. Never throws.
-export async function maybeRunScheduled(origin: string | undefined, source: RunSource) {
-  return runWithOrg(integrationsOrg(), () => maybeRunScheduledForOrg(origin, source));
+// It goes on after the answer: whoever opened the panel used to wait for it, up to 40 seconds with several stores.
+export function maybeRunScheduled(origin: string | undefined, source: RunSource): void {
+  waitUntil(runWithOrg(integrationsOrg(), () => maybeRunScheduledForOrg(origin, source)));
 }
 
 let looked = 0; // this server asked a moment ago: with many visits there's no need to ask on each one
@@ -183,7 +186,8 @@ async function maybeRunScheduledForOrg(origin: string | undefined, source: RunSo
     if (!cloudEnabled() || Date.now() - looked < 30_000) return;
     looked = Date.now();
     const info = await getSchedulerInfo();
-    if (info.lastRunAt && Date.now() - new Date(info.lastRunAt).getTime() < BACKUP_EVERY_MS) return;
+    const cronAlive = info.lastCronAt && Date.now() - new Date(info.lastCronAt).getTime() < 3 * BACKUP_WITH_CRON_MS;
+    if (info.lastRunAt && Date.now() - new Date(info.lastRunAt).getTime() < (cronAlive ? BACKUP_WITH_CRON_MS : BACKUP_EVERY_MS)) return;
     await runScheduled(origin, source);
   } catch (e) {
     console.error('Tareas programadas (respaldo):', e);
