@@ -1,11 +1,11 @@
 // "Seguimiento": one message to customers who stopped answering without ordering.
 // Sent inside WhatsApp's free 24 h window (no paid template), written by Claude from the chat.
-import { isVoidStatus } from '@/lib/types';
-import { db, listOrders, settingRow } from '@/lib/server/db';
+import { db, settingRow } from '@/lib/server/db';
 import { getAutoSettings, getConversationAds, addNote } from '@/lib/server/crm-store';
 import { botConfigured, chatAssistant, chatHistory, getBotSettings, getBotStates, writeFollowUp } from '@/lib/server/bot';
 import { sendText, whatsappEnabled } from '@/lib/server/whatsapp';
-import { recordOutbound, samePhone } from '@/lib/server/wa-store';
+import { latestOrdersFor, recordOutbound } from '@/lib/server/wa-store';
+import { ordersOfPhone } from '@/lib/server/orders-by-phone';
 import { localTime } from '@/lib/crm';
 import type { AdRef } from '@/lib/ads';
 import { appointmentsForPhone, isAppointmentsBusiness } from '@/lib/server/agenda';
@@ -76,12 +76,11 @@ export async function processFollowUps(now = new Date(), deadline = Date.now() +
 
   // Already bought (with another chat or from a landing) in the last 30 days.
   const monthAgo = new Date(now.getTime() - 30 * 86400000).toISOString();
-  const orders = (await listOrders(1000)).filter((o) => o.createdAt >= monthAgo);
   const appointmentsBiz = await isAppointmentsBusiness();
 
   for (const c of candidates.slice(0, PER_RUN) as any[]) {
     if (Date.now() > deadline) break; // many stores: the next run (5 min) continues
-    if (orders.some((o) => samePhone(o as any, c.id))) {
+    if ((await ordersOfPhone(c.id, { since: monthAgo, limit: 1 })).length) {
       marks[c.id] = { at: now.toISOString(), sent: false, error: 'ya tiene pedido' };
       out.skipped++;
       continue;
@@ -123,12 +122,12 @@ export async function followUpStats(now = new Date()): Promise<{ sent: number; r
   const since = new Date(now.getTime() - 30 * 86400000).toISOString();
   const sent = Object.entries(await readMarks()).filter(([, m]) => m.sent && m.at >= since);
   if (!sent.length) return { sent: 0, recovered: 0, revenue: 0 };
-  const orders = (await listOrders(1000)).filter((o) => o.createdAt >= since && !isVoidStatus(o.status));
+  const orders = await latestOrdersFor(sent.map(([phone]) => phone));
   let recovered = 0;
   let revenue = 0;
   for (const [phone, m] of sent) {
-    const o = orders.find((x) => x.createdAt >= m.at && samePhone(x as any, phone));
-    if (o) {
+    const o = orders[phone];
+    if (o && o.createdAt >= m.at) {
       recovered++;
       revenue += Number(o.totalAmount) || 0;
     }

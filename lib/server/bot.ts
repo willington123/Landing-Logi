@@ -5,7 +5,8 @@ import { createHash } from 'crypto';
 import { reportSale } from '@/lib/server/conversions';
 import Anthropic from '@anthropic-ai/sdk';
 import { createOrder, db, getSettings, settingRow as readSetting } from '@/lib/server/db';
-import { linkConversationOrder, listMessages, samePhone, type WaMessage } from '@/lib/server/wa-store';
+import { linkConversationOrder, listMessages, type WaMessage } from '@/lib/server/wa-store';
+import { ordersOfPhone } from '@/lib/server/orders-by-phone';
 import { publicBaseUrl } from '@/lib/server/vapi';
 import { anthropicKey, platformClaudeKey } from '@/lib/server/integrations';
 import { addAiReply, addSaverReply } from '@/lib/server/billing';
@@ -489,34 +490,23 @@ async function sendProductMedia(
 }
 
 async function ordersFor(phone: string) {
-  const { data, error } = await (await db()).from('orders').select('data, status').order('created_at', { ascending: false }).limit(500);
-  if (error) throw new Error(error.message);
-  return (data || [])
-    .map((r) => ({ ...(r.data as OrderItem), status: r.status as OrderStatus }))
-    .filter((o) => samePhone(o, phone))
-    .slice(0, 10)
-    .map((o) => ({
-      pedido: o.orderNumber,
-      fecha: new Date(o.createdAt).toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Bogota' }),
-      producto: `${o.productName} - ${o.comboName}`,
-      total: money(o.totalAmount),
-      estado: waitsInWarehouse(o) ? 'con guía generada, por entregar a la transportadora' : STATUS_TEXT[o.status] || o.status,
-      ciudad: o.city,
-      ...(o.carrier ? { transportadora: o.carrier } : {}),
-      ...(o.trackingNumber ? { guia: o.trackingNumber } : {}),
-    }));
+  return (await ordersOfPhone(phone, { limit: 10 })).map((o) => ({
+    pedido: o.orderNumber,
+    fecha: new Date(o.createdAt).toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Bogota' }),
+    producto: `${o.productName} - ${o.comboName}`,
+    total: money(o.totalAmount),
+    estado: waitsInWarehouse(o) ? 'con guía generada, por entregar a la transportadora' : STATUS_TEXT[o.status] || o.status,
+    ciudad: o.city,
+    ...(o.carrier ? { transportadora: o.carrier } : {}),
+    ...(o.trackingNumber ? { guia: o.trackingNumber } : {}),
+  }));
 }
 
 // Context for every reply: this customer's orders that can still change.
 async function openOrdersText(phone: string): Promise<string> {
   const since = new Date(Date.now() - 14 * 24 * 3600 * 1000).toISOString();
-  const { data, error } = await (await db()).from('orders').select('data, status').gte('created_at', since).order('created_at', { ascending: false }).limit(500);
-  if (error) throw new Error(error.message);
   const closed: string[] = ['shipped', 'admitted', 'delivered', 'returned', 'cancelled', 'duplicate', 'no_coverage'];
-  const open = (data || [])
-    .map((r) => ({ ...(r.data as OrderItem), status: r.status as OrderStatus }))
-    .filter((o) => !closed.includes(o.status) && samePhone(o, phone))
-    .slice(0, 3);
+  const open = (await ordersOfPhone(phone, { since })).filter((o) => !closed.includes(o.status)).slice(0, 3);
   if (!open.length) return '';
   const lines = open.map((o) => `- ${o.orderNumber}: ${o.productName} - ${o.comboName}, ${money(o.totalAmount)}, para ${o.customerName} en ${o.address}, ${o.city}. Estado: ${STATUS_TEXT[o.status] || o.status}.`);
   return `Pedidos de este cliente que ya están registrados y aún no salen (no son nuevos):
@@ -549,14 +539,8 @@ const clean = (v: unknown, max = 200) => String(v ?? '').replace(/\s+/g, ' ').tr
 // The customer's newest order of this product that can still change (not shipped, delivered, returned or cancelled).
 async function openOrderFor(phone: string, landingId: string, same: string[] = []): Promise<OrderItem | null> {
   const since = new Date(Date.now() - 14 * 24 * 3600 * 1000).toISOString();
-  const { data, error } = await (await db()).from('orders').select('data, status').gte('created_at', since).order('created_at', { ascending: false }).limit(500);
-  if (error) throw new Error(error.message);
   const closed: string[] = ['shipped', 'admitted', 'delivered', 'returned', 'cancelled', 'duplicate', 'no_coverage'];
-  const row = (data || []).find((r) => {
-    const o = r.data as OrderItem;
-    return (o.landingPageId === landingId || same.includes(o.landingPageId)) && !closed.includes(r.status) && samePhone(o, phone);
-  });
-  return row ? { ...(row.data as OrderItem), status: row.status as OrderStatus } : null;
+  return (await ordersOfPhone(phone, { since })).find((o) => (o.landingPageId === landingId || same.includes(o.landingPageId)) && !closed.includes(o.status)) || null;
 }
 
 // Validates like the landing form, prices from the landing, and creates the order already confirmed.
@@ -996,11 +980,7 @@ async function productNames(): Promise<Map<string, string[]>> {
 async function recentOrderProducts(phone: string): Promise<string> {
   if (/^[mi]\d/.test(phone)) return '';
   const since = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString();
-  const { data } = await (await db()).from('orders').select('data').gte('created_at', since).order('created_at', { ascending: false }).limit(500);
-  return (data || [])
-    .map((r) => r.data as OrderItem)
-    .filter((o) => samePhone(o, phone))
-    .slice(0, 3)
+  return (await ordersOfPhone(phone, { since, limit: 3 }))
     .map((o) => [o.productName, ...((o as any).shopifyItems || []).map((i: any) => i?.title || '')].filter(Boolean).join(' '))
     .join(' ');
 }

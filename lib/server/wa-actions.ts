@@ -4,7 +4,8 @@ import { appointmentButton } from '@/lib/server/agenda-reminders';
 import { db, patchOrderData, updateOrderStatus } from '@/lib/server/db';
 import { normalizePhone } from '@/lib/server/meta-capi';
 import { asksConfirmation, confirmTemplateEnabled, formatMoney, isPlainYes, sendConfirmTemplate, sendMedia, sendText, type InboundMessage } from '@/lib/server/whatsapp';
-import { dueWaFallbackOrders, findOrderByNumber, findPendingOrder, linkConversationOrder, listMessages, recordInbound, recordOutbound, samePhone } from '@/lib/server/wa-store';
+import { dueWaFallbackOrders, findOrderByNumber, findPendingOrder, linkConversationOrder, listMessages, recordInbound, recordOutbound } from '@/lib/server/wa-store';
+import { ordersOfPhone } from '@/lib/server/orders-by-phone';
 import { getLandingInfo } from '@/lib/server/voice-store';
 import { autoSentRecently, getAutoSettings, noteAutoSent } from '@/lib/server/crm-store';
 import { fillQuickReply, isWorkingTime, matchRule } from '@/lib/crm';
@@ -100,8 +101,7 @@ export async function autoReply(m: InboundMessage) {
 
 // Stores an incoming message and acts on "Confirmar pedido" / "Cancelar".
 async function sendPendingGuidePhoto(phone: string) {
-  const { data } = await (await db()).from('orders').select('data').gte('created_at', new Date(Date.now() - 60 * 24 * 3600e3).toISOString()).order('created_at', { ascending: false }).limit(500);
-  const pending = (data || []).map((r: { data: unknown }) => r.data as OrderItem).filter((o: OrderItem) => o.guidePhotoPending && o.guidePhoto && samePhone(o, phone));
+  const pending = (await ordersOfPhone(phone, { since: new Date(Date.now() - 60 * 24 * 3600e3).toISOString() })).filter((o) => o.guidePhotoPending && o.guidePhoto);
   for (const o of pending) {
     await patchOrderData(o.id, { guidePhotoPending: false }); // first, so a second message can't send it twice
     const caption = `📦 Esta es la foto de la guía de tu pedido${o.trackingNumber ? ` (${o.trackingNumber})` : ''}.`;

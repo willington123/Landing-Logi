@@ -6,7 +6,8 @@
 // order in Konnexa (contraentrega), like any other.
 import { createHmac, timingSafeEqual } from 'crypto';
 import { db, createOrder, cloudEnabled, settingRow as read } from '@/lib/server/db';
-import { recordOutbound, linkConversationOrder, samePhone } from '@/lib/server/wa-store';
+import { recordOutbound, linkConversationOrder } from '@/lib/server/wa-store';
+import { ordersOfPhone } from '@/lib/server/orders-by-phone';
 import { listTemplates, sendText, whatsappEnabled, sendCartTemplate } from '@/lib/server/whatsapp';
 import { CART_PRESET } from '@/lib/wa-templates';
 import { normalizePhone } from '@/lib/phone';
@@ -259,8 +260,7 @@ async function cartTemplate(): Promise<{ status: string; lang: string } | null> 
 
 // Did this customer already order in Konnexa lately (e.g. with the contraentrega form)? Then don't write.
 async function orderedLately(phone: string, since: number): Promise<boolean> {
-  const { data } = await (await db()).from('orders').select('data, created_at').gte('created_at', new Date(since).toISOString()).limit(500);
-  return (data || []).some((r: any) => samePhone(r.data as OrderItem, phone));
+  return (await ordersOfPhone(phone, { since: new Date(since).toISOString(), limit: 1 })).length > 0;
 }
 
 export async function sendCart(c: ShopifyCart): Promise<{ ok: boolean; error?: string }> {

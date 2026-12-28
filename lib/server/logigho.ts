@@ -8,7 +8,7 @@ import { createHmac, timingSafeEqual } from 'crypto';
 import { db } from '@/lib/server/db';
 import { decrypt } from '@/lib/server/secrets';
 import { storedIntegrations, updateIntegrations } from '@/lib/server/integrations';
-import { samePhone } from '@/lib/server/wa-store';
+import { ordersOfPhone } from '@/lib/server/orders-by-phone';
 import { normalizePhone } from '@/lib/phone';
 import { applyShippingUpdate, findByExterno, linkOf } from '@/lib/server/pregona-hook';
 import { guideForms, isClosedText, isPaidGuide, sameGuide, shipStageOf, type ShipStage } from '@/lib/shipping';
@@ -99,14 +99,7 @@ export async function findOrderForGuide(guia: string, refs: string[], phone: str
   }
   const ph = normalizePhone(phone || '');
   if (ph && ph.length >= 10) {
-    const { data } = await d
-      .from('orders')
-      .select('data, status')
-      .gte('created_at', new Date(Date.now() - 30 * 86400_000).toISOString())
-      .not('status', 'in', VOID_STATUS_FILTER)
-      .order('created_at', { ascending: false })
-      .limit(1500);
-    const mine = read(data).filter((o) => samePhone(o, ph) && (!o.trackingNumber || sameGuide(o.trackingNumber, guia)));
+    const mine = (await ordersOfPhone(ph, { since: new Date(Date.now() - 30 * 86400_000).toISOString(), notVoid: true })).filter((o) => !o.trackingNumber || sameGuide(o.trackingNumber, guia));
     // The newest confirmed one without a guide yet, else the newest of the customer's.
     const best = mine.find((o) => ACTIVE.includes(o.status) && !o.trackingNumber) || mine.find((o) => ACTIVE.includes(o.status)) || mine[0];
     if (best) return { order: best, by: 'celular del cliente' };

@@ -2,6 +2,7 @@
 import { UNREADABLE_TEXT, UNREADABLE_TYPES, isUnreadable, readableBody } from '@/lib/wa-unreadable';
 import { randomUUID } from 'crypto';
 import { unreadSettled, type UnreadMsg } from '@/lib/unread';
+import { ordersOfPhone, phoneRowsFor, samePhone } from '@/lib/server/orders-by-phone';
 import { allRows, db, patchOrderData, settingRow } from '@/lib/server/db';
 import type { BotChatState } from '@/lib/bot';
 import { getConversationAds, isTiktokChat, markTiktokChat, mentionsTiktok, setConversationAd } from '@/lib/server/crm-store';
@@ -246,31 +247,11 @@ async function resendAudioAsMp3(row: any): Promise<boolean> {
 
 const digits = (v: string) => (v || '').replace(/\D/g, '');
 
-// An order belongs to a chat when it was placed or confirmed from that WhatsApp, the template went there, or its
-// contact phone (or the phone it had before a correction) is that number. The contact phone alone isn't enough:
-// many customers write from one number and give another one for the delivery.
-export function samePhone(order: OrderItem & { whatsapp?: { to?: string } }, phone: string): boolean {
-  if (order.whatsapp?.to === phone) return true;
-  if (order.whatsappFrom && digits(order.whatsappFrom) === digits(phone)) return true;
-  if (order.previousPhone && normalizePhone(order.previousPhone) === phone) return true;
-  if (normalizePhone(order.phone) === phone) return true;
-  const d = digits(order.phone);
-  return d.length >= 7 && phone.endsWith(d);
-}
-
 // The customer's most recent order still waiting for confirmation.
 // With a button payload order id, only that order counts (and only if it belongs to this phone),
 // so tapping a button on an old message never changes a different order.
 export async function findPendingOrder(phone: string, orderId?: string): Promise<OrderItem | null> {
-  const { data, error } = await (await db())
-    .from('orders')
-    .select('data, status')
-    .in('status', PENDING_STATUSES)
-    .order('created_at', { ascending: false })
-    .limit(300);
-  if (error) throw new Error(error.message);
-  const orders = (data || []).map((r) => ({ ...(r.data as OrderItem), status: r.status as OrderStatus }));
-  const mine = orders.filter((o) => samePhone(o, phone));
+  const mine = await ordersOfPhone(phone, { statuses: PENDING_STATUSES });
   if (orderId) return mine.find((o) => o.id === orderId) || null;
   return mine[0] || null;
 }
@@ -365,27 +346,9 @@ export async function listConversations(limit = 200, include: string[] = []) {
 
 // Newest order (last 60 days, not cancelled) of each phone, matched like samePhone.
 // maxAge: the list of phones may be that old (the chat list asks every few seconds).
-const phoneRows = new Map<string, { at: number; rows: any[] }>();
 export async function latestOrdersFor(phones: string[], maxAge = 0): Promise<Record<string, OrderSummary>> {
   if (!phones.length) return {};
-  // Only the phone fields, so this stays light even with many orders.
-  const d = await db();
-  const since = new Date(Date.now() - 60 * 86400_000).toISOString();
-  const kept = phoneRows.get(d.orgId);
-  const data = kept && Date.now() - kept.at < maxAge ? kept.rows : await allRows<any>((a, b) =>
-    d
-      .from('orders')
-      .select('id, phone:data->>phone, from:data->>whatsappFrom, prev:data->>previousPhone, to:data->whatsapp->>to')
-      .gte('created_at', since)
-      .not('status', 'in', VOID_STATUS_FILTER)
-      .order('created_at', { ascending: false })
-      .order('id', { ascending: false })
-      .range(a, b),
-  );
-  if (maxAge && data !== kept?.rows) {
-    if (phoneRows.size > 50) phoneRows.clear();
-    phoneRows.set(d.orgId, { at: Date.now(), rows: data });
-  }
+  const data = await phoneRowsFor(phones, new Date(Date.now() - 60 * 86400_000).toISOString(), maxAge);
   const out: Record<string, string> = {};
   for (const r of data) {
     const o = { phone: r.phone || '', whatsappFrom: r.from || undefined, previousPhone: r.prev || undefined, whatsapp: r.to ? { to: r.to } : undefined } as any;
