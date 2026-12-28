@@ -93,22 +93,35 @@ const toAccount = (a: any): AdAccount => ({
   business: a.business?.id ? { id: String(a.business.id), name: String(a.business.name || '') } : null,
 });
 
-export async function listAdAccounts(token: string): Promise<AdAccount[]> {
+const ACCOUNT_FIELDS = 'account_id,name,currency,account_status';
+
+async function readAdAccounts(token: string, fields: string): Promise<AdAccount[]> {
   const out: AdAccount[] = [];
-  let d = await graph('me/adaccounts', token, { fields: 'account_id,name,currency,account_status,business{id,name}', limit: '200' });
-  for (let page = 0; page < 10; page++) {
+  let after = '';
+  for (let page = 0; page < 11; page++) {
+    const d = await graph('me/adaccounts', token, { fields, limit: '200', ...(after ? { after } : {}) });
     out.push(...(d.data || []).map(toAccount));
-    const after = d.paging?.cursors?.after;
+    after = d.paging?.cursors?.after || '';
     if (!d.paging?.next || !after) break;
-    d = await graph('me/adaccounts', token, { fields: 'account_id,name,currency,account_status,business{id,name}', limit: '200', after });
   }
   return out;
+}
+
+// The portfolio's name only comes if the person also granted business_management (the button asks just for
+// ads_read): without it Meta refuses the whole request, so the list is read again without that field.
+export async function listAdAccounts(token: string): Promise<AdAccount[]> {
+  try {
+    return await readAdAccounts(token, `${ACCOUNT_FIELDS},business{id,name}`);
+  } catch (e: any) {
+    if (!/business_management/i.test(String(e?.message))) throw e;
+    return readAdAccounts(token, ACCOUNT_FIELDS);
+  }
 }
 
 export const cleanAccountId = (v: unknown) => String(v ?? '').replace(/^act_/i, '').replace(/\D/g, '').slice(0, 25);
 
 export async function adAccount(token: string, accountId: string): Promise<AdAccount> {
-  return toAccount(await graph(`act_${accountId}`, token, { fields: 'account_id,name,currency,account_status' }));
+  return toAccount(await graph(`act_${accountId}`, token, { fields: ACCOUNT_FIELDS }));
 }
 
 // ---------- reading spend and creatives ----------
