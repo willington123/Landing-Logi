@@ -25,7 +25,7 @@ export async function GET() {
       platformAdmin: isPlatformAdmin(user?.email),
       businessType: appointments ? 'appointments' : 'store',
       plan: sub
-        ? { id: sub.plan, name: sub.planInfo.name, status: sub.status, effective: sub.effective, daysLeft: sub.daysLeft, panelLocked: sub.panelLocked, landingsOff: sub.landingsOff, accessEndsAt: sub.accessEndsAt }
+        ? { id: sub.plan, name: sub.planInfo.name, status: sub.status, effective: sub.effective, daysLeft: sub.daysLeft, panelLocked: sub.panelLocked, landingsOff: sub.landingsOff, kind: sub.planInfo.kind, noSales: sub.noSales, staff: sub.effective === 'exempt' ? null : sub.planInfo.staff, accessEndsAt: sub.accessEndsAt }
         : null,
     });
   } catch (e) {

@@ -4,7 +4,7 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import { headers } from 'next/headers';
 import { rawDb } from '@/lib/server/supabase';
-import { access } from '@/lib/server/billing';
+import { NO_SALES, access } from '@/lib/server/billing';
 
 import { MAIN_ORG } from '@/lib/server/constants';
 export { MAIN_ORG };
@@ -24,9 +24,11 @@ export class PaymentRequired extends Error {
   status = 402;
 }
 const OPEN_WHEN_LOCKED = ['/api/account', '/api/billing', '/api/team', '/api/status', '/api/auth', '/api/admin'];
-function requestPath(): string {
+// What an agenda plan doesn't include: nothing new is created or changed there (reading and deleting still work).
+const SALES_ONLY = /^\/api\/(landings|landing\/generate|orders|inventory|pixels|dropi|shopify|integrations\/(dropi|hoko|pregona|logigho))(\/|$)/;
+function fromHeader(name: string): string {
   try {
-    return headers().get('x-lp-path') || '';
+    return headers().get(name) || '';
   } catch {
     return '';
   }
@@ -98,9 +100,11 @@ export async function currentOrgId(): Promise<string> {
   if (!s) throw new AuthError('No autorizado. Inicia sesión en el panel.');
   const m = await membership(s.uid, s.org, s.sv);
   if (!m.ok) throw new AuthError('Tu sesión ya no es válida. Vuelve a iniciar sesión.');
-  const path = requestPath();
-  if (path.startsWith('/api/') && !OPEN_WHEN_LOCKED.some((p) => path.startsWith(p)) && (await access(s.org)).locked) {
-    throw new PaymentRequired('Tu plan venció. Elige un plan en Plan y pagos para seguir usando el panel.');
+  const path = fromHeader('x-lp-path');
+  if (path.startsWith('/api/') && !OPEN_WHEN_LOCKED.some((p) => path.startsWith(p))) {
+    const plan = await access(s.org);
+    if (plan.locked) throw new PaymentRequired('Tu plan venció. Elige un plan en Plan y pagos para seguir usando el panel.');
+    if (plan.noSales && SALES_ONLY.test(path) && ['POST', 'PUT', 'PATCH'].includes(fromHeader('x-lp-method'))) throw new PaymentRequired(NO_SALES);
   }
   return s.org;
 }

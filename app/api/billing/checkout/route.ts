@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { checkoutUrl, createPayment, getPlans, wompiConfigured } from '@/lib/server/billing';
+import { assertPlanFits, checkoutUrl, createPayment, getPlans, wompiConfigured } from '@/lib/server/billing';
 import { PREPAY } from '@/lib/plans';
 import { requireBillingManager } from '@/lib/server/billing-api';
 import { getUser } from '@/lib/server/accounts';
@@ -15,7 +15,9 @@ export async function POST(req: NextRequest) {
     const orgId = await requireBillingManager();
     if (!wompiConfigured()) return fail('Los pagos aún no están habilitados. Escríbenos para activar tu plan.', 503);
     const { plan, months } = await req.json().catch(() => ({}));
-    if (!(await getPlans()).some((p) => p.id === plan)) return fail('Plan no válido.');
+    const chosen = (await getPlans()).find((p) => p.id === plan);
+    if (!chosen) return fail('Plan no válido.');
+    await assertPlanFits(orgId, chosen);
     const m = PREPAY.some((x) => x.months === Number(months)) ? Number(months) : 1;
     const pay = await createPayment(orgId, plan, 'checkout', m);
     const me = await getUser(sessionUserId()!);

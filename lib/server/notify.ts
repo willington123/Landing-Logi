@@ -47,16 +47,18 @@ export function sendPasswordReset(p: { email: string; name: string | null; url: 
   return sendEmail({ to: p.email, subject: p.byAdmin ? 'Tu acceso a Konnexa' : 'Cambia tu contraseña de Konnexa', html, text });
 }
 
-export function sendWelcome(p: { email: string; name: string; store: string; trialEndsAt: string | null }) {
+export function sendWelcome(p: { email: string; name: string; store: string; appointments?: boolean; trialEndsAt: string | null }) {
   const { html, text } = emailLayout({
     title: `¡Bienvenido a Konnexa, ${esc(p.name)}!`,
     paragraphs: [
-      `Tu tienda <b>${esc(p.store)}</b> ya está lista. Tienes prueba gratis con todo lo del plan Pro${p.trialEndsAt ? ` hasta el <b>${date(p.trialEndsAt)}</b>` : ''}, sin tarjeta.`,
-      'Para empezar: <b>1.</b> crea tu primera landing subiendo la foto del producto, <b>2.</b> conecta tu WhatsApp en Integraciones para confirmar pedidos y <b>3.</b> activa el asistente con IA en Mensajes.',
+      `Tu ${p.appointments ? 'negocio' : 'tienda'} <b>${esc(p.store)}</b> ya está ${p.appointments ? 'listo' : 'lista'}. Tienes prueba gratis con ${p.appointments ? 'todas las funciones' : 'todo lo del plan Pro'}${p.trialEndsAt ? ` hasta el <b>${date(p.trialEndsAt)}</b>` : ''}, sin tarjeta.`,
+      p.appointments
+        ? 'Para empezar: <b>1.</b> crea tus servicios y tus profesionales en Agenda, <b>2.</b> publica tu página de reservas y comparte el código QR y <b>3.</b> conecta tu WhatsApp en Integraciones para enviar recordatorios.'
+        : 'Para empezar: <b>1.</b> crea tu primera landing subiendo la foto del producto, <b>2.</b> conecta tu WhatsApp en Integraciones para confirmar pedidos y <b>3.</b> activa el asistente con IA en Mensajes.',
     ],
     cta: { label: 'Ir a mi panel', url: `${base()}/dashboard` },
   });
-  return sendEmail({ to: p.email, subject: `Tu tienda ${p.store} está lista`, html, text });
+  return sendEmail({ to: p.email, subject: p.appointments ? `Tu agenda de ${p.store} está lista` : `Tu tienda ${p.store} está lista`, html, text });
 }
 
 export function notifyPaymentApproved(orgId: string, p: { planName: string; amountCents: number; periodEnd: string | null; method?: string | null }) {
@@ -93,7 +95,7 @@ export function notifyTrialEnding(orgId: string, p: { endsAt: string; daysLeft: 
     title: 'Tu prueba gratis está por terminar',
     paragraphs: [
       `La prueba de ${store} termina el <b>${date(p.endsAt)}</b>.`,
-      'Elige un plan para que tu panel, tus landings y tus confirmaciones sigan funcionando sin pausa. Si pagas antes, tu mes empieza cuando termine la prueba: no pierdes días.',
+      'Elige un plan para que tu panel y tus mensajes automáticos sigan funcionando sin pausa. Si pagas antes, tu mes empieza cuando termine la prueba: no pierdes días.',
     ],
     cta: { label: 'Elegir mi plan', url: `${base()}/plan` },
   }));
@@ -113,7 +115,7 @@ export function notifyPlanExpired(orgId: string, p: { graceUntil: string }) {
     subject: 'Tu plan de Konnexa venció',
     title: 'Tu plan venció',
     paragraphs: [
-      `El panel de ${store} quedó en pausa. Tus landings siguen recibiendo pedidos hasta el <b>${date(p.graceUntil)}</b>; después se pausan.`,
+      `El panel de ${store} quedó en pausa. Tus páginas públicas siguen funcionando hasta el <b>${date(p.graceUntil)}</b>; después se pausan.`,
       'No se borra nada: apenas elijas un plan, todo vuelve a funcionar.',
     ],
     cta: { label: 'Elegir un plan', url: `${base()}/plan` },

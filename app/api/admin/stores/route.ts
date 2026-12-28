@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { rawDb } from '@/lib/server/supabase';
-import { computeSub, extendPeriod, getPlans, getSubscription, updateSubscription, type SubRow } from '@/lib/server/billing';
+import { assertPlanFits, computeSub, extendPeriod, getPlans, getSubscription, updateSubscription, type SubRow } from '@/lib/server/billing';
 import { requirePlatformAdmin } from '@/lib/server/admin';
 import { fail, failFrom, ok } from '@/lib/server/http';
 import { randomBytes } from 'crypto';
@@ -70,6 +70,7 @@ export async function POST(req: NextRequest) {
       const plan = plans.find((p) => p.id === b.plan);
       const months = Math.min(12, Math.max(1, Math.round(Number(b.months) || 1)));
       if (!plan) return fail('Plan no válido.');
+      await assertPlanFits(orgId, plan);
       // Recorded as a manual payment (e.g. bank transfer or Nequi) so it shows in the history.
       await rawDb().from('payments').insert({
         id: `pay_${randomBytes(9).toString('base64url')}`,

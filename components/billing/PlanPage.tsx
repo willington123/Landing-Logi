@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Skeleton } from '@/components/layout/Loading';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Check, CheckCircle2, CreditCard, Landmark, Loader2, Lock, X } from 'lucide-react';
-import { STATUS_LABEL, cop, prepayTotal, type Plan, type SubStatus } from '@/lib/plans';
+import { STATUS_LABEL, carryDays, cop, planKind, prepayTotal, type Plan, type PlanKind, type SubStatus } from '@/lib/plans';
 import { fetchAccount } from '@/lib/account-client';
 
 interface Billing {
@@ -21,9 +21,12 @@ interface Billing {
     card: { brand: string | null; last4: string } | null;
     retries: number;
   };
+  appointments: boolean;
+  staff: { id: string; name: string }[]; // active professionals
+  leaning: string | null;
   plans: Plan[];
   extraStore: { firstStoreName: string } | null; // this store is one more of the owner's: it pays the "tienda extra" price
-  prices: { id: string; monthly: number; aiReplies: number }[];
+  prices: { id: string; extra: boolean; monthly: number; aiReplies: number }[];
   prepay: { months: number; discount: number; label: string }[];
   aiPack: { replies: number; price: number };
   ai: { credits: number; left: number; saver: { used: number; left: number } };
@@ -70,6 +73,78 @@ function Meter({ label, used, limit, soft }: { label: string; used: number; limi
   );
 }
 
+// From an agenda plan to one for selling: it is charged now and the paid days left become fewer, at the new price.
+const toSelling = (b: Billing, plan: Plan) => planKind(b.subscription.plan) === 'agenda' && plan.kind === 'store';
+
+// What changes with this plan, and who stays when the professionals don't fit in it.
+function BeforePaying({ b, plan, onStaff }: { b: Billing; plan: Plan; onStaff: () => Promise<unknown> }) {
+  const s = b.subscription;
+  const paying = s.effective === 'active' || s.effective === 'past_due';
+  const extra = plan.staff === null ? 0 : b.staff.length - plan.staff;
+  const [keep, setKeep] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const monthly = (id: string) => b.prices.find((x) => x.id === id)?.monthly || 0;
+  const notes: string[] = [];
+  if (plan.kind === 'agenda') {
+    if (!b.appointments) notes.push('Tu negocio pasa a trabajar con citas: el menú muestra la Agenda y el asistente agenda en vez de tomar pedidos.');
+    if (planKind(s.plan) === 'store') {
+      notes.push(`Este plan no incluye landings, pedidos, inventario ni envíos.${b.usage.landings ? ' Tus landings dejan de verse; no se borran.' : ''}${paying ? ' El cambio es inmediato.' : ''}`);
+      if (b.leaning) notes.push(`${b.leaning} deja de pagar precio de tienda extra: desde su próximo cobro paga el precio completo de su plan.`);
+    }
+  } else if (toSelling(b, plan) && s.daysLeft && paying) {
+    const days = Math.floor(carryDays(s.daysLeft, monthly(s.plan), monthly(plan.id)));
+    notes.push(`Te quedan ${s.daysLeft} días pagados de tu plan de agenda. Al precio del plan ${plan.name} equivalen a ${days} ${days === 1 ? 'día' : 'días'}, y se suman a tu nuevo periodo.`);
+  }
+  return (
+    <>
+      {notes.map((n) => (
+        <p key={n} className="text-[13px] text-slate-700 bg-slate-50 rounded-xl p-3">
+          {n}
+        </p>
+      ))}
+      {extra > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3 space-y-2">
+          <p className="text-[13px] text-slate-800">
+            Tienes {b.staff.length} profesionales activos y este plan permite {plan.staff}. {plan.staff === 1 ? 'Elige quién sigue.' : `Elige quiénes siguen (máximo ${plan.staff}).`} Los demás quedan apagados en tu agenda, sin borrar sus citas.
+          </p>
+          {b.staff.map((p) => (
+            <label key={p.id} className="flex items-center gap-2 text-[13px] text-slate-800">
+              <input
+                type={plan.staff === 1 ? 'radio' : 'checkbox'}
+                name="keep"
+                checked={keep.includes(p.id)}
+                disabled={plan.staff !== 1 && !keep.includes(p.id) && keep.length >= (plan.staff || 0)}
+                onChange={(e) => setKeep((k) => (plan.staff === 1 ? [p.id] : e.target.checked ? [...k, p.id] : k.filter((x) => x !== p.id)))}
+              />
+              {p.name}
+            </label>
+          ))}
+          {error && <p className="text-xs text-red-600">{error}</p>}
+          <button
+            disabled={busy || !keep.length}
+            onClick={async () => {
+              setBusy(true);
+              setError('');
+              try {
+                await call('/api/billing/staff', 'POST', { keep });
+                await onStaff();
+              } catch (e: any) {
+                setError(e.message);
+              } finally {
+                setBusy(false);
+              }
+            }}
+            className="h-9 px-3 rounded-lg bg-slate-900 text-white text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+          >
+            {busy && <Loader2 className="w-4 h-4 animate-spin" />} Guardar y seguir
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
 // ---------- card payment (tokenized in the browser with Wompi's public key) ----------
 
 function CardForm({ b, plan, monthly, onDone, onClose }: { b: Billing; plan: Plan; monthly: number; onDone: (msg: string) => void; onClose: () => void }) {
@@ -79,7 +154,7 @@ function CardForm({ b, plan, monthly, onDone, onClose }: { b: Billing; plan: Pla
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sub = b.subscription;
-  const laterCharge = sub.effective === 'active' && (sub.daysLeft ?? 0) > 1; // the server saves the card and charges at renewal
+  const laterCharge = !toSelling(b, plan) && sub.effective === 'active' && (sub.daysLeft ?? 0) > 1; // the server saves the card and charges at renewal
   useEffect(() => {
     call('/api/billing/card').then(setTerms).catch((e) => setError(e.message));
     fetchAccount().then((r) => r.data?.user?.email && setF((x) => ({ ...x, email: r.data!.user!.email })));
@@ -131,7 +206,7 @@ function CardForm({ b, plan, monthly, onDone, onClose }: { b: Billing; plan: Pla
     <form onSubmit={submit} className="space-y-3">
       <div className="flex items-center justify-between">
         <p className="text-[15px] font-semibold text-slate-900">
-          Plan {plan.name} · {cop(plan.price)}/mes
+          Plan {plan.name} · {cop(monthly)}/mes
         </p>
         <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700" aria-label="Cerrar">
           <X className="w-5 h-5" />
@@ -195,6 +270,7 @@ export default function PlanPage() {
   const [mode, setMode] = useState<'pick' | 'card'>('pick');
   const [busy, setBusy] = useState<string | null>(null);
   const [months, setMonths] = useState(1);
+  const [list, setList] = useState<PlanKind | null>(params.get('ver') === 'vender' ? 'store' : null); // which price list; null = the one that fits this business
 
   const load = useCallback(() => call('/api/billing').then(setB).catch((e) => setError(e.message)), []);
   useEffect(() => {
@@ -235,7 +311,13 @@ export default function PlanPage() {
   const s = b.subscription;
   const current = b.plans.find((p) => p.id === s.plan) || b.plans[1];
   const isTrial = s.effective === 'trialing';
-  const priceOf = (p: Plan) => b.prices.find((x) => x.id === p.id) || { id: p.id, monthly: p.price, aiReplies: p.aiReplies };
+  // Who has paid sees the list of the plan they have; the others, the one of their type of business.
+  const paid = s.status !== 'trialing' && b.payments.some((p) => p.status === 'APPROVED' && p.plan !== 'aipack');
+  const kind: PlanKind = list || (paid ? planKind(s.plan) : b.appointments ? 'agenda' : 'store');
+  const plans = b.plans.filter((p) => p.kind === kind);
+  const cheapest = Math.min(...b.plans.filter((p) => p.kind === 'agenda').map((p) => p.price));
+  const misfit = Boolean(choosing && choosing.staff !== null && b.staff.length > choosing.staff);
+  const priceOf = (p: Plan) => b.prices.find((x) => x.id === p.id) || { id: p.id, extra: false, monthly: p.price, aiReplies: p.aiReplies };
   const disc = b.prepay.find((x) => x.months === months)?.discount || 0;
   const payCheckout = async (plan: Plan) => {
     setBusy(`checkout-${plan.id}`);
@@ -258,7 +340,7 @@ export default function PlanPage() {
           <div>
             <p className="text-xs text-slate-500">Tu plan</p>
             <h2 className="text-xl font-bold text-slate-900">
-              {s.effective === 'exempt' ? 'Plataforma (sin costo)' : current.name}{' '}
+              {s.effective === 'exempt' ? 'Plataforma (sin costo)' : isTrial && b.appointments ? 'Todas las funciones' : current.name}{' '}
               <span
                 className={`align-middle text-xs font-semibold px-2 py-0.5 rounded-full ${
                   s.effective === 'active' || s.effective === 'exempt' ? 'bg-emerald-50 text-emerald-700' : s.effective === 'trialing' ? 'bg-indigo-50 text-indigo-700' : 'bg-red-50 text-red-700'
@@ -292,9 +374,15 @@ export default function PlanPage() {
           )}
         </div>
         {s.effective !== 'exempt' && (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <Meter label="Landings" used={b.usage.landings} limit={current.landings} />
-            <Meter label="Pedidos este mes" used={b.usage.ordersThisMonth} limit={current.ordersPerMonth} soft />
+          <div className={`grid grid-cols-2 gap-3 ${b.appointments ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
+            {b.appointments ? (
+              <Meter label="Profesionales activos" used={b.staff.length} limit={current.staff} />
+            ) : (
+              <>
+                <Meter label="Landings" used={b.usage.landings} limit={current.landings} />
+                <Meter label="Pedidos este mes" used={b.usage.ordersThisMonth} limit={current.ordersPerMonth} soft />
+              </>
+            )}
             <Meter label="Personas del equipo" used={b.usage.members} limit={current.members} />
             <Meter label="Respuestas de IA gratis este mes" used={Math.round(b.usage.aiReplies)} limit={isTrial ? 100 : priceOf(current).aiReplies} />
           </div>
@@ -330,6 +418,14 @@ export default function PlanPage() {
 
       {/* Plans */}
       {s.effective !== 'exempt' && (
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h3 className="text-[15px] font-semibold text-slate-900">{kind === 'agenda' ? 'Planes para agendar' : 'Planes para vender'}</h3>
+          <button onClick={() => setList(kind === 'agenda' ? 'store' : 'agenda')} className="text-[13px] font-medium text-[#0A6CF0] hover:underline text-left">
+            {kind === 'agenda' ? '¿También vendes productos? Ver los planes para vender' : `¿Solo atiendes con citas? Ver los planes de agenda, desde ${cop(cheapest)}`}
+          </button>
+        </div>
+      )}
+      {s.effective !== 'exempt' && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 overflow-x-auto" role="tablist" aria-label="Meses a pagar">
             {b.prepay.map((x) => (
@@ -345,7 +441,7 @@ export default function PlanPage() {
               </button>
             ))}
           </div>
-          {b.extraStore && (
+          {b.extraStore && plans.every((p) => priceOf(p).extra) && (
             <p className="text-[12px] text-slate-600 sm:text-right">
               Esta es una <b>tienda extra</b>: tu primera tienda ({b.extraStore.firstStoreName}) paga el plan completo y esta paga menos.
             </p>
@@ -354,12 +450,12 @@ export default function PlanPage() {
       )}
       {s.effective !== 'exempt' && (
         <div className="grid md:grid-cols-3 gap-4">
-          {b.plans.map((p) => {
+          {plans.map((p) => {
             const isCurrent = p.id === s.plan && s.effective === 'active';
             const payAgain = p.id === s.plan && s.effective === 'past_due';
             return (
               <div key={p.id} className={`${card} p-5 flex flex-col ${p.highlight ? 'ring-2 ring-brand-blue/60' : ''}`}>
-                {p.highlight && <span className="self-start text-[11px] font-bold text-white bg-brand-gradient rounded-full px-2.5 py-0.5 mb-2">Más elegido</span>}
+                {p.highlight && <span className="self-start text-[11px] font-bold text-white bg-brand-gradient rounded-full px-2.5 py-0.5 mb-2">{p.kind === 'agenda' ? 'Recomendado' : 'Más elegido'}</span>}
                 <h3 className="text-lg font-bold text-slate-900">{p.name}</h3>
                 <p className="mt-1">
                   <span className="text-3xl font-bold text-slate-900">{cop(prepayTotal(priceOf(p).monthly, months) / months)}</span>
@@ -371,8 +467,8 @@ export default function PlanPage() {
                     {cop(prepayTotal(priceOf(p).monthly, months))} por {months} meses · ahorras {cop(priceOf(p).monthly * months - prepayTotal(priceOf(p).monthly, months))}
                   </p>
                 )}
-                {!b.extraStore && p.extraStorePrice > 0 && <p className="text-[12px] text-slate-500 mt-0.5">Cada tienda extra: {cop(p.extraStorePrice)}/mes</p>}
-                {b.extraStore && <p className="text-[12px] text-slate-500 mt-0.5">Precio de tienda extra · {priceOf(p).aiReplies.toLocaleString('es-CO')} respuestas de IA gratis</p>}
+                {!priceOf(p).extra && p.extraStorePrice > 0 && <p className="text-[12px] text-slate-500 mt-0.5">Cada {p.kind === 'agenda' ? 'negocio' : 'tienda'} extra: {cop(p.extraStorePrice)}/mes</p>}
+                {priceOf(p).extra && <p className="text-[12px] text-slate-500 mt-0.5">Precio de {p.kind === 'agenda' ? 'negocio' : 'tienda'} extra · {priceOf(p).aiReplies.toLocaleString('es-CO')} respuestas de IA gratis</p>}
                 <ul className="mt-4 space-y-1.5 flex-1">
                   {p.features.map((f) => (
                     <li key={f} className="text-[13px] text-slate-700 flex gap-2">
@@ -437,8 +533,8 @@ export default function PlanPage() {
 
       {/* Payment choice */}
       {choosing && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4" onMouseDown={(e) => e.target === e.currentTarget && setChoosing(null)}>
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6">
+        <div className="fixed inset-0 !mt-0 z-50 bg-slate-900/50 flex items-center justify-center p-4" onMouseDown={(e) => e.target === e.currentTarget && setChoosing(null)}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 max-h-[calc(100dvh-2rem)] overflow-y-auto">
             {!b.wompi.configured ? (
               <div className="space-y-3">
                 <p className="text-[15px] font-semibold text-slate-900">Plan {choosing.name}</p>
@@ -470,14 +566,15 @@ export default function PlanPage() {
                     <X className="w-5 h-5" />
                   </button>
                 </div>
-                <button onClick={() => setMode('card')} className="w-full text-left rounded-xl border border-slate-200 hover:border-slate-300 p-4 flex gap-3">
+                <BeforePaying b={b} plan={choosing} onStaff={load} />
+                <button onClick={() => setMode('card')} disabled={misfit} className="disabled:opacity-60 w-full text-left rounded-xl border border-slate-200 hover:border-slate-300 p-4 flex gap-3">
                   <CreditCard className="w-5 h-5 text-brand-navy shrink-0" />
                   <span>
                     <span className="block text-sm font-semibold text-slate-900">Tarjeta con cobro automático</span>
                     <span className="block text-xs text-slate-500">Se cobra cada mes sola ({cop(priceOf(choosing).monthly)}). Recomendado para no perder el servicio.</span>
                   </span>
                 </button>
-                <button onClick={() => payCheckout(choosing)} disabled={busy !== null} className="w-full text-left rounded-xl border border-slate-200 hover:border-slate-300 p-4 flex gap-3 disabled:opacity-60">
+                <button onClick={() => payCheckout(choosing)} disabled={busy !== null || misfit} className="w-full text-left rounded-xl border border-slate-200 hover:border-slate-300 p-4 flex gap-3 disabled:opacity-60">
                   {busy?.startsWith('checkout') ? <Loader2 className="w-5 h-5 animate-spin shrink-0" /> : <Landmark className="w-5 h-5 text-brand-navy shrink-0" />}
                   <span>
                     <span className="block text-sm font-semibold text-slate-900">

@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { rawDb } from '@/lib/server/supabase';
-import { acceptanceTokens, applyTransaction, chargeCard, createPayment, getPlans, getSubscription, savePaymentSource, updateSubscription, wompiConfigured } from '@/lib/server/billing';
+import { acceptanceTokens, applyTransaction, assertPlanFits, chargeCard, createPayment, getPlans, getSubscription, savePaymentSource, setAppointments, updateSubscription, wompiConfigured } from '@/lib/server/billing';
 import { requireBillingManager } from '@/lib/server/billing-api';
 import { normalizeEmail, validEmail } from '@/lib/server/accounts';
 import { fail, failFrom, ok } from '@/lib/server/http';
@@ -29,7 +29,9 @@ export async function POST(req: NextRequest) {
     const orgId = await requireBillingManager();
     if (!wompiConfigured()) return fail('Los pagos aún no están habilitados.', 503);
     const b = await req.json().catch(() => ({}));
-    if (!(await getPlans()).some((p) => p.id === b.plan)) return fail('Plan no válido.');
+    const chosen = (await getPlans()).find((p) => p.id === b.plan);
+    if (!chosen) return fail('Plan no válido.');
+    await assertPlanFits(orgId, chosen);
     const email = normalizeEmail(b.email);
     if (!validEmail(email)) return fail('Escribe el correo para las facturas.');
     if (!/^tok_[\w-]+$/.test(String(b.token || ''))) return fail('No se pudo leer la tarjeta. Vuelve a escribirla.');
@@ -46,7 +48,9 @@ export async function POST(req: NextRequest) {
       );
     }
     const sub = await getSubscription(orgId);
-    const paidTimeLeft = sub.effective === 'active' && sub.daysLeft !== null && sub.daysLeft > 1;
+    // From the agenda to selling it is charged now: the days left were paid at the agenda's price.
+    const paidTimeLeft = !(sub.noSales && chosen.kind === 'store') && sub.effective === 'active' && sub.daysLeft !== null && sub.daysLeft > 1;
+    if (paidTimeLeft && chosen.kind === 'agenda') await setAppointments(orgId);
     await updateSubscription(orgId, {
       payment_source_id: source.id,
       card_brand: source.brand || (b.brand ? String(b.brand).slice(0, 20) : null),

@@ -255,7 +255,8 @@ export async function getPublicLandingWithOrg(slugOrId: string): Promise<{ landi
   if (error) throw new Error(error.message);
   if (!data) return null;
   // A store whose plan ended more than a few days ago stops selling.
-  if ((await access(data.org_id as string)).landingsOff) return null;
+  const a = await access(data.org_id as string);
+  if (a.landingsOff || a.noSales) return null;
   return { landing: data.data as LandingPageConfig, orgId: data.org_id as string };
 }
 
