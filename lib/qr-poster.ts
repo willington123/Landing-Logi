@@ -3,7 +3,7 @@ import QRCode from 'qrcode';
 import { contrast, iconPaths, luminance, mix, type BookingLook, type IconId, type Palette } from '@/lib/booking-looks';
 
 export type QrFormat = 'poster' | 'story' | 'square' | 'card' | 'sticker' | 'code';
-export type QrStyle = 'color' | 'light' | 'shapes' | 'icons' | 'band' | 'frame' | 'photo';
+export type QrStyle = 'art' | 'color' | 'light' | 'shapes' | 'icons' | 'band' | 'frame' | 'photo';
 export type QrDots = 'soft' | 'round' | 'square';
 export const QR_SIZE: Record<QrFormat, [number, number]> = { poster: [2550, 3300], story: [1080, 1920], square: [1080, 1080], card: [2126, 1300], sticker: [1890, 1890], code: [1200, 1200] };
 
@@ -22,6 +22,7 @@ export interface QrDesign {
   headline: string;
   logo: HTMLImageElement | null;
   photo: HTMLImageElement | null;
+  art: HTMLImageElement | null; // look.art, loaded
   title: QrFont; // name and headline
   font: string; // small print
 }
@@ -129,12 +130,12 @@ function codePaths(url: string, dots: QrDots, logo: boolean) {
   return { n, data, eyes, logo: { at: from + 0.5, size: hole - 1 } };
 }
 
-function drawCode(c: Ctx, d: QrDesign, x: number, y: number, size: number) {
+function drawCode(c: Ctx, d: QrDesign, x: number, y: number, size: number, color = codeColor(d.palette)) {
   const p = codePaths(d.url, d.dots, Boolean(d.logo));
   c.save();
   c.translate(x, y);
   c.scale(size / p.n, size / p.n);
-  c.fillStyle = codeColor(d.palette);
+  c.fillStyle = color;
   c.fill(new Path2D(p.data));
   c.fill(new Path2D(p.eyes), 'evenodd');
   if (d.logo) {
@@ -363,8 +364,42 @@ function paint(c: Ctx, d: QrDesign, area: Box, parts: Placed[], unit: number, in
 
 // ---------- designs ----------
 
+// The finished posters: the name goes in their empty strip and the code in their blank square.
+function drawArt(c: Ctx, d: QrDesign, W: number, H: number) {
+  const { code, clear, ink, text } = d.look.art!;
+  const img = d.art!;
+  const h = (W * img.height) / img.width;
+  // On a letter page a little is cut off; in a story, the plain strips above and below get longer.
+  const top = (H - h) / 2;
+  if (H > h) {
+    // Six pixels wide first: stretching the row as is would leave visible streaks.
+    const strip = document.createElement('canvas');
+    strip.width = 6;
+    strip.height = 1;
+    const s = strip.getContext('2d')!;
+    for (const [row, y, tall] of [[0, 0, top + 2], [img.height - 8, top + h - 2, H - top - h + 2]]) {
+      s.drawImage(img, 0, row, img.width, 8, 0, 0, 6, 1);
+      c.drawImage(strip, 0.5, 0, 5, 1, 0, y, W, tall);
+    }
+  }
+  c.drawImage(img, 0, top, W, h);
+  drawCode(c, d, (code.x + code.size * 0.08) * W, top + (code.y + code.size * 0.08) * W, code.size * 0.84 * W, ink);
+  const from = H > h ? H * 0.09 : W * 0.045;
+  const area = { x: W * 0.08, y: from, w: W * 0.84, h: top + clear * W - from };
+  // Long names shrink until they fit in the strip.
+  let unit = W;
+  let parts = column(c, d, area, ['name', 'head'], unit, 0, 0.13);
+  const tall = () => parts[parts.length - 1].y + parts[parts.length - 1].h - parts[0].y;
+  while (tall() > area.h && unit > W * 0.5) parts = column(c, d, area, ['name', 'head'], (unit *= 0.93), 0, 0.13);
+  paint(c, d, area, parts, unit, text);
+  const foot = { ...area, y: top + h - W * 0.112, h: W * 0.1 };
+  const page = H < h; // printed: smaller and away from the edge, where home printers don't reach
+  paint(c, d, foot, [{ part: 'foot', y: foot.y - (page ? W * 0.015 : 0), h: 0 }], page ? W * 0.86 : W, text);
+}
+
 // Portrait and square pieces.
 function drawPiece(c: Ctx, d: QrDesign, W: number, H: number) {
+  if (d.style === 'art' && d.art && d.look.art && d.format !== 'square') return drawArt(c, d, W, H);
   const p = d.palette;
   const square = d.format === 'square';
   const unit = square ? W * 0.78 : W;

@@ -18,6 +18,7 @@ const FORMATS: { id: QrFormat; label: string; use: string }[] = [
   { id: 'code', label: 'Solo el código', use: 'Para tus propios diseños. El SVG se agranda sin perder calidad.' },
 ];
 const STYLES: { id: QrStyle; label: string }[] = [
+  { id: 'art', label: 'Profesional' },
   { id: 'shapes', label: 'Formas' },
   { id: 'frame', label: 'Foto con formas' },
   { id: 'band', label: 'Foto y franja' },
@@ -26,6 +27,7 @@ const STYLES: { id: QrStyle; label: string }[] = [
   { id: 'light', label: 'Dos tonos' },
   { id: 'color', label: 'Un color' },
 ];
+const PORTRAIT: QrFormat[] = ['poster', 'story'];
 // Small pieces have no room for every design.
 const FEWER: Partial<Record<QrFormat, QrStyle[]>> = { card: ['shapes', 'band', 'icons', 'photo', 'light', 'color'], sticker: ['shapes', 'icons', 'photo', 'light', 'color'] };
 const DOTS: { id: QrDots; label: string }[] = [
@@ -54,7 +56,7 @@ function Thumb({ design, label, on, onClick }: { design: QrDesign; label: string
 export default function QrDesigner({ agenda, name, link, suggested }: { agenda: AgendaSettings; name: string; link: string; suggested: LookId }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [format, setFormat] = useState<QrFormat>('poster');
-  const [style, setStyle] = useState<QrStyle>('shapes');
+  const [style, setStyle] = useState<QrStyle>(lookOf(suggested).art ? 'art' : 'shapes');
   const [lookId, setLookId] = useState<LookId>(suggested);
   const [palette, setPalette] = useState(0); // -1 = the store's own color
   const [dots, setDots] = useState<QrDots>('soft');
@@ -63,6 +65,7 @@ export default function QrDesigner({ agenda, name, link, suggested }: { agenda: 
   const [photoUrl, setPhotoUrl] = useState(agenda.bookingCover || agenda.bookingPhotos[0] || '');
   const [logo, setLogo] = useState<HTMLImageElement | null | undefined>(undefined); // undefined = loading
   const [photo, setPhoto] = useState<HTMLImageElement | null | undefined>(undefined);
+  const [art, setArt] = useState<{ id: LookId; img: HTMLImageElement | null } | null>(null);
   const [ready, setReady] = useState(''); // the look whose font is loaded
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
@@ -85,6 +88,13 @@ export default function QrDesigner({ agenda, name, link, suggested }: { agenda: 
     };
   }, [photoUrl]);
   useEffect(() => {
+    let live = true;
+    loadImage(look.art?.src || '').then((img) => live && setArt({ id: look.id, img }));
+    return () => {
+      live = false;
+    };
+  }, [look]);
+  useEffect(() => {
     try {
       setCanShare(Boolean(navigator.canShare?.({ files: [new File([''], 'qr.png', { type: 'image/png' })] })));
     } catch {}
@@ -103,9 +113,9 @@ export default function QrDesigner({ agenda, name, link, suggested }: { agenda: 
     };
   }, [look]);
 
-  const loaded = logo !== undefined && photo !== undefined && Boolean(ready);
+  const loaded = logo !== undefined && photo !== undefined && Boolean(ready) && art !== null;
   const design = useMemo<QrDesign | null>(() => {
-    if (!loaded || ready !== look.id) return null;
+    if (!loaded || ready !== look.id || art?.id !== look.id) return null;
     const body = getComputedStyle(document.body).fontFamily || 'sans-serif';
     const f = TITLE_FONTS[look.font];
     return {
@@ -119,11 +129,12 @@ export default function QrDesigner({ agenda, name, link, suggested }: { agenda: 
       headline,
       logo: logo || null,
       photo: photo || null,
+      art: art.img,
       title: look.font === 'inter' ? { family: body } : f,
       font: body,
     };
-  }, [loaded, ready, look, target, link, format, style, dots, palette, agenda.bookingColor, name, headline, logo, photo]);
-  const styles = STYLES.filter((s) => FEWER[format]?.includes(s.id) ?? true).filter((s) => s.id !== 'photo' || photo);
+  }, [loaded, ready, look, target, link, format, style, dots, palette, agenda.bookingColor, name, headline, logo, photo, art]);
+  const styles = STYLES.filter((s) => FEWER[format]?.includes(s.id) ?? true).filter((s) => (s.id === 'art' ? Boolean(design?.art) && PORTRAIT.includes(format) : s.id !== 'photo' || photo));
   const thumbs = useMemo(() => (design ? Object.fromEntries(STYLES.map((s) => [s.id, { ...design, style: s.id }])) : {}), [design]);
 
   useEffect(() => {
@@ -137,12 +148,15 @@ export default function QrDesigner({ agenda, name, link, suggested }: { agenda: 
   }, [design]);
   const chooseFormat = (f: QrFormat) => {
     setFormat(f);
+    if (style === 'art' && !PORTRAIT.includes(f)) return setStyle('shapes');
+    if (style === 'shapes' && look.art && PORTRAIT.includes(f) && !PORTRAIT.includes(format)) return setStyle('art');
     if (FEWER[f] && !FEWER[f]!.includes(style)) setStyle(style === 'frame' ? (f === 'card' ? 'band' : 'shapes') : 'shapes');
   };
   const chooseLook = (id: LookId) => {
     // A phrase written by hand stays.
     if (LOOKS.some((l) => l.headlines.includes(headline))) setHeadline(lookOf(id).headlines[0]);
     setLookId(id);
+    if (style === 'art' || style === 'shapes') setStyle(lookOf(id).art && PORTRAIT.includes(format) ? 'art' : 'shapes');
     if (palette > 0) setPalette(0);
   };
 
@@ -228,7 +242,7 @@ export default function QrDesigner({ agenda, name, link, suggested }: { agenda: 
                     </button>
                   )}
                   <label className="h-12 px-3 rounded-lg border border-dashed border-slate-300 text-[13px] font-medium text-slate-700 inline-flex items-center gap-1.5 cursor-pointer hover:border-slate-400 focus-within:ring-2 focus-within:ring-brand-navy/30">
-                    <ImagePlus className="w-4 h-4" /> Subir foto
+                    <ImagePlus className="w-4 h-4" /> Subir mi foto
                     <input
                       type="file"
                       accept="image/*"
@@ -238,7 +252,7 @@ export default function QrDesigner({ agenda, name, link, suggested }: { agenda: 
                         e.target.value = '';
                         if (!f) return;
                         setPhotoUrl(URL.createObjectURL(f));
-                        if (!['photo', 'band', 'frame'].includes(style)) setStyle(format === 'card' ? 'band' : format === 'sticker' ? 'photo' : 'frame');
+                        if (!['photo', 'band', 'frame'].includes(style)) setStyle(format === 'card' ? 'band' : format === 'sticker' || format === 'poster' || format === 'story' ? 'photo' : 'frame');
                       }}
                     />
                   </label>
@@ -247,7 +261,7 @@ export default function QrDesigner({ agenda, name, link, suggested }: { agenda: 
             </>
           )}
           <div className="flex flex-wrap gap-x-6 gap-y-4">
-            <div className="space-y-1.5">
+            <div className={style === 'art' && format !== 'code' ? 'hidden' : 'space-y-1.5'}>
               <span className={title}>Colores</span>
               <div className="flex gap-1.5">
                 {palettes.map(({ i, p }) => (

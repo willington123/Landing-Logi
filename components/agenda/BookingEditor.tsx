@@ -7,7 +7,7 @@ import { Skeleton } from '@/components/layout/Loading';
 import Link from 'next/link';
 import { CalendarDays, Check, Copy, ExternalLink, ImagePlus, Loader2, MessageCircle, X } from 'lucide-react';
 import { bookingInfo, slugify, type AgendaSettings, type Appointment } from '@/lib/agenda';
-import { guessLook, lookOf, LOOKS, patternUrl, type BookingLook, type HeaderId, type ListId } from '@/lib/booking-looks';
+import { guessLook, lookOf, LOOKS, luminance, patternUrl, type BookingLook, type HeaderId, type ListId } from '@/lib/booking-looks';
 import { TITLE_FONTS } from '@/components/agenda/booking-fonts';
 import QrDesigner from '@/components/agenda/QrDesigner';
 import ReviewsCard from '@/components/agenda/ReviewsCard';
@@ -39,7 +39,7 @@ function LookButton({ look, color, on, suggested, onClick }: { look: BookingLook
   return (
     <button type="button" aria-pressed={on} onClick={onClick} className={`text-left rounded-xl border-2 p-1 ${on ? 'border-[#0A6CF0]' : 'border-transparent hover:border-slate-200'}`}>
       <span className="block rounded-lg overflow-hidden border border-slate-200" style={{ background: bg }} aria-hidden="true">
-        <span className="block h-10" style={{ backgroundColor: color, backgroundImage: patternUrl(look, '#ffffff', 0.6), backgroundSize: '92px 75px' }} />
+        <span className="block h-10" style={{ backgroundColor: color, backgroundImage: patternUrl(look, luminance(color) > 0.4 ? '#0f172a' : '#ffffff', 0.6), backgroundSize: '92px 75px' }} />
         <span className={`block px-2 pt-1.5 pb-2 space-y-1.5 ${look.header === 'center' ? 'text-center' : ''}`}>
           <span className="block text-[13px] leading-none truncate" style={{ fontFamily: font.family, fontStyle: font.italic ? 'italic' : undefined, fontWeight: 700, textTransform: look.upper ? 'uppercase' : undefined, color: dark ? '#f4f4f2' : '#17212b' }}>
             Tu negocio
@@ -259,7 +259,7 @@ export default function BookingEditor() {
           )}
         </div>
 
-        {published && <QrDesigner key={agenda.bookingLook} suggested={agenda.bookingLook !== 'simple' ? agenda.bookingLook : guess} agenda={{ ...draft, bookingSlug: agenda.bookingSlug }} name={preview.business.name} link={liveLink} />}
+        {published && <QrDesigner key={agenda.bookingLook} suggested={lookOf(agenda.bookingLook).id === 'simple' ? guess : agenda.bookingLook} agenda={{ ...draft, bookingSlug: agenda.bookingSlug }} name={preview.business.name} link={liveLink} />}
 
         {/* look */}
         <div className={`${card} p-5 space-y-4`}>

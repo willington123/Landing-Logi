@@ -11,6 +11,14 @@ export interface Palette {
   b: string;
   c: string;
 }
+// A finished poster (public/qr, 3:4) with a blank square for the code. Measures are fractions of its width.
+export interface PosterArt {
+  src: string;
+  code: { x: number; y: number; size: number }; // the blank square
+  clear: number; // height of the empty strip on top, for the name
+  ink: string; // texts and code
+  text: string;
+}
 export interface BookingLook {
   id: LookId;
   label: string;
@@ -23,6 +31,7 @@ export interface BookingLook {
   icons: IconId[];
   palettes: Palette[]; // of the QR; the store's own color is offered too
   headlines: string[];
+  art?: PosterArt;
 }
 
 // Drawn on a 24 × 24 grid, as lines.
@@ -101,6 +110,7 @@ export const LOOKS: BookingLook[] = [
       { bg: '#F2EBDD', a: '#15181F', b: '#C1272D', c: '#2B5C9E' },
     ],
     headlines: ['Escanea y agenda tu corte', '¡Escanéame!', 'Tu corte, sin hacer fila'],
+    art: { src: '/qr/barber.webp', code: { x: 0.2238, y: 0.6106, size: 0.5506 }, clear: 0.298, ink: '#1A1214', text: '#FFFFFF' },
   },
   {
     id: 'dental',
@@ -118,6 +128,7 @@ export const LOOKS: BookingLook[] = [
       { bg: '#12756B', a: '#8DE3C8', b: '#F4FBFA', c: '#FFC36B' },
     ],
     headlines: ['Escanea y agenda tu valoración', 'Tu sonrisa empieza aquí', '¡Escanéame!'],
+    art: { src: '/qr/dental.webp', code: { x: 0.2624, y: 0.6971, size: 0.4742 }, clear: 0.3, ink: '#0B4F71', text: '#0B4F71' },
   },
   {
     id: 'vet',
@@ -135,6 +146,7 @@ export const LOOKS: BookingLook[] = [
       { bg: '#1B7F79', a: '#FFC93C', b: '#FFF4DC', c: '#FF7A48' },
     ],
     headlines: ['Escanea y agenda la cita de tu mascota', '¡Escanéame y ven a consentirlo!', '¡Escanéame!'],
+    art: { src: '/qr/vet.webp', code: { x: 0.2799, y: 0.5861, size: 0.4632 }, clear: 0.34, ink: '#3A2410', text: '#3A2410' },
   },
   {
     id: 'beauty',
@@ -152,6 +164,7 @@ export const LOOKS: BookingLook[] = [
       { bg: '#EADCF8', a: '#8A4FBF', b: '#FFFFFF', c: '#F08FB0' },
     ],
     headlines: ['Escanea y reserva tu momento', 'Tu próxima cita está aquí', '¡Escanéame!'],
+    art: { src: '/qr/beauty.webp', code: { x: 0.2403, y: 0.5718, size: 0.5193 }, clear: 0.3, ink: '#6B1838', text: '#6B1838' },
   },
   {
     id: 'spa',
@@ -169,6 +182,7 @@ export const LOOKS: BookingLook[] = [
       { bg: '#DDE8E4', a: '#4E8098', b: '#FFFFFF', c: '#90C2A5' },
     ],
     headlines: ['Escanea y regálate un descanso', 'Reserva tu momento de calma', '¡Escanéame!'],
+    art: { src: '/qr/spa.webp', code: { x: 0.2467, y: 0.5958, size: 0.5028 }, clear: 0.42, ink: '#2F4A3E', text: '#2F4A3E' },
   },
   {
     id: 'gym',
@@ -186,6 +200,7 @@ export const LOOKS: BookingLook[] = [
       { bg: '#1B2CC1', a: '#E9FF3F', b: '#FFFFFF', c: '#5CE1E6' },
     ],
     headlines: ['Escanea y reserva tu clase', 'Tu entreno empieza aquí', '¡Escanéame!'],
+    art: { src: '/qr/gym.webp', code: { x: 0.2523, y: 0.6713, size: 0.4926 }, clear: 0.262, ink: '#0B0B0C', text: '#FFFFFF' },
   },
   {
     id: 'health',

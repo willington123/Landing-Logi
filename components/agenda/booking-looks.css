@@ -16,7 +16,7 @@
 .bk[data-look] .rounded-xl { border-radius: calc(var(--bk-r) * .75); }
 .bk[data-look] :is(.border-\[var\(--bk\)\]) { border-color: var(--bk); }
 .bk[data-look] :is(.hover\:bg-slate-50, .hover\:bg-slate-100):hover { background-color: var(--bk-soft); }
-.bk[data-look] .bk-hero :is(h1, p, a, span) { color: #fff; }
+.bk[data-look] .bk-hero :is(h1, p, a, p *, a *) { color: #fff; }
 .bk[data-dark] .text-emerald-700 { color: #6ee7b7; }
 .bk[data-dark] .text-emerald-600 { color: #34d399; }
 .bk[data-dark] .bg-slate-200 { background-color: var(--bk-line); }
