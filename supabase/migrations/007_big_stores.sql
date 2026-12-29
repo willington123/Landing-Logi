@@ -16,5 +16,8 @@ create index if not exists orders_tracking_idx on public.orders (org_id, (data->
 create index if not exists orders_shopify_idx on public.orders (org_id, (data->>'shopifyId'));
 create index if not exists orders_number_idx on public.orders (org_id, order_number);
 
+-- The store's messages by date (the API for other programs reads them in that order).
+create index if not exists wa_messages_org_created_idx on public.wa_messages (org_id, created_at, id);
+
 -- The API learns about the new column.
 notify pgrst, 'reload schema';

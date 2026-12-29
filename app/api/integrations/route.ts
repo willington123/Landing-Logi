@@ -1,3 +1,4 @@
+import { apiKeys } from '@/lib/server/chat-api';
 import { NextRequest } from 'next/server';
 import { adsConfig, anthropicKey, capiConfig, platformClaudeKey, storedIntegrations, tiktokConfig, vapiConfig, waConfig } from '@/lib/server/integrations';
 import { UNLIMITED_AI } from '@/lib/server/billing';
@@ -88,6 +89,7 @@ export async function GET(req: NextRequest) {
         logigho: Boolean(s.logigho?.secret),
         shopify: Boolean(shopify?.secret && (shopify.enabled || shopify.importOrders)),
         mcp: Boolean(s.mcp?.key),
+        api: Boolean((await apiKeys()).length),
         pixels: s.pixels?.length || 0,
       },
       saved: { whatsapp: Boolean(s.whatsapp), vapi: Boolean(s.vapi), capi: Boolean(s.capi), tiktok: Boolean(s.tiktok) },

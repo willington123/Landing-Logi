@@ -11,6 +11,7 @@ import HokoConnection from '@/components/integrations/HokoConnection';
 import PregonaConnection from '@/components/integrations/PregonaConnection';
 import LogiGhoConnection from '@/components/integrations/LogiGhoConnection';
 import McpConnection from '@/components/integrations/McpConnection';
+import ChatApi from '@/components/integrations/ChatApi';
 import PhoneCallsCard from '@/components/integrations/PhoneCallsCard';
 import { AiIncluded, KeyConnection, MetaAdsConnection, VapiConnection, WhatsAppConnection, loadIntegrations, type IntegrationsInfo } from '@/components/integrations/Connections';
 import Sidebar from '@/components/layout/Sidebar';
@@ -648,6 +649,7 @@ function Integrations() {
       {open === 'whatsapp' && <WhatsAppCard status={waStatus} integ={integ} onChanged={reload} />}
       {open === 'ia' && <AiIncluded state={integ.anthropic} />}
       {open === 'mcp' && <McpConnection />}
+      {open === 'api' && <ChatApi />}
       {open === 'meta' && <MetaAdsConnection info={integ} onChanged={reload} />}
       {/* Store-wide tokens from before /pixeles: shown only while connected. */}
       {open === 'meta' && integ.capi.connected && (

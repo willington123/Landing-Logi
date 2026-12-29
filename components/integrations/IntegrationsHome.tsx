@@ -28,6 +28,7 @@ export const MODULES: Record<Brand, Module> = {
   celular: { id: 'celular', name: 'Tu celular', text: 'Llama a tus clientes con tu propia SIM.', guide: 'celular' },
   ia: { id: 'ia', name: 'Asistente con IA', text: 'Responde los chats y vende por ti.' },
   mcp: { id: 'mcp', name: 'Konnexa en Claude', text: 'Pregúntale a Claude por tus pedidos.', guide: 'mcp' },
+  api: { id: 'api', name: 'API de conversaciones', text: 'Deja que otro programa lea tus chats.' },
 };
 
 const GROUPS: [string, Brand[]][] = [
@@ -35,6 +36,7 @@ const GROUPS: [string, Brand[]][] = [
   ['Envíos', ['dropi', 'hoko', 'pregona', 'logigho']],
   ['Publicidad', ['meta', 'pixels', 'tiktok']],
   ['Llamadas e inteligencia artificial', ['vapi', 'celular', 'ia', 'mcp']],
+  ['Otros programas', ['api']],
 ];
 
 // The names of the tabs before each connection had its own page (saved links).
@@ -62,6 +64,8 @@ export function stateOf(id: Brand, i: IntegrationsInfo): State {
       return on(i.tiktok?.connected);
     case 'vapi':
       return on(i.vapi.connected);
+    case 'api':
+      return on(a?.api, 'Con llaves');
     case 'celular':
       return { tone: 'free', text: 'No hay que conectar nada' };
     case 'ia':
