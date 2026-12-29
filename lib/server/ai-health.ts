@@ -7,6 +7,7 @@
 import { rawDb } from '@/lib/server/supabase';
 import { integrationsOrg, requestOrgSync } from '@/lib/server/tenant';
 import { BOT_MODELS } from '@/lib/bot';
+import { soundJson } from '@/lib/server/sound-json';
 
 export type AiProblem = 'no_credit' | 'bad_key' | 'plan_used';
 export interface AiHealth {
@@ -149,7 +150,7 @@ export async function forgetAiProblem() {
 // fetch for the Anthropic SDK: reads each answer's cost and Claude's credit errors, without touching the answer.
 export function watchedFetch(): typeof fetch {
   return async (input: any, init?: any) => {
-    const res = await fetch(input, init);
+    const res = await fetch(input, init?.body ? { ...init, body: soundJson(init.body) } : init);
     const org = requestOrgSync();
     if (!org) return res;
     try {

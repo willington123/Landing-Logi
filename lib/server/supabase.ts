@@ -1,6 +1,7 @@
 // The Supabase client with the service role key (bypasses RLS). Server-only.
 // Most code must use db() from '@/lib/server/db', which limits every query to the current account (organization).
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { soundJson } from '@/lib/server/sound-json';
 
 // Accepts both naming styles Supabase uses (dashboard "Connect" snippet and API settings).
 const supabaseUrl = () => (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
@@ -21,7 +22,7 @@ export function rawDb(): SupabaseClient {
     client = createClient(supabaseUrl(), supabaseSecret(), {
       auth: { persistSession: false, autoRefreshToken: false },
       // Next.js caches fetch() by default; database reads must always be fresh.
-      global: { fetch: (input, init) => fetch(input, { ...init, cache: 'no-store' }) },
+      global: { fetch: (input, init) => fetch(input, { ...init, ...(init?.body ? { body: soundJson(init.body) } : {}), cache: 'no-store' }) },
     });
   }
   return client;

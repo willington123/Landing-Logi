@@ -6,6 +6,7 @@ import { adFromReferral, type AdRef } from '@/lib/ads';
 import { createHmac, timingSafeEqual } from 'crypto';
 import { waConfig, type WaConfig } from '@/lib/server/integrations';
 import { guessVars } from '@/lib/broadcast';
+import { soundJson } from '@/lib/server/sound-json';
 import { UNREADABLE_TEXT } from '@/lib/wa-unreadable';
 
 export const GRAPH_VERSION = process.env.META_GRAPH_VERSION || 'v26.0';
@@ -68,7 +69,7 @@ async function send(body: Record<string, unknown>, cfg?: WaConfig | null): Promi
     const res = await fetch(`${GRAPH}/${c.phoneNumberId}/messages`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${c.token}` },
-      body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', ...body }),
+      body: soundJson(JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', ...body })),
       signal: AbortSignal.timeout(8000),
       cache: 'no-store',
     });
@@ -207,39 +208,49 @@ async function templateShape(c: WaConfig, name: string, lang: string): Promise<T
   return shape;
 }
 
+type ConfirmVars = { name: string; product: string; total: string; city: string; address?: string };
+type ConfirmTemplate = { name: string; lang: string } | null;
+
 // Order confirmation template. Preset order: {{1}} name, {{2}} product, {{3}} total, {{4}} city; "pedido_en_proceso":
 // name, product, city, total. Quick-reply buttons (if the template has them) carry the order id, so the reply maps
 // to the exact order.
 // `template`: another approved template for this send (e.g. the one chosen for Shopify orders). Its data is
 // placed by the words before each {{n}} ("Hola {{1}}" = name, "de {{2}}" = product, "por" = total, "en" = city).
-export async function sendConfirmTemplate(
-  to: string,
-  vars: { name: string; product: string; total: string; city: string; address?: string },
-  orderId: string,
-  template?: { name: string; lang: string } | null,
-): Promise<SendResult & { text?: string }> {
+export async function sendConfirmTemplate(to: string, vars: ConfirmVars, orderId: string, template?: ConfirmTemplate): Promise<SendResult & { text?: string }> {
   if (social(to)) return NOT_WHATSAPP;
-  const c = await waConfig();
-  const tplName = template?.name || c?.confirmTemplate;
-  if (!c || !tplName) return { ok: false, error: 'Plantilla de confirmación no configurada' };
-  const lang = template?.name ? template.lang || 'es' : c.templateLang || 'es';
-  const shape = await templateShape(c, tplName, lang);
-  if (shape?.imageHeader) return { ok: false, error: `La plantilla «${tplName}» lleva foto: elige otra para confirmar pedidos.` };
-  let ordered = tplName === 'pedido_en_proceso' ? [vars.name, vars.product, vars.city, vars.total] : [vars.name, vars.product, vars.total, vars.city];
-  if (template?.name && shape) {
-    const cells = [vars.product, vars.total, vars.city, vars.address || vars.city];
-    ordered = guessVars(shape.body, shape.vars, ['Producto', 'Total', 'Ciudad', 'Dirección']).map((v) => (v.kind === 'name' ? vars.name : v.kind === 'col' ? cells[v.col] || vars.product : v.text || vars.name));
-  }
-  const values = shape ? ordered.slice(0, shape.vars) : ordered;
+  const f = await fillConfirm(vars, template);
+  if ('error' in f) return { ok: false, error: f.error };
+  const { c, tplName, lang, shape, values, text } = f;
   const components: any[] = [];
   if (values.length) components.push({ type: 'body', parameters: values.map(param) });
   // Each button says what it does by its text: "Actualizar datos" must never cancel the order.
   const actions = shape ? buttonActions(shape.replies) : (['confirm', 'cancel'] as const);
   actions.forEach((a, i) => components.push({ type: 'button', sub_type: 'quick_reply', index: String(i), parameters: [{ type: 'payload', payload: `${a}:${orderId}` }] }));
   const result = await send({ to, type: 'template', template: { name: tplName, language: { code: lang }, components } }, c);
-  // What the customer reads, for the chat.
+  return { ...result, text }; // text: what the customer reads, for the chat
+}
+
+// What the customer reads in the confirmation template, without sending it (null: Meta didn't give its text).
+export async function confirmText(vars: ConfirmVars, template?: ConfirmTemplate): Promise<string | null> {
+  const f = await fillConfirm(vars, template);
+  return ('text' in f && f.text) || null;
+}
+
+async function fillConfirm(vars: ConfirmVars, template?: ConfirmTemplate) {
+  const c = await waConfig();
+  const tplName = template?.name || c?.confirmTemplate;
+  if (!c || !tplName) return { error: 'Plantilla de confirmación no configurada' };
+  const lang = template?.name ? template.lang || 'es' : c.templateLang || 'es';
+  const shape = await templateShape(c, tplName, lang);
+  if (shape?.imageHeader) return { error: `La plantilla «${tplName}» lleva foto: elige otra para confirmar pedidos.` };
+  let ordered = tplName === 'pedido_en_proceso' ? [vars.name, vars.product, vars.city, vars.total] : [vars.name, vars.product, vars.total, vars.city];
+  if (template?.name && shape) {
+    const cells = [vars.product, vars.total, vars.city, vars.address || vars.city];
+    ordered = guessVars(shape.body, shape.vars, ['Producto', 'Total', 'Ciudad', 'Dirección']).map((v) => (v.kind === 'name' ? vars.name : v.kind === 'col' ? cells[v.col] || vars.product : v.text || vars.name));
+  }
+  const values = shape ? ordered.slice(0, shape.vars) : ordered;
   const text = shape?.body ? shape.body.replace(/\{\{(\d+)\}\}/g, (_, i) => values[Number(i) - 1] ?? '') : undefined;
-  return { ...result, text };
+  return { c, tplName, lang, shape, values, text };
 }
 
 // What each quick-reply button of an order template does, by its text: confirm ("Confirmar", "Sí"), cancel

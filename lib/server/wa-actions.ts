@@ -3,7 +3,7 @@ import { isUnreadable } from '@/lib/wa-unreadable';
 import { appointmentButton } from '@/lib/server/agenda-reminders';
 import { db, patchOrderData, updateOrderStatus } from '@/lib/server/db';
 import { normalizePhone } from '@/lib/server/meta-capi';
-import { asksConfirmation, confirmTemplateEnabled, formatMoney, isPlainYes, sendConfirmTemplate, sendMedia, sendText, type InboundMessage } from '@/lib/server/whatsapp';
+import { asksConfirmation, confirmTemplateEnabled, confirmText, formatMoney, isPlainYes, sendConfirmTemplate, sendMedia, sendText, type InboundMessage } from '@/lib/server/whatsapp';
 import { dueWaFallbackOrders, findOrderByNumber, findPendingOrder, linkConversationOrder, listMessages, recordInbound, recordOutbound, takeWaFallback } from '@/lib/server/wa-store';
 import { eachUntil } from '@/lib/server/parallel';
 import { ordersOfPhone } from '@/lib/server/orders-by-phone';
@@ -19,18 +19,26 @@ const firstName = (name: string) => ((name || '').trim().split(/\s+/)[0] || 'cli
 // Order id used in the buttons of the test message (Integrations → "Enviar mensaje de prueba").
 export const TEST_ORDER_ID = 'prueba';
 
+const confirmVars = (order: OrderItem, currency?: string) => ({
+  name: firstName(order.customerName),
+  // "1 x Horse Boost" already names the product (Shopify orders): don't repeat it.
+  product: order.comboName && order.comboName.includes(order.productName) ? order.comboName : `${order.productName} - ${order.comboName}`,
+  total: formatMoney(order.totalAmount, currency || 'COP'),
+  city: order.city,
+  address: order.address,
+});
+
+// The confirmation an order got, as the customer read it (with the template chosen today), for a chat that lost it.
+export async function confirmationText(order: OrderItem): Promise<string | null> {
+  const template = order.source === 'shopify' ? (await (await import('@/lib/server/shopify-carts')).getShopifySettings()).confirmTemplate : null;
+  return confirmText(confirmVars(order, (await getLandingInfo(order.landingPageId)).currency), template || null);
+}
+
 // Sends the confirmation template for a new order. Never throws.
 export async function sendOrderConfirmation(order: OrderItem, opts: { currency?: string; country?: string; template?: { name: string; lang: string } | null }) {
   if (!opts.template?.name && !(await confirmTemplateEnabled())) return null;
   const to = normalizePhone(order.phone, opts.country);
-  const vars = {
-    name: firstName(order.customerName),
-    // "1 x Horse Boost" already names the product (Shopify orders): don't repeat it.
-    product: order.comboName && order.comboName.includes(order.productName) ? order.comboName : `${order.productName} - ${order.comboName}`,
-    total: formatMoney(order.totalAmount, opts.currency || 'COP'),
-    city: order.city,
-    address: order.address,
-  };
+  const vars = confirmVars(order, opts.currency);
   const result = await sendConfirmTemplate(to, vars, order.id, opts.template);
   const body = result.text || `Plantilla de confirmación: ${vars.name}, ${vars.product}, ${vars.total}, ${vars.city}. [Confirmar pedido] [Cancelar]`;
   // Saved in the chat; a failed save is tried once more (otherwise the chat would start without the confirmation).
