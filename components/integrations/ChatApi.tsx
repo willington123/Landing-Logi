@@ -52,10 +52,18 @@ CONSULTAS (todas GET, respuesta JSON)
 
 4) /mensajes?desde=2026-01-31
    Los mensajes de todos los chats, del más antiguo al más reciente. «desde» es obligatorio. Sirve para tener una copia al día.
-   { "mensajes": [ { "id", "conversacion", "fecha", "de": "cliente|tienda", "asesor", "tipo", "texto", "transcripcion", "ubicacion", "estado": "recibido|enviado|entregado|leido|fallido", "archivo": { "tipo", "formato", "nombre", "descargar" } | null } ], "siguiente": "…" | null }
+   { "mensajes": [ { "id", "conversacion", "fecha", "de": "cliente|tienda", "asesor", "tipo", "texto", "transcripcion", "ubicacion", "estado": "recibido|enviado|entregado|leido|fallido", "archivo": { "tipo", "formato", "nombre", "descargar", "enlace" } | null } ], "siguiente": "…" | null }
 
 5) /mensajes/{id}/archivo
-   La foto, audio, video o documento del mensaje (la dirección llega en "archivo.descargar"). Puede responder con una redirección. Solo si la llave tiene ese permiso; si no, "descargar" es null. WhatsApp guarda los archivos de los clientes unos 30 días.
+   La foto, audio, video o documento del mensaje (la dirección llega en "archivo.descargar"). Puede responder con una redirección. Solo si la llave tiene ese permiso; si no, "descargar" y "enlace" son null.
+
+6) /mensajes/{id}/enlace
+   Un enlace directo al mismo archivo, que abre sin la llave: sirve para mostrarlo en un visor.
+   { "url", "vence_en": "…" | null, "formato" }
+   Los archivos de los clientes llevan un enlace firmado que vence en 1 hora: pídelo desde tu servidor cuando lo vayas a mostrar y pide otro al vencer, no lo guardes. Los de la tienda no vencen (vence_en es null). Mientras no venza, cualquiera que tenga el enlace puede abrir el archivo.
+
+CUÁNTO DURAN LOS ARCHIVOS DE LOS CLIENTES
+   WhatsApp solo los garantiza 7 días. Con el permiso de archivos, Konnexa los guarda al poco tiempo de llegar y los conserva 12 meses. Los que WhatsApp ya había borrado antes de activar el permiso no se pueden recuperar (404). Si pesan más de 50 MB no se guardan: descárgalos con «descargar» en los primeros 7 días.
 
 PARÁMETROS (1, 3 y 4)
 - desde, hasta: 2026-01-31 (día en hora de Colombia, «hasta» incluye ese día) o 2026-01-31T15:00:00Z.
@@ -189,7 +197,7 @@ export default function ChatApi() {
               <input id="api-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="Ej.: CRM de la agencia" className="mt-1 w-full max-w-sm h-10 rounded-lg border border-slate-200 px-3 text-[14px]" />
             </div>
             <Option on={phones} onChange={setPhones} title="Mostrar los celulares completos" text="Si no, salen como 312•••7789, también dentro de los mensajes." />
-            <Option on={files} onChange={setFiles} title="Dejar descargar fotos, audios y documentos" text="Si no, solo sabe que el mensaje traía un archivo." />
+            <Option on={files} onChange={setFiles} title="Dejar descargar fotos, audios y documentos" text="Konnexa guarda los que envíen tus clientes durante 12 meses, porque WhatsApp los borra. Si no lo marcas, el programa solo sabe que el mensaje traía un archivo." />
             <button type="submit" disabled={busy !== null || !name.trim()} className="h-10 px-4 rounded-lg bg-slate-900 text-white text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50">
               {busy === 'new' && <Loader2 className="w-4 h-4 animate-spin" />} Crear llave
             </button>

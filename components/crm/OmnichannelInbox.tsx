@@ -381,7 +381,7 @@ function MediaView({ m }: { m: WaMessage }) {
   const media = m.media!;
   const src = media.url || withChatOrg(`/api/whatsapp/media/${media.id}`);
   const saveAs = (name: string) => media.url || withChatOrg(`/api/whatsapp/media/${media.id}?name=${encodeURIComponent(media.filename || name)}`);
-  if (failed) return <p className="text-xs text-slate-500 italic">El archivo ya no está disponible en WhatsApp (se guarda unos 30 días).</p>;
+  if (failed) return <p className="text-xs text-slate-500 italic">El archivo ya no está disponible en WhatsApp (solo lo garantiza 7 días).</p>;
   if (media.kind === 'image' || media.kind === 'sticker')
     return (
       <>

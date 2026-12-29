@@ -10,7 +10,7 @@ export const maxDuration = 60;
 
 // The chats of one store for another program. Read-only; the key goes in Authorization: Bearer <llave>, never in the
 // address (addresses end up in logs). What it answers: INSTRUCTIONS in components/integrations/ChatApi.tsx.
-//   GET /conversaciones · /conversaciones/<id> · /conversaciones/<id>/mensajes · /mensajes?desde= · /mensajes/<id>/archivo
+//   GET /conversaciones · /conversaciones/<id> · /conversaciones/<id>/mensajes · /mensajes?desde= · /mensajes/<id>/archivo · /mensajes/<id>/enlace
 
 const json = (body: object, status = 200, headers: Record<string, string> = {}) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
 const no = (error: string, status: number, headers?: Record<string, string>) => json({ error }, status, headers);
@@ -31,13 +31,40 @@ async function sendFile(c: Caller, id: string) {
   if (!c.key.files) return no('Esta llave no tiene permiso para descargar archivos.', 403);
   const f = await fileOf(id);
   if (!f) return no('Ese mensaje no existe o no tiene archivo.', 404);
-  if (f.url) return NextResponse.redirect(f.url, { status: 302, headers: { 'Cache-Control': 'no-store' } });
+  if (f.media.url) return NextResponse.redirect(f.media.url, { status: 302, headers: { 'Cache-Control': 'no-store' } });
+  const { readFile, savedFile } = await import('@/lib/server/chat-files');
+  const saved = savedFile(f.row.payload);
+  const kept = saved && (await readFile(saved.path));
+  if (saved && !kept) return no(GONE, 404);
+  if (saved && kept) return fileAnswer(kept.stream(), saved.mime);
   const { fetchMedia } = await import('@/lib/server/whatsapp');
-  const r = await fetchMedia(f.id);
-  if (!r.ok) return no(`WhatsApp no entregó el archivo (los guarda unos 30 días): ${r.error}`, 404);
-  return new NextResponse(r.res.body, {
+  const r = await fetchMedia(f.media.id);
+  if (!r.ok) return no(`${GONE} ${r.error}`, 404);
+  return fileAnswer(r.res.body, r.mime);
+}
+
+// A link that opens on its own, for a viewer: the store's files are public; the customers' get a signed one.
+async function sendLink(c: Caller, id: string) {
+  if (!c.key.files) return no('Esta llave no tiene permiso para descargar archivos.', 403);
+  const f = await fileOf(id);
+  if (!f) return no('Ese mensaje no existe o no tiene archivo.', 404);
+  if (f.media.url) return json({ url: f.media.url, vence_en: null, formato: f.media.mime || null });
+  const { FileError, keepFile, signedLink } = await import('@/lib/server/chat-files');
+  try {
+    const saved = await keepFile(f.row);
+    const link = await signedLink(saved.path);
+    return link ? json({ url: link.url, vence_en: link.until, formato: saved.mime }) : no(GONE, 404);
+  } catch (e) {
+    if (e instanceof FileError) return e.final ? no(e.message, 413) : no(`${GONE} ${e.message}`, 404);
+    throw e;
+  }
+}
+
+const GONE = 'El archivo ya no está disponible.';
+function fileAnswer(body: ReadableStream | null, mime: string) {
+  return new NextResponse(body, {
     headers: {
-      'Content-Type': r.mime || 'application/octet-stream',
+      'Content-Type': mime || 'application/octet-stream',
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
       'Content-Disposition': 'attachment',
@@ -69,6 +96,7 @@ export async function GET(req: NextRequest, { params }: { params: { orgId: strin
       }
       if (what === 'mensajes' && !id) return json(await listMessagesOut(c, q));
       if (what === 'mensajes' && more === 'archivo' && !extra) return await sendFile(c, id);
+      if (what === 'mensajes' && more === 'enlace' && !extra) return await sendLink(c, id);
       return no('Esa dirección no existe en la API.', 404);
     } catch (e) {
       if (e instanceof ApiInputError) return no(e.message, 400);

@@ -150,7 +150,7 @@ async function runScheduledForOrg(origin: string | undefined, source: RunSource,
   if (today.getUTCHours() === 8 && today.getUTCMinutes() < 5) {
     const { dropOldChats } = await import('@/lib/server/chat-rows');
     const ago = (days: number) => new Date(today.getTime() - days * 86400_000);
-    await Promise.all([dropOldChats('done', ago(60)), dropOldChats('auto', ago(8)), dropOldChats('here', ago(1)), dropOldChats('followup', ago(60)), (await import('@/lib/server/shopify-carts')).dropOldCarts()]).catch((e) => console.error('Chats antiguos:', e));
+    await Promise.all([dropOldChats('done', ago(60)), dropOldChats('auto', ago(8)), dropOldChats('here', ago(1)), dropOldChats('followup', ago(60)), (await import('@/lib/server/shopify-carts')).dropOldCarts(), (await import('@/lib/server/chat-files')).dropOldFiles()]).catch((e) => console.error('Chats antiguos:', e));
   }
   // The store's own flows: waits that ended and chats that went quiet.
   await processFlows(new Date(), deadline).catch((e) => console.error('Flujos:', e));
@@ -164,6 +164,8 @@ async function runScheduledForOrg(origin: string | undefined, source: RunSource,
   if (source === 'cron') await (await import('@/lib/server/logigho-api')).processLogiGhoSync().catch((e) => console.error('LogiGho:', e));
   // Guide and status of the orders sent to Dropi (every hour).
   if (source === 'cron') await (await import('@/lib/server/dropi-sync')).processDropiSync().catch((e) => console.error('Dropi:', e));
+  // Files of the chats, before WhatsApp drops them (stores whose API key may read files).
+  await (await import('@/lib/server/chat-files')).saveChatFiles(deadline).catch((e) => console.error('Archivos de los chats:', e));
   // Keep what happened so the panel can explain it.
   const now = new Date().toISOString();
   const patch: Partial<SchedulerInfo> = {};

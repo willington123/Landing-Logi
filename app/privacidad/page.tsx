@@ -125,7 +125,8 @@ export default function PrivacyPage() {
         <h2 className={h2}>7. Cuánto tiempo los guardamos</h2>
         <p className={p}>
           Mientras la tienda tenga su cuenta activa y luego el tiempo necesario para cumplir obligaciones legales y contables. Cuando una tienda desconecta una cuenta de
-          Meta, dejamos de usar su token de inmediato y lo borramos.
+          Meta, dejamos de usar su token de inmediato y lo borramos. Las fotos, audios y documentos que los clientes envían por WhatsApp solo los guardamos si la tienda
+          autorizó a un programa suyo a leerlos: en un espacio privado y durante 12 meses.
         </p>
 
         <h2 className={h2}>8. Tus derechos</h2>
