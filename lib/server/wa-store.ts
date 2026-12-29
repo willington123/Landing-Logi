@@ -366,6 +366,9 @@ export async function getConversationWithOrder(id: string) {
   return { ...c, order: (c.order_id && orders[c.order_id]) || null };
 }
 
+const RESTORED = 'Plantilla de confirmación del pedido';
+const confirmationOf = async (o: OrderItem) => (await import('@/lib/server/wa-actions')).confirmationText(o).catch(() => null);
+
 // The order's confirmation template went out (the order says so) but its message isn't in the chat — e.g. saving it
 // failed when it was sent. Put it back so the chat starts with it: move it here if it was saved under another chat,
 // or add it from the order's record. Returns true when something changed.
@@ -384,18 +387,20 @@ export async function restoreConfirmation(conversationId: string, orderId: strin
     return !error;
   }
   const product = o.comboName && o.comboName.includes(o.productName) ? o.comboName : [o.productName, o.comboName].filter(Boolean).join(' - ');
+  const body = (await confirmationOf(o)) || `${RESTORED} ${o.orderNumber}: ${o.customerName || ''} · ${product} · $${Number(o.totalAmount || 0).toLocaleString('es-CO')}`;
   const { error } = await d.from('wa_messages').insert({
     id: randomUUID(),
     conversation_id: conversationId,
     wa_message_id: wa.messageId,
     direction: 'out',
     type: 'template',
-    body: `Plantilla de confirmación del pedido ${o.orderNumber}: ${o.customerName || ''} · ${product} · $${Number(o.totalAmount || 0).toLocaleString('es-CO')}`,
+    body,
     status: 'sent',
     error: null,
     order_id: orderId,
     created_at: wa.at,
   });
+  if (!error) await d.from('wa_conversations').update({ last_message: preview(body) }).eq('id', conversationId).like('last_message', `${RESTORED}%`);
   return !error;
 }
 
@@ -623,18 +628,25 @@ export async function templateRecipients24h(): Promise<number> {
 // chat is opened, those are rewritten once with the template's text from Meta (as the customer read it).
 const TEMPLATE_SUMMARY = /^\[([a-z0-9_]{1,512})\] ([\s\S]*)$/;
 export async function fixTemplateSummaries(conversationId: string, messages: WaMessage[], lastMessage?: string | null): Promise<WaMessage[]> {
-  const old = messages.filter((m) => m.direction === 'out' && m.type === 'template' && TEMPLATE_SUMMARY.test(m.body));
+  const restored = (m: WaMessage) => m.body.startsWith(RESTORED) && Boolean(m.order_id);
+  const old = messages.filter((m) => m.direction === 'out' && m.type === 'template' && (TEMPLATE_SUMMARY.test(m.body) || restored(m)));
   if (!old.length) return messages;
   const { templateText } = await import('@/lib/server/whatsapp');
   const fixed = new Map<string, string>();
   for (const m of old.slice(-50)) {
-    const [, name, values] = m.body.match(TEMPLATE_SUMMARY)!;
-    const text = await templateText({ name, lang: 'es' }, values ? values.split(' · ') : []).catch(() => null);
+    let text: string | null;
+    if (restored(m)) {
+      const { data } = await (await db()).from('orders').select('data').eq('id', m.order_id!).maybeSingle();
+      text = data?.data ? await confirmationOf(data.data as OrderItem) : null;
+    } else {
+      const [, name, values] = m.body.match(TEMPLATE_SUMMARY)!;
+      text = await templateText({ name, lang: 'es' }, values ? values.split(' · ') : []).catch(() => null);
+    }
     if (!text) continue;
     const { error } = await (await db()).from('wa_messages').update({ body: text }).eq('id', m.id);
     if (error) continue;
     fixed.set(m.id, text);
-    if (lastMessage && lastMessage === preview(m.body)) {
+    if (lastMessage && (lastMessage === preview(m.body) || (restored(m) && lastMessage.startsWith(RESTORED)))) {
       await (await db()).from('wa_conversations').update({ last_message: preview(text) }).eq('id', conversationId);
     }
   }
@@ -674,7 +686,7 @@ export async function restoreMissingChats(only?: string[]): Promise<number> {
     await upsertConversation(to, {
       name: o.customerName || null,
       order_id: id,
-      last_message: preview(`Plantilla de confirmación del pedido ${o.orderNumber}`),
+      last_message: preview(`${RESTORED} ${o.orderNumber}`),
       last_message_at: o.whatsapp!.at || new Date().toISOString(),
     });
     if (await restoreConfirmation(to, id, []).catch(() => false)) made++;
