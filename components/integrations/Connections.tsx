@@ -29,7 +29,7 @@ export interface IntegrationsInfo {
   capi: { connected: boolean; source?: 'env' | 'store'; token?: string | null; testCode?: string | null };
   tiktok?: { connected: boolean; source?: 'env' | 'store'; token?: string | null; testCode?: string | null };
   // The connections with their own card: only whether they're on, for the first screen.
-  apps?: { dropi: boolean; hoko: boolean; pregona: boolean; logigho: boolean; shopify: boolean; mcp: boolean; pixels: number } & Partial<Record<string, boolean | number>>;
+  apps?: { dropi: boolean; hoko: boolean; pregona: boolean; logigho: boolean; shopify: boolean; mcp: boolean; api: boolean; pixels: number } & Partial<Record<string, boolean | number>>;
   anthropic: { connected: boolean; left?: number | null; usedUp?: boolean; saver?: boolean };
   metaAds: {
     connected: boolean;

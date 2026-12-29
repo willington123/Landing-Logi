@@ -108,6 +108,10 @@ export default function PrivacyPage() {
             necesario para cada respuesta o imagen.
           </li>
           <li className={li}>Pagos de los planes: Wompi. Correos: Resend. Llamadas de confirmación, cuando la tienda las activa: Vapi y su operador telefónico.</li>
+          <li className={li}>
+            Programas que la propia tienda conecta (por ejemplo, su CRM), cuando ella crea una llave para que lean sus conversaciones. La tienda decide con quién los
+            comparte y puede quitar el acceso en cualquier momento.
+          </li>
           <li className={li}>Autoridades, cuando la ley lo exija.</li>
         </ul>
         <p className={`${p} mt-2`}>Algunos de estos proveedores procesan los datos fuera de Colombia, con medidas de seguridad adecuadas.</p>
