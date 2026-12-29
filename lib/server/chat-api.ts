@@ -204,7 +204,7 @@ function messageOut(c: Caller, m: any) {
     transcripcion: m.direction === 'in' ? show(m.payload?.transcript) : null,
     ubicacion: place && { latitud: place.lat, longitud: place.lng, nombre: show(place.name), direccion: show(place.address) },
     estado: STATE[m.status] || null,
-    archivo: file && { tipo: file.kind, formato: file.mime || null, nombre: show(file.filename), descargar: c.key.files ? `${c.base}/mensajes/${m.id}/archivo` : null },
+    archivo: file && { tipo: file.kind, formato: file.mime || null, nombre: show(file.filename), descargar: c.key.files ? `${c.base}/mensajes/${m.id}/archivo` : null, enlace: c.key.files ? `${c.base}/mensajes/${m.id}/enlace` : null },
   };
 }
 
@@ -225,8 +225,9 @@ export async function listMessagesOut(c: Caller, q: URLSearchParams, chatId?: st
   return { mensajes: page.map((m) => messageOut(c, m)), siguiente: rows.length > limit ? cursorOf(last.created_at, last.id) : null };
 }
 
-export async function fileOf(messageId: string): Promise<WaMedia | null> {
-  const { data, error } = await (await db()).from('wa_messages').select('payload').eq('id', messageId).maybeSingle();
+export async function fileOf(messageId: string): Promise<{ media: WaMedia; row: { id: string; created_at: string; payload: any } } | null> {
+  const { data, error } = await (await db()).from('wa_messages').select('id, created_at, payload').eq('id', messageId).maybeSingle();
   if (error) throw new Error(error.message);
-  return data ? mediaFromPayload(data.payload) : null;
+  const media = data && mediaFromPayload(data.payload);
+  return media ? { media, row: data as any } : null;
 }
