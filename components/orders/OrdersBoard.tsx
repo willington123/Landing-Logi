@@ -6,6 +6,7 @@ import OrderDate from '@/components/orders/OrderDate';
 import { OriginBadge } from '@/components/orders/OriginBadge';
 import { ShipPlaceBadge } from '@/components/orders/ShipPlace';
 import { RiskBadge } from '@/components/orders/RiskBox';
+import { DataChangeBadge } from '@/components/orders/ShippingBox';
 import { riskKey, type Risk } from '@/lib/risk';
 import React, { useMemo, useState } from 'react';
 import { orderOrgHeaders, storeColor } from '@/lib/inbox-stores';
@@ -208,6 +209,11 @@ export default function OrdersBoard({
                       {risks?.has(riskKey(o)) && (
                         <span className="inline-block mt-1 mr-1">
                           <RiskBadge risk={risks.get(riskKey(o))} />
+                        </span>
+                      )}
+                      {(o.dataChangeAt || o.correctedAt) && (
+                        <span className="inline-block mt-1 mr-1 empty:hidden">
+                          <DataChangeBadge order={o} risk={risks?.get(riskKey(o))} />
                         </span>
                       )}
                       {o._store && <span className={`inline-block mt-1 text-[10px] font-semibold px-1.5 py-0.5 rounded max-w-full truncate ${storeColor(o._org || currentStoreId || '')}`}>{o._store}</span>}

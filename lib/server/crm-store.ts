@@ -25,13 +25,18 @@ export async function saveQuickReplies(items: QuickReply[]) {
 
 // ---------- tags ----------
 
+interface TagList {
+  items?: CrmTag[];
+  made?: string[]; // tags Konnexa created by itself: if the store deletes one, it isn't created again
+}
+
 export async function getTags(): Promise<CrmTag[]> {
   const d = await readSetting<{ items?: CrmTag[] }>('wa_tags');
   return Array.isArray(d?.items) ? d!.items : DEFAULT_TAGS;
 }
 
 export async function saveTags(items: CrmTag[]) {
-  await writeSetting('wa_tags', { items });
+  await changeSetting<TagList>('wa_tags', (cur) => ({ ...cur, items }));
 }
 
 // Tags of these chats: { "<phone>": ["tagId", …] }.
@@ -309,6 +314,24 @@ export async function markTiktokChat(conversationId: string) {
 export async function isTiktokChat(conversationId: string): Promise<boolean> {
   const tag = findTag(await getTags(), TIKTOK_TAG.id, ['tiktok', 'tik tok']);
   return Boolean(tag && (await tagsOfChat(conversationId)).includes(tag.id));
+}
+
+// ---------- chats where the customer changed the order ----------
+const DATA_CHANGE_TAG: CrmTag = { id: 'cambio-datos', name: 'Cambio de datos', color: 'violet' };
+const dataChangeTag = (tags: CrmTag[]) => findTag(tags, DATA_CHANGE_TAG.id, ['Cambio de datos', 'Cambio de pedido', 'Cambio de datos del pedido']);
+
+// "Cambio de datos" on the chat (created the first time): address, name, quantity…, done or asked for.
+export async function tagDataChange(conversationId: string) {
+  let tag = dataChangeTag(await getTags());
+  if (!tag) {
+    const saved = await changeSetting<TagList>('wa_tags', (cur) => {
+      const items = Array.isArray(cur?.items) ? cur!.items! : DEFAULT_TAGS;
+      if (dataChangeTag(items) || cur?.made?.includes(DATA_CHANGE_TAG.id) || items.length >= 30) return undefined;
+      return { ...cur, items: [...items, DATA_CHANGE_TAG], made: [...(cur?.made || []), DATA_CHANGE_TAG.id] };
+    });
+    tag = dataChangeTag(saved?.items || []);
+  }
+  if (tag) await addConversationTags({ [conversationId]: [tag.id] });
 }
 
 // ---------- team members as advisors ----------

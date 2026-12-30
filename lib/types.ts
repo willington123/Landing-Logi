@@ -307,6 +307,7 @@ export interface OrderItem {
   confirmedVia?: string; // 'whatsapp' or 'call' when the customer confirmed there; 'manual' = typed by the team
   teamCalls?: import('@/lib/call-queue').TeamCall[]; // calls from the team's own phones (Llamadas), newest first, up to 20
   callAgainAt?: string | null; // Llamadas: not before this time
+  dataChangeAt?: string; // last time the customer changed, or asked to change, something of the order in the chat (label «Cambio de datos»)
   askedChange?: { text: string; at: string } | null; // quantity, product, price or cancellation asked in the chat: a person has to do it (lib/server/order-changes.ts)
   riskReviewed?: { at: string; by?: string | null; reasons: string[] } | null; // return risks the team already checked (lib/risk.ts)
   whatsappFrom?: string;

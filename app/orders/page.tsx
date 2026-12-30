@@ -11,7 +11,7 @@ import DropiOrderStatus from '@/components/orders/DropiOrderStatus';
 import HokoOrderStatus from '@/components/orders/HokoOrderStatus';
 import PregonaOrderStatus from '@/components/orders/PregonaOrderStatus';
 import OrderEditor from '@/components/orders/OrderEditor';
-import ShippingBox, { ShipBadges } from '@/components/orders/ShippingBox';
+import ShippingBox, { DataChangeBadge, ShipBadges } from '@/components/orders/ShippingBox';
 import ChatPeek, { type ChatPeekHandle } from '@/components/orders/ChatPeek';
 import OrderDate from '@/components/orders/OrderDate';
 import RiskBox, { RiskBadge } from '@/components/orders/RiskBox';
@@ -736,8 +736,8 @@ export default function OrdersPage() {
                       {order.city} · {order.comboName}
                     </p>
                     <OrderDate iso={order.createdAt} className="block text-xs text-slate-600" />
-                    <p className="text-[11px] font-mono text-slate-400 flex items-center gap-1.5">
-                      {order.orderNumber} <OriginBadge order={order} /> {storeTag(order)} <ShipBadges order={order} /> <RiskBadge risk={risks.get(riskKey(order))} />
+                    <p className="text-[11px] font-mono text-slate-400 flex flex-wrap items-center gap-1.5">
+                      {order.orderNumber} <OriginBadge order={order} /> {storeTag(order)} <ShipBadges order={order} /> <RiskBadge risk={risks.get(riskKey(order))} /> <DataChangeBadge order={order} risk={risks.get(riskKey(order))} />
                     </p>
                     <div className="mt-2 flex items-center justify-between gap-2">
                       <div className="flex flex-col items-start">
@@ -805,10 +805,10 @@ export default function OrdersPage() {
                       <td className="py-3.5 px-3 font-mono text-[13px] text-slate-500 whitespace-nowrap">
                         {order.orderNumber}
                         <OrderDate iso={order.createdAt} className="block font-sans text-xs text-slate-600" />
-                        <div className="mt-1 flex gap-1 font-sans">
+                        <div className="mt-1 flex flex-wrap gap-1 font-sans">
                           <OriginBadge order={order} />
                           {storeTag(order)}
-                          <ShipBadges order={order} /> <RiskBadge risk={risks.get(riskKey(order))} />
+                          <ShipBadges order={order} /> <RiskBadge risk={risks.get(riskKey(order))} /> <DataChangeBadge order={order} risk={risks.get(riskKey(order))} />
                         </div>
                       </td>
                       <td className="py-3.5 px-3">
