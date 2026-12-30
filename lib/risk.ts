@@ -4,7 +4,7 @@ import { CO_DEPARTMENTS } from '@/lib/co-departments';
 import { plainText } from '@/lib/global-search';
 import type { OrderItem, OrderStatus } from '@/lib/types';
 
-export type RiskId = 'returned' | 'cancelled' | 'address' | 'city' | 'hand';
+export type RiskId = 'change' | 'returned' | 'cancelled' | 'address' | 'city' | 'hand';
 export interface RiskReason {
   id: RiskId;
   text: string;
@@ -28,6 +28,11 @@ export const beforeLeaving = (o: Pick<OrderItem, 'status' | 'trackingNumber'>) =
 export const phoneKey = (phone?: string) => {
   const d = (phone || '').replace(/\D/g, '').slice(-10);
   return d.length >= 7 && !/^(\d)\1+$/.test(d) ? d : '';
+};
+// The customer asked in the chat for something a person has to change (quantity, product…) and nobody has done it yet.
+export const pendingChange = (o: Pick<OrderItem, 'askedChange' | 'riskReviewed'>) => {
+  const c = o.askedChange;
+  return c?.text && !(o.riskReviewed?.reasons.includes('change') && o.riskReviewed.at >= c.at) ? c.text : null;
 };
 const words = (t?: string) => plainText(t || '').replace(/[^a-z0-9]+/g, ' ').trim();
 export const cityKey = (o: Pick<OrderItem, 'city'>) => words(o.city).replace(/ d ?c$/, '');
@@ -90,6 +95,8 @@ export function orderRisks(orders: OrderItem[], history: Record<string, RiskHist
     if (!beforeLeaving(o)) continue;
     const org = o._org || '';
     const reasons: RiskReason[] = [];
+    const asked = pendingChange(o);
+    if (asked) reasons.push({ id: 'change', text: `Pidió en el chat: ${asked}`, points: HIGH_POINTS });
     const past = customers.get(`${org}|${phoneKey(o.phone)}`);
     const goodCustomer = Boolean(past && past.delivered && !past.returned);
     if (past?.returned)
@@ -109,7 +116,7 @@ export function orderRisks(orders: OrderItem[], history: Record<string, RiskHist
       if (o.status === 'confirmed_by_voice' && !o.confirmedVia && !o.callNotes) reasons.push({ id: 'hand', text: 'Se confirmó a mano: no quedó registrada una respuesta del cliente', points: 1 });
     }
     // What the team already checked doesn't count again; something new and clear does.
-    const seen = o.riskReviewed?.reasons || [];
+    const seen = (o.riskReviewed?.reasons || []).filter((x) => !(asked && x === 'change'));
     const points = reasons.reduce((n, r) => n + r.points, 0);
     if (points < MIN_POINTS || (seen.length && reasons.every((r) => seen.includes(r.id) || r.points < MIN_POINTS))) continue;
     out.set(riskKey(o), { level: points >= HIGH_POINTS ? 'high' : 'some', reasons: reasons.sort((a, b) => b.points - a.points) });

@@ -481,6 +481,7 @@ export async function editOrder(id: string, e: OrderEdit) {
     // A new product replaces the Shopify lines (the order is now that product).
     ...(productChanged && e.product ? { landingPageId: e.product.id, productName: e.product.name, shopifyItems: undefined } : {}),
     editedAt: new Date().toISOString(),
+    ...(unitsChanged || productChanged || e.totalAmount !== cur.totalAmount ? { askedChange: null } : {}), // what they asked for in the chat is done
   };
   const { error } = await (await db()).from('orders').update({ data }).eq('id', id);
   if (error) throw new Error(error.message);
