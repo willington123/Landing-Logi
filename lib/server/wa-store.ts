@@ -269,11 +269,11 @@ export async function findOrderByNumber(orderNumber: string, pendingOnly = false
 
 export type OrderSummary = Pick<
   OrderItem,
-  'id' | 'orderNumber' | 'productName' | 'comboName' | 'totalAmount' | 'status' | 'city' | 'department' | 'address' | 'customerName' | 'phone' | 'createdAt' | 'carrier' | 'trackingNumber' | 'trackingUrl' | 'adId' | 'adHeadline' | 'source'
+  'id' | 'orderNumber' | 'productName' | 'comboName' | 'totalAmount' | 'status' | 'city' | 'department' | 'address' | 'customerName' | 'phone' | 'createdAt' | 'carrier' | 'trackingNumber' | 'trackingUrl' | 'adId' | 'adHeadline' | 'source' | 'askedChange' | 'riskReviewed'
 >;
 
 // Only what the chat list shows: the whole order (texts, call transcripts) every few seconds was most of the traffic.
-const SUMMARY_FIELDS = ['orderNumber', 'productName', 'comboName', 'totalAmount', 'city', 'department', 'address', 'customerName', 'phone', 'createdAt', 'carrier', 'trackingNumber', 'trackingUrl', 'adId', 'adHeadline', 'source'];
+const SUMMARY_FIELDS = ['orderNumber', 'productName', 'comboName', 'totalAmount', 'city', 'department', 'address', 'customerName', 'phone', 'createdAt', 'carrier', 'trackingNumber', 'trackingUrl', 'adId', 'adHeadline', 'source', 'askedChange', 'riskReviewed'];
 const SUMMARY_COLUMNS = ['id', 'status', ...SUMMARY_FIELDS.map((f) => `${f}:data->${f}`)].join(', ');
 async function orderSummaries(ids: string[]): Promise<Record<string, OrderSummary>> {
   if (!ids.length) return {};
@@ -297,6 +297,8 @@ async function orderSummaries(ids: string[]): Promise<Record<string, OrderSummar
       customerName: o.customerName,
       phone: o.phone,
       createdAt: o.createdAt,
+      askedChange: o.askedChange || null,
+      riskReviewed: o.riskReviewed || null,
       carrier: o.carrier || null,
       trackingNumber: o.trackingNumber || null,
       trackingUrl: o.trackingUrl || null,

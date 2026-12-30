@@ -9,6 +9,8 @@ import type { OrderItem } from '@/lib/types';
 
 const LABEL = { high: 'Riesgo alto', some: 'Con riesgo' };
 
+const asksChange = (r: Risk) => r.reasons.some((x) => x.id === 'change');
+
 export function RiskBadge({ risk }: { risk?: Risk }) {
   if (!risk) return null;
   return (
@@ -16,7 +18,7 @@ export function RiskBadge({ risk }: { risk?: Risk }) {
       title={risk.reasons.map((r) => r.text).join('\n')}
       className={`text-[10px] font-semibold font-sans px-1.5 py-0.5 rounded whitespace-nowrap ${risk.level === 'high' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-800'}`}
     >
-      {LABEL[risk.level]}
+      {asksChange(risk) ? 'Pidió un cambio' : LABEL[risk.level]}
     </span>
   );
 }
@@ -53,7 +55,7 @@ export default function RiskBox({ order, risk, onChanged }: { order: OrderItem; 
   return (
     <section aria-label="Riesgo de devolución" className={`rounded-xl border p-3 space-y-2 ${high ? 'border-red-200 bg-red-50/60' : 'border-amber-200 bg-amber-50/60'}`}>
       <p className={`text-[13px] font-semibold flex items-center gap-1.5 ${high ? 'text-red-800' : 'text-amber-900'}`}>
-        <ShieldAlert className="w-4 h-4" /> {high ? 'Riesgo alto de devolución' : 'Puede devolverse'}
+        <ShieldAlert className="w-4 h-4" /> {asksChange(risk) ? 'No lo envíes así: el cliente pidió un cambio' : high ? 'Riesgo alto de devolución' : 'Puede devolverse'}
       </p>
       <ul className="list-disc pl-5 space-y-1 text-[13px] text-slate-800">
         {risk.reasons.map((r) => (
@@ -64,7 +66,7 @@ export default function RiskBox({ order, risk, onChanged }: { order: OrderItem; 
         <button type="button" onClick={reviewed} disabled={busy} className="h-9 px-3 rounded-lg border border-slate-300 bg-white text-[13px] font-semibold text-slate-800 inline-flex items-center gap-1.5 disabled:opacity-50">
           {busy && <Loader2 className="w-4 h-4 animate-spin" />} Ya lo revisé
         </button>
-        <span className="text-[12px] text-slate-600">Confirma con el cliente antes de enviarlo.</span>
+        <span className="text-[12px] text-slate-600">{asksChange(risk) ? 'Haz el cambio en «Editar pedido» y donde lo despaches (Shopify, Dropi…).' : 'Confirma con el cliente antes de enviarlo.'}</span>
       </div>
       {error && <p role="alert" className="text-[12px] text-red-600">{error}</p>}
     </section>

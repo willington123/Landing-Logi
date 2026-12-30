@@ -10,6 +10,9 @@ import type { OrderSummary } from '@/lib/server/wa-store';
 import { isVoidStatus, type OrderStatus } from '@/lib/types';
 import { crmApi } from '@/components/crm/CrmParts';
 import { CARRIERS } from '@/lib/crm';
+import { pendingChange } from '@/lib/risk';
+import { orderLink } from '@/lib/global-search';
+import { chatOrgHeaders } from '@/lib/inbox-stores';
 
 const PENDING: string[] = ['pending_call', 'retry_scheduled', 'needs_review', 'unanswered', 'calling'];
 const money = (v: number) => `$${(v || 0).toLocaleString('es-CO')}`;
@@ -103,6 +106,7 @@ export function OrderPanel({
 
   const status = order.status;
   const pending = PENDING.includes(status);
+  const asked = pendingChange(order);
   const closed = isVoidStatus(status) || status === 'delivered' || status === 'returned';
   const btn = 'h-9 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 transition';
   const spin = (a: OrderAction, icon: React.ReactNode) => (busy === a ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : icon);
@@ -115,6 +119,20 @@ export function OrderPanel({
         </span>
         {chip}
       </div>
+      {asked && !closed && (
+        <div className="rounded-xl border border-red-200 bg-red-50/60 p-2.5 space-y-2">
+          <p className="text-[13px] font-semibold text-red-800">{order.trackingNumber ? 'Pidió un cambio y ya tiene guía' : 'No lo envíes así: pidió un cambio'}</p>
+          <p className="text-[13px] text-slate-800">{asked}</p>
+          <div className="flex gap-2">
+            <Link href={orderLink(order.id, chatOrgHeaders()['x-kx-org'])} className={`${btn} flex-1 bg-slate-900 text-white`}>
+              <Pencil className="w-3.5 h-3.5" /> Editar pedido
+            </Link>
+            <button onClick={() => run('customer', { riskReviewed: ['change'] })} disabled={busy !== null} className={`${btn} flex-1 bg-white border border-slate-200 text-slate-700`}>
+              {spin('customer', null)} Ya lo revisé
+            </button>
+          </div>
+        </div>
+      )}
       <div className="flex gap-2 text-[13px] text-slate-700">
         <Package className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
         <span>
