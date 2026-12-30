@@ -17,6 +17,7 @@ import {
   type ProfitLedger,
   type ProfitOrder,
 } from '@/lib/profit';
+import type { SavedCalc } from '@/lib/calculator';
 import type { OrderItem } from '@/lib/types';
 
 export class ProfitForbidden extends Error {
@@ -49,6 +50,8 @@ export async function getLedger(): Promise<ProfitLedger> {
   return { ...EMPTY_LEDGER, ...(l || {}) } as ProfitLedger;
 }
 export const saveLedger = (l: ProfitLedger) => write('profit_ledger', l);
+
+export const getCalcs = async (): Promise<SavedCalc[]> => (await read<{ list: SavedCalc[] }>('product_calcs'))?.list || [];
 
 // Products the store sells (landings and WhatsApp products), for names and costs.
 export async function profitProducts(): Promise<{ id: string; name: string }[]> {

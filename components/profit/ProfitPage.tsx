@@ -1,7 +1,8 @@
 'use client';
 
 // Rentabilidad: Resumen (ventas vs pauta, utilidad proyectada y real), Gastos (pauta manual, herramientas, gastos
-// fijos con comprobante), Inversión (presupuesto por producto y aportes de socios) y Costos (lo que cuesta cada venta).
+// fijos con comprobante), Inversión (presupuesto por producto y aportes de socios), Costos (lo que cuesta cada venta) y
+// Calculadora (¿vale la pena un producto?).
 import React, { useCallback, useEffect, useState } from 'react';
 import { Skeleton } from '@/components/layout/Loading';
 import DateRangePicker, { RANGE_IDS, rangeQuery, type RangeValue } from '@/components/ads/DateRangePicker';
@@ -11,6 +12,7 @@ import SummaryTab from './SummaryTab';
 import ExpensesTab from './ExpensesTab';
 import InvestmentTab from './InvestmentTab';
 import CostsTab from './CostsTab';
+import CalculatorTab from './CalculatorTab';
 
 export interface Share {
   partnerId: string;
@@ -30,17 +32,19 @@ export interface ProfitData {
   partners: { projected: Share[]; real: Share[] };
 }
 
-type Tab = 'summary' | 'expenses' | 'investment' | 'costs';
+type Tab = 'summary' | 'expenses' | 'investment' | 'costs' | 'calculator';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'summary', label: 'Resumen' },
   { id: 'expenses', label: 'Gastos' },
   { id: 'investment', label: 'Inversión' },
   { id: 'costs', label: 'Costos' },
+  { id: 'calculator', label: 'Calculadora' },
 ];
 const KEY = 'konnexa_profit_range';
 
 export default function ProfitPage() {
   const [tab, setTab] = useState<Tab>('summary');
+  const [calcOpen, setCalcOpen] = useState(false);
   const [range, setRangeS] = useState<RangeValue>({ range: 'month' });
   const [data, setData] = useState<ProfitData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -93,21 +97,30 @@ export default function ProfitPage() {
               key={t.id}
               role="tab"
               aria-selected={tab === t.id}
-              onClick={() => setTab(t.id)}
+              onClick={() => {
+                setTab(t.id);
+                if (t.id === 'calculator') setCalcOpen(true);
+              }}
               className={`h-9 px-4 rounded-lg text-[13px] font-semibold whitespace-nowrap ${tab === t.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}
             >
               {t.label}
             </button>
           ))}
         </div>
-        {tab !== 'investment' && tab !== 'costs' && <DateRangePicker value={range} onChange={setRange} shown={data ? { since: data.report.since, until: data.report.until } : undefined} />}
+        {(tab === 'summary' || tab === 'expenses') && <DateRangePicker value={range} onChange={setRange} shown={data ? { since: data.report.since, until: data.report.until } : undefined} />}
       </div>
 
       {error && <p className="text-[13px] text-red-600 bg-red-50 rounded-xl p-3">No se pudo cargar la rentabilidad: {error.msg}</p>}
       {data?.meta.error && <p className="text-[13px] text-amber-800 bg-amber-50 rounded-xl p-3">No se pudo leer la pauta de Meta: {data.meta.error}</p>}
       {data && data.meta.skipped.length > 0 && <p className="text-[13px] text-amber-800 bg-amber-50 rounded-xl p-3">No se suma la pauta de {data.meta.skipped.join(', ')}: la rentabilidad se calcula en pesos (COP).</p>}
 
-      {!data && loading ? (
+      {/* Stays there once opened: going to Costos and back must not erase what was typed. */}
+      {calcOpen && (
+        <div hidden={tab !== 'calculator'}>
+          <CalculatorTab data={data} />
+        </div>
+      )}
+      {tab === 'calculator' ? null : !data && loading ? (
         <Skeleton shape="stats" />
       ) : data ? (
         <div className={loading ? 'opacity-60 pointer-events-none transition-opacity' : ''}>
