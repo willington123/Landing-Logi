@@ -7,6 +7,7 @@ import { compressImage, fileToDataUrl } from '@/lib/image-utils';
 import { orderOrgHeaders } from '@/lib/inbox-stores';
 import { AlertTriangle, Camera, CheckCircle2, Loader2, Package, Send, Truck, X } from 'lucide-react';
 import { CARRIERS } from '@/lib/crm';
+import type { Risk } from '@/lib/risk';
 import { isVoidStatus, type OrderItem } from '@/lib/types';
 
 interface Preview {
@@ -345,6 +346,17 @@ function Warn({ children }: { children: React.ReactNode }) {
     <p className="flex gap-1.5 text-[12px] text-amber-800 bg-amber-50 border border-amber-100 rounded-lg px-2.5 py-2">
       <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" /> <span>{children}</span>
     </p>
+  );
+}
+
+// The customer changed something of the order in the chat, or asked to (while it is not done, RiskBadge says it).
+export function DataChangeBadge({ order, risk }: { order: OrderItem; risk?: Risk }) {
+  const at = order.dataChangeAt || order.correctedAt;
+  if (!at || risk?.reasons.some((r) => r.id === 'change')) return null;
+  return (
+    <span title={`El cliente pidió cambiar datos del pedido en el chat · ${when(at)}`} className="text-[10px] font-semibold font-sans px-1.5 py-0.5 rounded whitespace-nowrap bg-violet-50 text-violet-700">
+      Cambio de datos
+    </span>
   );
 }
 

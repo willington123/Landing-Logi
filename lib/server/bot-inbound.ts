@@ -4,7 +4,7 @@ import { waitUntil } from '@vercel/functions';
 import { db } from '@/lib/server/db';
 import { sendText, whatsappEnabled, type InboundMessage } from '@/lib/server/whatsapp';
 import { markConversationRead, recordOutbound } from '@/lib/server/wa-store';
-import { addConversationTags, addNote, getAutoSettings, getTags } from '@/lib/server/crm-store';
+import { addConversationTags, addNote, getAutoSettings, getTags, tagDataChange } from '@/lib/server/crm-store';
 import { botConfigured, chatAssistant, chatHistory, getBotSettings, getBotState, runBot, setBotState } from '@/lib/server/bot';
 import { findTag, isOrderTag, isWorkingTime, type CrmTag } from '@/lib/crm';
 import { pushToStore } from '@/lib/server/push';
@@ -18,7 +18,6 @@ const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/
 // Tag the chat when the assistant hands it over (the store's tag with that id or name, if it has one).
 const HANDOFF_TAG: Record<string, [string, string[]]> = {
   reclamo: ['reclamo', ['Reclamo', 'Reclamos', 'Queja']],
-  cambio_pedido: ['cambio-direccion', ['Cambio de dirección', 'Cambio de pedido', 'Cambio']],
   cancelacion: ['reclamo', ['Cancelación', 'Cancelado', 'Reclamo']],
 };
 async function addTag(phone: string, pick: (tags: CrmTag[]) => CrmTag | null) {
@@ -141,6 +140,7 @@ async function answer(m: InboundMessage) {
     await autoAssign(m.from, 'handoff').catch(() => null);
     await addNote(m.from, `🤖 El asistente pasó el chat a una persona: ${run.handoff.motivo}`).catch(() => {});
     await pushToStore({ kind: 'handoff', chatId: m.from, title: `🙋 ${m.profileName || 'Un cliente'} necesita un asesor`, body: run.handoff.motivo });
+    if (run.handoff.tipo === 'cambio_pedido') await tagDataChange(m.from).catch(() => {});
     const want = HANDOFF_TAG[run.handoff.tipo];
     if (want) await addTag(m.from, (tags) => findTag(tags, want[0], want[1])).catch(() => {});
   }

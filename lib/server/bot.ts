@@ -20,7 +20,7 @@ import type { LandingPageConfig, OrderItem, OrderStatus } from '@/lib/types';
 import { hasAnyMedia, photoName, photosToSend, type ProductMedia } from '@/lib/product-media';
 import { getAgenda } from '@/lib/server/agenda';
 import { AGENDA_TOOLS, AGENDA_TOOL_NAMES, agendaPrompt, runAgendaTool } from '@/lib/server/bot-agenda';
-import { addConversationTags, getTags, tagsOfChat } from '@/lib/server/crm-store';
+import { addConversationTags, getTags, tagDataChange, tagsOfChat } from '@/lib/server/crm-store';
 import { isOrderTag, waitsForReply, type CrmTag } from '@/lib/crm';
 
 // The store picks the model in Automatizaciones (Sonnet by default).
@@ -632,10 +632,12 @@ async function createBotOrder(input: CreateOrderInput, ctx: { phone: string; lan
       ...changes,
       ...(moved && !open.previousAddress ? { previousAddress: [open.address, open.city, open.department].filter(Boolean).join(', ') } : {}),
       correctedAt: new Date().toISOString(),
+      dataChangeAt: new Date().toISOString(),
     } as OrderItem;
     const { error } = await (await db()).from('orders').update({ data: updated }).eq('id', open.id);
     if (error) throw new Error(error.message);
     await linkConversationOrder(ctx.phone, open.id).catch(() => {});
+    await tagDataChange(ctx.phone).catch(() => {});
     return { ok: true, pedido: open.orderNumber, actualizado: true, ...summary, nota: 'Se corrigió el pedido que el cliente ya tenía con estos datos; no se creó otro. Confírmale que quedó corregido.' };
   }
 

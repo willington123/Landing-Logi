@@ -4,9 +4,9 @@
 // Another quantity, product or price, or cancelling, is never done here nor said to be done: the order is marked
 // (askedChange), the chat asks for a person and the customer is told that someone will review it.
 import Anthropic from '@anthropic-ai/sdk';
-import { db } from '@/lib/server/db';
+import { db, patchOrderData } from '@/lib/server/db';
 import { anthropic, changeApplied, chatHistory, setBotState } from '@/lib/server/bot';
-import { addNote } from '@/lib/server/crm-store';
+import { addNote, tagDataChange } from '@/lib/server/crm-store';
 import { pendingChange } from '@/lib/risk';
 import type { OrderItem } from '@/lib/types';
 
@@ -131,8 +131,12 @@ export async function applyChatChange(phone: string, text: string): Promise<stri
     const changed = lines.length > 0;
     const wants = `${order.orderNumber}: ${other}`;
 
+    const now = new Date().toISOString();
+    await tagDataChange(phone).catch(() => {});
+
     // Already with a guide: too late to change it here; a person handles it with the carrier.
     if (order.trackingNumber) {
+      await patchOrderData(order.id, { dataChangeAt: now }).catch(() => {});
       await addNote(phone, `✏️ El cliente pidió cambiar datos del pedido ${order.orderNumber}, pero ya tiene guía (${order.trackingNumber}): no se cambió. Hay que pedirlo a la transportadora.\n${[...lines, other ? `Pedido: ${other}` : ''].filter(Boolean).join('\n')}`).catch(() => {});
       await pushTeam(phone, `✏️ Cambio de datos con guía ya generada`, `${order.orderNumber}: el cliente pidió cambiar datos. Revísalo con la transportadora.`);
       return null;
@@ -147,8 +151,9 @@ export async function applyChatChange(phone: string, text: string): Promise<stri
       ...(dept ? { department: dept } : {}),
       ...(note ? { notes: [order.notes, note].filter(Boolean).join(' · ').slice(0, 500) } : {}),
       ...(moved && !order.previousAddress ? { previousAddress: [order.address, order.city, order.department].filter(Boolean).join(', ') } : {}),
-      ...(changed ? { correctedAt: new Date().toISOString() } : {}),
-      ...(other ? { askedChange: { text: other, at: new Date().toISOString() } } : {}),
+      dataChangeAt: now,
+      ...(changed ? { correctedAt: now } : {}),
+      ...(other ? { askedChange: { text: other, at: now } } : {}),
     };
     const { error } = await (await db()).from('orders').update({ data }).eq('id', order.id);
     if (error) throw new Error(error.message);
