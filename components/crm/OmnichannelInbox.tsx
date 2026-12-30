@@ -1778,7 +1778,7 @@ export default function OmnichannelInbox() {
                   <>
                     {sendError && <p className="mb-2 text-xs text-red-600">{sendError}</p>}
                     <div
-                      className="relative flex flex-wrap sm:flex-nowrap items-end gap-1 sm:gap-1.5 rounded-2xl border border-slate-200 bg-white p-1 focus-within:ring-2 focus-within:ring-slate-900/10"
+                      className="relative flex flex-wrap 2xl:flex-nowrap items-end gap-1 sm:gap-1.5 rounded-2xl border border-slate-200 bg-white p-1 focus-within:ring-2 focus-within:ring-slate-900/10"
                       onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()}
                       onDrop={(e) => {
                         // A file dragged onto the message box: same preview as the clip button.
@@ -1803,7 +1803,7 @@ export default function OmnichannelInbox() {
                           onClose={() => setQr({ open: false, slash: false, highlight: 0 })}
                         />
                       )}
-                      <div className="flex items-end shrink-0 text-slate-500 [&>button]:!border-0 [&>button]:!h-10 [&>button]:!w-10 [&>div>button]:!border-0 [&>div>button]:!h-10 [&>div>button]:!w-10">
+                      <div className="flex items-end shrink-0 text-slate-500 [&>button]:!border-0 [&>button]:!h-10 [&>button]:!w-9 2xl:[&>button]:!w-10 [&>div>button]:!border-0 [&>div>button]:!h-10 [&>div>button]:!w-9 2xl:[&>div>button]:!w-10">
                       {!isSocialChat(active.id) && (
                         <ProductPhotos
                           chatId={active.id}
@@ -1835,6 +1835,18 @@ export default function OmnichannelInbox() {
                       >
                         <Zap className="w-4 h-4" />
                       </button>
+                      {!isSocialChat(active.id) && (
+                        <TemplatePicker
+                          icon
+                          chatId={active.id}
+                          headers={hdr(active.org)}
+                          onSent={() => {
+                            setSendError(null);
+                            loadMessages(active.key);
+                            loadConversations();
+                          }}
+                        />
+                      )}
                       <EmojiPicker
                         onPick={(emoji) => {
                           const el = inputRef.current;
@@ -1864,9 +1876,9 @@ export default function OmnichannelInbox() {
                         enterKeyHint="enter"
                         placeholder="Mensaje…"
                         title="Enter envía, Shift+Enter salta de línea, / para respuestas rápidas"
-                        className="order-first sm:order-none basis-full sm:basis-auto flex-1 min-w-0 resize-none text-[16px] sm:text-[14px] leading-snug bg-transparent px-2 py-2.5 min-h-[40px] max-h-40 focus:outline-none"
+                        className="order-first 2xl:order-none basis-full 2xl:basis-auto flex-1 min-w-0 resize-none text-[16px] sm:text-[14px] leading-snug bg-transparent px-2 py-2.5 min-h-[40px] max-h-40 focus:outline-none"
                       />
-                      <button onClick={handleSend} disabled={!text.trim() || sending} aria-label="Enviar" className="ml-auto sm:ml-0 h-10 w-10 shrink-0 rounded-xl bg-brand-blue text-white flex items-center justify-center disabled:bg-slate-100 disabled:text-slate-400">
+                      <button onClick={handleSend} disabled={!text.trim() || sending} aria-label="Enviar" className="ml-auto 2xl:ml-0 h-10 w-10 shrink-0 rounded-xl bg-brand-blue text-white flex items-center justify-center disabled:bg-slate-100 disabled:text-slate-400">
                         {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                       </button>
                     </div>
