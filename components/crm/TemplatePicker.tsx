@@ -1,8 +1,9 @@
 'use client';
 
-// Pick any approved WhatsApp template and send it to one chat (for chats outside the 24 h window).
+// Pick any approved WhatsApp template and send it to one chat, at any time (outside the 24 h window it's the only
+// way to write). `icon`: the small button of the message bar.
 import React, { useEffect, useState } from 'react';
-import { FileText, Loader2, Send, X } from 'lucide-react';
+import { FileText, Loader2, Search, Send, X } from 'lucide-react';
 import { crmApi } from '@/components/crm/CrmParts';
 import { fillBody } from '@/lib/broadcast';
 
@@ -20,20 +21,23 @@ interface Tpl {
 
 const CATEGORY: Record<string, string> = { MARKETING: 'Marketing', UTILITY: 'Utilidad', AUTHENTICATION: 'Autenticación' };
 const pretty = (name: string) => name.replace(/_/g, ' ');
+const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-export default function TemplatePicker({ chatId, headers, onSent }: { chatId: string; headers?: HeadersInit; onSent: () => void }) {
+export default function TemplatePicker({ chatId, headers, onSent, icon }: { chatId: string; headers?: HeadersInit; onSent: () => void; icon?: boolean }) {
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<Tpl[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pick, setPick] = useState<Tpl | null>(null);
   const [vals, setVals] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState('');
 
   useEffect(() => {
     if (!open) return;
     setList(null);
     setError(null);
     setPick(null);
+    setQuery('');
     crmApi<{ templates: Tpl[] }>(`/api/whatsapp/conversations/${encodeURIComponent(chatId)}/template`, { headers })
       .then((d) => setList(d.templates.sort((a, b) => Number(b.ok) - Number(a.ok) || a.name.localeCompare(b.name))))
       .catch((e) => setError(e.message));
@@ -68,13 +72,27 @@ export default function TemplatePicker({ chatId, headers, onSent }: { chatId: st
     }
   };
 
+  const words = plain(query).split(/\s+/).filter(Boolean);
+  const shown = list?.filter((t) => words.every((w) => plain(`${pretty(t.name)} ${t.body}`).includes(w)));
   const missing = pick ? vals.some((v) => !v.trim()) : true;
 
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className="h-8 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5">
-        <FileText className="w-3.5 h-3.5" /> Elegir plantilla
-      </button>
+      {icon ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="h-10 w-10 shrink-0 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-50 flex items-center justify-center"
+          aria-label="Enviar una plantilla"
+          title="Enviar una plantilla de WhatsApp"
+        >
+          <FileText className="w-4 h-4" />
+        </button>
+      ) : (
+        <button type="button" onClick={() => setOpen(true)} className="h-8 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5">
+          <FileText className="w-3.5 h-3.5" /> Elegir plantilla
+        </button>
+      )}
       {open && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setOpen(false)}>
           <div className="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[85vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
@@ -95,8 +113,21 @@ export default function TemplatePicker({ chatId, headers, onSent }: { chatId: st
                 </p>
               )}
               {!pick && list && list.length === 0 && <p className="text-xs text-slate-500">No tienes plantillas aprobadas. Créalas en Integraciones → WhatsApp → Plantillas.</p>}
+              {!pick && list && list.length > 5 && (
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <input
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Buscar plantilla"
+                    aria-label="Buscar plantilla"
+                    className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-200 text-[16px] sm:text-sm outline-none focus:border-slate-900"
+                  />
+                </div>
+              )}
+              {!pick && list && list.length > 0 && !shown?.length && <p className="text-xs text-slate-500">Ninguna plantilla dice eso.</p>}
               {!pick &&
-                list?.map((t) => (
+                shown?.map((t) => (
                   <button
                     key={`${t.name}-${t.lang}`}
                     type="button"
@@ -146,6 +177,7 @@ export default function TemplatePicker({ chatId, headers, onSent }: { chatId: st
                   </div>
                 </>
               )}
+              {pick?.category === 'MARKETING' && <p className="text-[11px] text-slate-500">Es de marketing: WhatsApp la cobra aunque el cliente haya escrito hace poco.</p>}
               {error && <p className="text-xs text-red-600">{error}</p>}
             </div>
 
